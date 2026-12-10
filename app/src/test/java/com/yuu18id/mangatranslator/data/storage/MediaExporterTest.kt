@@ -60,6 +60,14 @@ class MediaExporterTest {
         assertEquals("001", MediaExporter.formatBatchPageFileName(-2))
 
         assertEquals(
+            "001.png",
+            MediaExporter.sanitizeFileName(
+                MediaExporter.formatBatchPageFileName(0),
+                sourceFilePath = "/data/cache/trans_123.png"
+            )
+        )
+
+        assertEquals(
             "001.webp",
             MediaExporter.sanitizeFileName(
                 MediaExporter.formatBatchPageFileName(0),

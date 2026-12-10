@@ -654,7 +654,7 @@ class TranslateViewModel @Inject constructor(
 
     private fun saveBitmapToFile(bitmap: Bitmap, prefix: String = "translated_"): File {
         val dir = File(context.filesDir, "translations")
-        val file = File(dir, "${prefix}${System.currentTimeMillis()}.webp")
-        return com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToWebp(bitmap, file)
+        val file = File(dir, "${prefix}${System.currentTimeMillis()}.png")
+        return com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToPng(bitmap, file)
     }
 }

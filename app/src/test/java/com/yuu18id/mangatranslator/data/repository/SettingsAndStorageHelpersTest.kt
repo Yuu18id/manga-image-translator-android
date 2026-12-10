@@ -29,6 +29,14 @@ class SettingsAndStorageHelpersTest {
     }
 
     @Test
+    fun buildHistoryImageFileName_usesLosslessPngExtension() {
+        val key = "1700000000000_abcd1234"
+        assertEquals("orig_${key}.png", HistoryRepositoryImpl.buildHistoryImageFileName("orig", key))
+        assertEquals("trans_${key}.png", HistoryRepositoryImpl.buildHistoryImageFileName("trans", key))
+        assertEquals("inpaint_${key}.png", HistoryRepositoryImpl.buildHistoryImageFileName("inpaint", key))
+    }
+
+    @Test
     fun editableBoxMoveBy_handlesOversizedBoxesWithoutIllegalArgumentException() {
         val oversized = EditableBox(
             id = 1,

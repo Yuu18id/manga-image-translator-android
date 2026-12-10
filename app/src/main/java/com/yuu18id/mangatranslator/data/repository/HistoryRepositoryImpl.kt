@@ -33,6 +33,10 @@ class HistoryRepositoryImpl @Inject constructor(
         internal fun buildHistoryFileKey(timestamp: Long): String {
             return "${timestamp}_${UUID.randomUUID().toString().take(8)}"
         }
+
+        internal fun buildHistoryImageFileName(prefix: String, fileKey: String): String {
+            return "${prefix}_${fileKey}.png"
+        }
     }
 
     private val historyDir = File(context.filesDir, "history").apply { if (!exists()) mkdirs() }
@@ -104,8 +108,8 @@ class HistoryRepositoryImpl @Inject constructor(
         val timestamp = if (result.timestamp > 0) result.timestamp else System.currentTimeMillis()
         val fileKey = buildHistoryFileKey(timestamp)
 
-        val origFile = File(historyDir, "orig_${fileKey}.webp")
-        val transFile = File(historyDir, "trans_${fileKey}.webp")
+        val origFile = File(historyDir, buildHistoryImageFileName("orig", fileKey))
+        val transFile = File(historyDir, buildHistoryImageFileName("trans", fileKey))
         var inpaintFile: File? = null
         var blocksFile: File? = null
 
@@ -114,7 +118,7 @@ class HistoryRepositoryImpl @Inject constructor(
             saveBitmap(result.translatedImage, transFile)
 
             val inpaintPath = if (result.inpaintedImage != null) {
-                File(historyDir, "inpaint_${fileKey}.webp").also {
+                File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
                     inpaintFile = it
                     saveBitmap(result.inpaintedImage, it)
                 }.absolutePath
@@ -160,7 +164,7 @@ class HistoryRepositoryImpl @Inject constructor(
         val timestamp = if (result.timestamp > 0) result.timestamp else System.currentTimeMillis()
         val fileKey = buildHistoryFileKey(timestamp)
 
-        val newTransFile = File(historyDir, "trans_${fileKey}.webp")
+        val newTransFile = File(historyDir, buildHistoryImageFileName("trans", fileKey))
         var newInpaintFile: File? = null
         var newBlocksFile: File? = null
 
@@ -172,7 +176,7 @@ class HistoryRepositoryImpl @Inject constructor(
                 if (!existing.inpaintedPath.isNullOrBlank() && File(existing.inpaintedPath).exists()) {
                     existing.inpaintedPath
                 } else {
-                    File(historyDir, "inpaint_${fileKey}.webp").also {
+                    File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
                         newInpaintFile = it
                         saveBitmap(result.inpaintedImage, it)
                     }.absolutePath
@@ -259,7 +263,7 @@ class HistoryRepositoryImpl @Inject constructor(
 
     private fun saveBitmap(bitmap: Bitmap, file: File) {
         try {
-            com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToWebp(bitmap, file)
+            com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToPng(bitmap, file)
         } catch (e: Exception) {
             android.util.Log.e("MangaTranslator", "Failed to save history bitmap: ${e.message}", e)
             throw e
