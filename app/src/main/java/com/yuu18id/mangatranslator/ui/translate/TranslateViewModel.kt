@@ -35,7 +35,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
+import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
+import kotlinx.coroutines.CancellationException
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
 
@@ -72,6 +74,7 @@ data class TranslateProgressState(
 class TranslateViewModel @Inject constructor(
     private val translateImageUseCase: TranslateImageUseCase,
     private val translatorFactory: TranslatorFactory,
+    private val translationBlockProcessor: TranslationBlockProcessor,
     private val textRenderer: TextRenderer,
     private val textPostProcessor: TextPostProcessor,
     private val settingsRepository: SettingsRepository,
@@ -276,6 +279,7 @@ class TranslateViewModel @Inject constructor(
                         )
                     }
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     _progressState.update { it.copy(isTranslating = false, stageMessage = "Error detection") }
                     _uiState.update { it.copy(error = e.message ?: "Detection failed") }
                 }
@@ -288,6 +292,7 @@ class TranslateViewModel @Inject constructor(
                     handlePipelineState(pipelineState)
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _progressState.update {
                     it.copy(
                         isTranslating = false,
@@ -341,6 +346,7 @@ class TranslateViewModel @Inject constructor(
                     handlePipelineState(pipelineState)
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _progressState.update {
                     it.copy(
                         isTranslating = false,
@@ -467,18 +473,15 @@ class TranslateViewModel @Inject constructor(
                     sourceLang = activeSourceLang
                 )
 
-                // 1. Create specific cloud/offline translator
+                // 1. Create specific cloud/offline translator and run unified verification pipeline.
+                // Clear cached customFontSize so renderer re-fits text length for the new language/engine.
                 val translator = translatorFactory.getTranslator(activeTranslatorType)
-                
-                // Clear old translated text so engine translates fresh from original Japanese source text
-                val blocksToTranslate = currentBlocks.map { it.copy(translatedText = "") }
-                val rawTranslatedBlocks: List<TextBlock> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    translator.translate(blocksToTranslate, translatorConfig)
-                }
-                val translatedBlocks = rawTranslatedBlocks.map { block ->
-                    val processed = textPostProcessor.process(block.translatedText, originalText = block.text)
-                    block.copy(translatedText = processed, language = activeTargetLang)
-                }
+                val translatedBlocks = translationBlockProcessor.translateAndVerify(
+                    blocks = currentBlocks,
+                    translator = translator,
+                    config = translatorConfig,
+                    clearCustomFontSize = true
+                )
 
                 _progressState.update {
                     it.copy(
@@ -532,6 +535,7 @@ class TranslateViewModel @Inject constructor(
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _progressState.update {
                     it.copy(
                         isTranslating = false,

@@ -2,10 +2,14 @@ package com.yuu18id.mangatranslator.domain.model
 
 import android.graphics.PointF
 import android.graphics.RectF
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 data class Quadrilateral(
     val pts: List<PointF>,
@@ -29,6 +33,179 @@ data class Quadrilateral(
                 prob = prob,
                 isVertical = isVertical
             )
+        }
+
+        /**
+         * Preserves caller-supplied corner ordering [TL, TR, BR, BL], rotation [angle],
+         * and local [isVertical] direction without axis-aligned re-sorting across +-45 deg.
+         */
+        fun fromOrientedPoints(
+            pts: List<PointF>,
+            angle: Float,
+            isVertical: Boolean,
+            text: String = "",
+            prob: Float = 0f
+        ): Quadrilateral {
+            require(pts.size == 4) { "Quadrilateral must have exactly 4 points" }
+            return Quadrilateral(
+                pts = pts.map { PointF(it.x, it.y) },
+                text = text,
+                prob = prob,
+                angle = normalizeAngleDegrees(angle),
+                isVertical = isVertical
+            )
+        }
+
+        fun normalizeAngleDegrees(deg: Float): Float {
+            var a = deg % 360f
+            if (a > 180f) a -= 360f
+            if (a <= -180f) a += 360f
+            return if (abs(a) < 1e-4f) 0f else a
+        }
+
+        /**
+         * Accumulates [deltaDegrees] onto [baseAngle] with wraparound normalization and
+         * a gentle ±1.0° snap back to 0° so straightened boxes align crisply.
+         */
+        fun applyRotationStep(baseAngle: Float, deltaDegrees: Float): Float {
+            val rawTarget = normalizeAngleDegrees(baseAngle + deltaDegrees)
+            return if (abs(rawTarget) < 1.0f) 0f else rawTarget
+        }
+
+        data class OrientedResizeResult(
+            val width: Float,
+            val height: Float,
+            val stepU: PointF,
+            val stepV: PointF
+        )
+
+        fun cornerSigns(cornerIndex: Int): Pair<Float, Float> {
+            return when (cornerIndex) {
+                0 -> Pair(-1f, -1f)
+                1 -> Pair(1f, -1f)
+                2 -> Pair(1f, 1f)
+                else -> Pair(-1f, 1f)
+            }
+        }
+
+        fun maxRayExtentInBounds(
+            origin: PointF,
+            dirX: Float,
+            dirY: Float,
+            boundW: Float,
+            boundH: Float
+        ): Float {
+            var maxT = Float.POSITIVE_INFINITY
+            if (dirX > 1e-5f) {
+                maxT = min(maxT, (boundW - origin.x) / dirX)
+            } else if (dirX < -1e-5f) {
+                maxT = min(maxT, origin.x / -dirX)
+            }
+            if (dirY > 1e-5f) {
+                maxT = min(maxT, (boundH - origin.y) / dirY)
+            } else if (dirY < -1e-5f) {
+                maxT = min(maxT, origin.y / -dirY)
+            }
+            return max(0f, maxT)
+        }
+
+        /**
+         * Computes oriented width, height, and displacement vectors from a pinned opposite corner [anchor]
+         * while preserving rectangular orthogonality and clamping within `[0..boundW, 0..boundH]`.
+         */
+        fun computeOrientedResize(
+            anchor: PointF,
+            newWorldPt: PointF,
+            angleDegrees: Float,
+            cornerIndex: Int,
+            minSize: Float,
+            boundW: Float,
+            boundH: Float
+        ): OrientedResizeResult {
+            val (u, v) = localAxes(angleDegrees)
+            val (su, sv) = cornerSigns(cornerIndex)
+            val dx = newWorldPt.x - anchor.x
+            val dy = newWorldPt.y - anchor.y
+            val rawW = (dx * u.x + dy * u.y) * su
+            val rawH = (dx * v.x + dy * v.y) * sv
+
+            val anchorInBounds = anchor.x in 0f..boundW && anchor.y in 0f..boundH
+            val w = if (anchorInBounds) {
+                val maxW = maxRayExtentInBounds(anchor, su * u.x, su * u.y, boundW, boundH)
+                rawW.coerceIn(min(minSize, maxW), max(minSize, maxW))
+            } else {
+                rawW.coerceAtLeast(minSize)
+            }
+
+            val stepU = PointF(su * w * u.x, su * w * u.y)
+            val cornerAlongU = PointF(anchor.x + stepU.x, anchor.y + stepU.y)
+
+            val h = if (anchorInBounds && cornerAlongU.x in 0f..boundW && cornerAlongU.y in 0f..boundH) {
+                val maxHAnchor = maxRayExtentInBounds(anchor, sv * v.x, sv * v.y, boundW, boundH)
+                val maxHOther = maxRayExtentInBounds(cornerAlongU, sv * v.x, sv * v.y, boundW, boundH)
+                val maxH = min(maxHAnchor, maxHOther)
+                rawH.coerceIn(min(minSize, maxH), max(minSize, maxH))
+            } else {
+                rawH.coerceAtLeast(minSize)
+            }
+
+            val stepV = PointF(sv * h * v.x, sv * h * v.y)
+            return OrientedResizeResult(width = w, height = h, stepU = stepU, stepV = stepV)
+        }
+
+        fun angularDiffDegrees(a: Float, b: Float): Float {
+            return abs(normalizeAngleDegrees(a - b))
+        }
+
+        fun circularMeanDegrees(angles: List<Float>): Float {
+            if (angles.isEmpty()) return 0f
+            var sumSin = 0.0
+            var sumCos = 0.0
+            for (deg in angles) {
+                val rad = deg * PI / 180.0
+                sumSin += sin(rad)
+                sumCos += cos(rad)
+            }
+            if (hypot(sumCos, sumSin) < 1e-6) return normalizeAngleDegrees(angles.first())
+            val meanDeg = (atan2(sumSin, sumCos) * 180.0 / PI).toFloat()
+            return normalizeAngleDegrees(meanDeg)
+        }
+
+        /** Returns local (+x, +y) unit axis vectors rotated clockwise by [angleDegrees]. */
+        fun localAxes(angleDegrees: Float): Pair<PointF, PointF> {
+            val rad = angleDegrees * PI / 180.0
+            val c = cos(rad).toFloat()
+            val s = sin(rad).toFloat()
+            return Pair(PointF(c, s), PointF(-s, c))
+        }
+
+        fun rotatePoint(pt: PointF, center: PointF, deltaDegrees: Float): PointF {
+            val rad = deltaDegrees * PI / 180.0
+            val c = cos(rad).toFloat()
+            val s = sin(rad).toFloat()
+            val dx = pt.x - center.x
+            val dy = pt.y - center.y
+            return PointF(
+                center.x + dx * c - dy * s,
+                center.y + dx * s + dy * c
+            )
+        }
+
+        fun polygonContainsPoint(pts: List<PointF>, x: Float, y: Float): Boolean {
+            if (pts.size < 3) return false
+            var inside = false
+            var j = pts.size - 1
+            for (i in pts.indices) {
+                val xi = pts[i].x
+                val yi = pts[i].y
+                val xj = pts[j].x
+                val yj = pts[j].y
+                val intersects = ((yi > y) != (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / ((yj - yi).takeIf { abs(it) > 1e-6f } ?: 1e-6f) + xi)
+                if (intersects) inside = !inside
+                j = i
+            }
+            return inside
         }
 
         fun sortPnts(pts: List<PointF>): Pair<List<PointF>, Boolean> {
@@ -91,8 +268,24 @@ data class Quadrilateral(
         return max(0f, boundsMaxY() - boundsMinY())
     }
 
+    /** Width along the box's local top/bottom edges rather than screen-space AABB. */
+    fun localWidth(): Float {
+        if (abs(angle) <= 0.01f) return width()
+        val top = hypot((pts[1].x - pts[0].x).toDouble(), (pts[1].y - pts[0].y).toDouble()).toFloat()
+        val bottom = hypot((pts[2].x - pts[3].x).toDouble(), (pts[2].y - pts[3].y).toDouble()).toFloat()
+        return max(0f, (top + bottom) * 0.5f)
+    }
+
+    /** Height along the box's local left/right edges rather than screen-space AABB. */
+    fun localHeight(): Float {
+        if (abs(angle) <= 0.01f) return height()
+        val left = hypot((pts[3].x - pts[0].x).toDouble(), (pts[3].y - pts[0].y).toDouble()).toFloat()
+        val right = hypot((pts[2].x - pts[1].x).toDouble(), (pts[2].y - pts[1].y).toDouble()).toFloat()
+        return max(0f, (left + right) * 0.5f)
+    }
+
     fun area(): Float {
-        return width() * height()
+        return localWidth() * localHeight()
     }
     
     override fun equals(other: Any?): Boolean {

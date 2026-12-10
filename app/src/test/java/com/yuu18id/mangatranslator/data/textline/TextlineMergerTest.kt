@@ -144,4 +144,34 @@ class TextlineMergerTest {
         assertEquals(false, merger.canMerge(oi, chinko))
         assertEquals(true, merger.canMerge(chinko, dase))
     }
+
+    @Test
+    fun testRotatedLinesUseCircularAngleMeanAndRejectLargeAngleDiff() {
+        val lineA = Quadrilateral.fromOrientedPoints(
+            pts = listOf(PointF(200f, 100f), PointF(250f, 100f), PointF(250f, 260f), PointF(200f, 260f)),
+            angle = 175f,
+            isVertical = true,
+            text = "A"
+        )
+        val lineB = Quadrilateral.fromOrientedPoints(
+            pts = listOf(PointF(140f, 100f), PointF(190f, 100f), PointF(190f, 260f), PointF(140f, 260f)),
+            angle = -175f,
+            isVertical = true,
+            text = "B"
+        )
+        val lineDivergent = Quadrilateral.fromOrientedPoints(
+            pts = listOf(PointF(80f, 100f), PointF(130f, 100f), PointF(130f, 260f), PointF(80f, 260f)),
+            angle = 0f,
+            isVertical = true,
+            text = "C"
+        )
+
+        assertTrue(merger.canMerge(lineA, lineB))
+        assertEquals(false, merger.canMerge(lineA, lineDivergent))
+
+        val merged = merger.merge(listOf(lineA, lineB, lineDivergent))
+        assertEquals(2, merged.size)
+        val rotatedBlock = merged.find { it.lines.size == 2 }!!
+        assertEquals(180f, kotlin.math.abs(rotatedBlock.angle), 0.1f)
+    }
 }

@@ -45,9 +45,9 @@ class CtdDetector @Inject constructor(
         val shape = inputTensorInfo?.shape
         val modelTargetH = shape?.getOrNull(2)?.takeIf { it > 0 }?.toInt() ?: TARGET_SIZE
         val targetSize = modelTargetH
-        val scale = min(targetSize.toFloat() / originalW, targetSize.toFloat() / originalH)
-        val newW = (originalW * scale).toInt()
-        val newH = (originalH * scale).toInt()
+        val scale = min(targetSize.toFloat() / originalW.coerceAtLeast(1), targetSize.toFloat() / originalH.coerceAtLeast(1))
+        val newW = (originalW * scale).toInt().coerceIn(1, targetSize)
+        val newH = (originalH * scale).toInt().coerceIn(1, targetSize)
 
         var mat: Mat? = null
         var resizedMat: Mat? = null
@@ -81,25 +81,22 @@ class CtdDetector @Inject constructor(
                 .order(java.nio.ByteOrder.nativeOrder())
             val floatBuffer = byteBuffer.asFloatBuffer()
 
-            val bytes = ByteArray(targetSize * targetSize * 3)
+            val planeSize = targetSize * targetSize
+            val bytes = ByteArray(planeSize * 3)
             paddedMat.get(0, 0, bytes)
 
-            val planeSize = targetSize * targetSize
+            // Bulk-fill planar NCHW FloatArray in Kotlin and push once to direct FloatBuffer
+            val planarFloats = FloatArray(3 * planeSize)
+            val planeG = planeSize
+            val planeB = 2 * planeSize
             val inv255 = 1.0f / 255.0f
-            for (h in 0 until targetSize) {
-                val rowOffset = h * targetSize
-                for (w in 0 until targetSize) {
-                    val baseIdx = (rowOffset + w) * 3
-                    val r = (bytes[baseIdx].toInt() and 0xFF) * inv255
-                    val g = (bytes[baseIdx + 1].toInt() and 0xFF) * inv255
-                    val b = (bytes[baseIdx + 2].toInt() and 0xFF) * inv255
-                    
-                    val pixelOffset = rowOffset + w
-                    floatBuffer.put(pixelOffset, r)
-                    floatBuffer.put(planeSize + pixelOffset, g)
-                    floatBuffer.put(2 * planeSize + pixelOffset, b)
-                }
+            for (pixelIdx in 0 until planeSize) {
+                val baseIdx = pixelIdx * 3
+                planarFloats[pixelIdx] = (bytes[baseIdx].toInt() and 0xFF) * inv255
+                planarFloats[planeG + pixelIdx] = (bytes[baseIdx + 1].toInt() and 0xFF) * inv255
+                planarFloats[planeB + pixelIdx] = (bytes[baseIdx + 2].toInt() and 0xFF) * inv255
             }
+            floatBuffer.put(planarFloats)
             floatBuffer.position(0)
 
             maskMat = Mat(targetSize, targetSize, CvType.CV_32FC1)

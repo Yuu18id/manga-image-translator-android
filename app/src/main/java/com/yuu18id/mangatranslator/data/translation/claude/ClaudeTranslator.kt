@@ -30,16 +30,30 @@ class ClaudeTranslator @Inject constructor(
     @Serializable
     private data class ClaudeRequest(
         val model: String,
-        val max_tokens: Int = 2048,
+        val max_tokens: Int = 4096,
         val system: String,
         val messages: List<Message>
     )
 
     @Serializable
-    private data class ContentBlock(val type: String = "text", val text: String = "")
+    internal data class ContentBlock(val type: String = "text", val text: String? = null)
 
     @Serializable
-    private data class ClaudeResponse(val content: List<ContentBlock> = emptyList())
+    internal data class ClaudeResponse(val content: List<ContentBlock> = emptyList())
+
+    companion object {
+        private val DEFAULT_JSON = Json { ignoreUnknownKeys = true }
+
+        internal fun parseClaudeResponse(responseBody: String, json: Json = DEFAULT_JSON): String {
+            val claudeResponse = json.decodeFromString<ClaudeResponse>(responseBody)
+            return claudeResponse.content
+                .filter { it.type == "text" && !it.text.isNullOrBlank() }
+                .joinToString("\n") { it.text!!.trim() }
+                .ifBlank {
+                    claudeResponse.content.firstOrNull { !it.text.isNullOrBlank() }?.text ?: ""
+                }
+        }
+    }
 
     override suspend fun translate(
         textBlocks: List<TextBlock>,
@@ -47,7 +61,7 @@ class ClaudeTranslator @Inject constructor(
     ): List<TextBlock> {
         if (textBlocks.isEmpty()) return emptyList()
 
-        val apiKey = settingsRepository.getApiKey(TranslatorType.CLAUDE).firstOrNull()
+        val apiKey = settingsRepository.getApiKey(TranslatorType.CLAUDE).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
             throw Exception("Anthropic Claude API Key is missing. Please configure it in Settings.")
         }
@@ -60,7 +74,7 @@ class ClaudeTranslator @Inject constructor(
             textBlocks
         )
 
-        val selectedModel = settingsRepository.getModel(TranslatorType.CLAUDE).firstOrNull()?.takeIf { it.isNotBlank() }
+        val selectedModel = settingsRepository.getModel(TranslatorType.CLAUDE).firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
             ?: TranslatorType.CLAUDE.defaultModel
 
         val requestBody = ClaudeRequest(
@@ -84,8 +98,7 @@ class ClaudeTranslator @Inject constructor(
             }
 
             val responseBody = response.body?.string() ?: throw Exception("Empty response from Claude")
-            val claudeResponse = json.decodeFromString<ClaudeResponse>(responseBody)
-            claudeResponse.content.firstOrNull()?.text ?: ""
+            parseClaudeResponse(responseBody, json)
         }
 
         return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocks(content, textBlocks)

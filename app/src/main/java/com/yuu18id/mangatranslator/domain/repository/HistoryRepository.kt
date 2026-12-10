@@ -19,7 +19,7 @@ interface HistoryRepository {
     suspend fun getTranslationById(id: Long): TranslationHistoryItem?
     suspend fun getTranslationsByIds(ids: List<Long>): List<TranslationHistoryItem>
     fun observeTranslationsByIds(ids: List<Long>): Flow<List<TranslationHistoryItem>>
-    suspend fun getFullHistoryRecord(id: Long): FullHistoryRecord?
+    suspend fun getFullHistoryRecord(id: Long, includeTranslatedBitmap: Boolean = true): FullHistoryRecord?
     suspend fun saveTranslation(
         result: TranslationResult,
         batchId: String? = null,

@@ -1,8 +1,10 @@
 package com.yuu18id.mangatranslator.data.ml.inpainting
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Shader
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import com.yuu18id.mangatranslator.data.ml.Inpainter
@@ -16,6 +18,16 @@ import javax.inject.Singleton
 class AotInpainter @Inject constructor(
     private val onnxModelManager: OnnxModelManager
 ) : Inpainter {
+
+    companion object {
+        private const val MASK_PIXEL_THRESHOLD = 16
+
+        /**
+         * Treats anti-aliased bilinear-downscaled mask pixels (>= 16) as masked so subtle
+         * glyph edges are erased instead of leaving halftone outlines after inpainting.
+         */
+        internal fun isMaskedInputPixel(pixel: Int): Boolean = (pixel and 0xFF) >= MASK_PIXEL_THRESHOLD
+    }
 
     @Suppress("UNCHECKED_CAST")
     override suspend fun inpaint(image: Bitmap, mask: Bitmap, config: InpaintConfig): Bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -44,7 +56,12 @@ class AotInpainter @Inject constructor(
         val paddedMask = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
 
         val canvasImage = Canvas(paddedImage)
-        canvasImage.drawBitmap(scaledImage, 0f, 0f, null)
+        // Replicate edge pixels across any letterbox margins via CLAMP shader instead of black
+        // zero-padding so AOT convolutions near bottom/right edges don't bleed dark borders.
+        val clampPaint = Paint().apply {
+            shader = BitmapShader(scaledImage, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        canvasImage.drawRect(0f, 0f, targetW.toFloat(), targetH.toFloat(), clampPaint)
 
         val canvasMask = Canvas(paddedMask)
         canvasMask.drawBitmap(scaledMask, 0f, 0f, null)
@@ -101,35 +118,28 @@ class AotInpainter @Inject constructor(
         mask.getPixels(maskPixels, 0, w, 0, 0, w, h)
 
         val inv127 = 1.0f / 127.5f
-
-        // Channel 0: Text Mask (1.0 for text to erase, 0.0 for background)
-        for (i in 0 until totalPixels) {
-            val isMasked = (maskPixels[i] and 0xFF) >= 128
-            floatBuffer.put(i, if (isMasked) 1.0f else 0.0f)
-        }
-
-        // Channels 1..3: Normalized RGB [-1.0, 1.0], multiplied by (1 - mask)
+        val tensorData = FloatArray(4 * totalPixels)
         val planeR = totalPixels
         val planeG = 2 * totalPixels
         val planeB = 3 * totalPixels
 
+        // Single pass filling Channel 0 (Mask) + Channels 1..3 (Normalized RGB * (1 - Mask))
         for (i in 0 until totalPixels) {
-            val isMasked = (maskPixels[i] and 0xFF) >= 128
-            if (isMasked) {
-                floatBuffer.put(planeR + i, 0.0f)
-                floatBuffer.put(planeG + i, 0.0f)
-                floatBuffer.put(planeB + i, 0.0f)
+            if (isMaskedInputPixel(maskPixels[i])) {
+                tensorData[i] = 1.0f
+                tensorData[planeR + i] = 0.0f
+                tensorData[planeG + i] = 0.0f
+                tensorData[planeB + i] = 0.0f
             } else {
                 val pixel = imagePixels[i]
-                val rNorm = (((pixel shr 16) and 0xFF) * inv127) - 1.0f
-                val gNorm = (((pixel shr 8) and 0xFF) * inv127) - 1.0f
-                val bNorm = ((pixel and 0xFF) * inv127) - 1.0f
-                floatBuffer.put(planeR + i, rNorm)
-                floatBuffer.put(planeG + i, gNorm)
-                floatBuffer.put(planeB + i, bNorm)
+                tensorData[i] = 0.0f
+                tensorData[planeR + i] = (((pixel shr 16) and 0xFF) * inv127) - 1.0f
+                tensorData[planeG + i] = (((pixel shr 8) and 0xFF) * inv127) - 1.0f
+                tensorData[planeB + i] = ((pixel and 0xFF) * inv127) - 1.0f
             }
         }
-        
+
+        floatBuffer.put(tensorData)
         floatBuffer.position(0)
         return OnnxTensor.createTensor(env, floatBuffer, longArrayOf(1, 4, h.toLong(), w.toLong()))
     }

@@ -22,10 +22,10 @@ object BitmapDecoder {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = true
                 if (info.size.width > maxDim || info.size.height > maxDim) {
-                    val scale = maxDim.toFloat() / maxOf(info.size.width, info.size.height)
+                    val scale = maxDim.toFloat() / maxOf(info.size.width, info.size.height).coerceAtLeast(1)
                     decoder.setTargetSize(
-                        (info.size.width * scale).toInt(),
-                        (info.size.height * scale).toInt()
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1)
                     )
                 }
             }
@@ -55,9 +55,9 @@ object BitmapDecoder {
             } ?: throw IOException("Failed to open input stream for URI: $uri")
 
             if (decoded.width > maxDim || decoded.height > maxDim) {
-                val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
-                val scaledW = (decoded.width * scale).toInt()
-                val scaledH = (decoded.height * scale).toInt()
+                val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height).coerceAtLeast(1)
+                val scaledW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                val scaledH = (decoded.height * scale).toInt().coerceAtLeast(1)
                 val scaled = Bitmap.createScaledBitmap(decoded, scaledW, scaledH, true)
                 if (scaled != decoded) {
                     decoded.recycle()

@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,8 +145,14 @@ fun DetectionEditorDialog(
                                             color = Color.Black
                                         )
                                     }
+                                    val selectedBox = boxes.find { it.id == selectedBoxId }
+                                    val selectedLabel = if (selectedBox != null && abs(selectedBox.angle) >= 0.5f) {
+                                        "${stringResource(R.string.editor_selected_bubble)} (${selectedBox.angle.roundToInt()}°)"
+                                    } else {
+                                        stringResource(R.string.editor_selected_bubble)
+                                    }
                                     Text(
-                                        text = stringResource(R.string.editor_selected_bubble),
+                                        text = selectedLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )

@@ -17,13 +17,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.hypot
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun DetectionEditorCanvas(
@@ -82,7 +88,7 @@ fun DetectionEditorCanvas(
                     val fitWidth = imageWidth * baseScale
                     val fitHeight = imageHeight * baseScale
 
-                    fun screenToImage(pos: Offset, s: Float, off: Offset): PointF {
+                    fun screenToImageUnclamped(pos: Offset, s: Float, off: Offset): PointF {
                         val cX = viewWidth / 2f + off.x
                         val cY = viewHeight / 2f + off.y
                         val iLeft = cX - (fitWidth * s) / 2f
@@ -90,55 +96,79 @@ fun DetectionEditorCanvas(
                         val dScale = baseScale * s
                         val ix = (pos.x - iLeft) / dScale
                         val iy = (pos.y - iTop) / dScale
-                        return PointF(ix.coerceIn(0f, imageWidth), iy.coerceIn(0f, imageHeight))
+                        return PointF(ix, iy)
+                    }
+
+                    fun screenToImage(pos: Offset, s: Float, off: Offset): PointF {
+                        val unclamped = screenToImageUnclamped(pos, s, off)
+                        return PointF(unclamped.x.coerceIn(0f, imageWidth), unclamped.y.coerceIn(0f, imageHeight))
+                    }
+
+                    fun imageToScreenPtr(pt: PointF, s: Float, off: Offset): Offset {
+                        val cX = viewWidth / 2f + off.x
+                        val cY = viewHeight / 2f + off.y
+                        val iLeft = cX - (fitWidth * s) / 2f
+                        val iTop = cY - (fitHeight * s) / 2f
+                        val dScale = baseScale * s
+                        return Offset(iLeft + pt.x * dScale, iTop + pt.y * dScale)
                     }
 
                     val downImgPt = screenToImage(down.position, scale, offset)
+                    val downImgPtUnclamped = screenToImageUnclamped(down.position, scale, offset)
                     val selectedBox = activeBoxes.find { it.id == activeSelectedId }
                     val currentDisplayScale = baseScale * scale
+                    val stemDistancePx = 32.dp.toPx()
 
                     var activeDragMode = DragMode.NONE
-                    var initialBoxPts: List<PointF>? = null
-                    var initialBoundingRect: RectF? = null
+                    var initialBox: EditableBox? = null
                     var dragTargetBoxId: Int? = null
+                    var rotatePivotScreen = Offset.Zero
+                    var rotateStartAngleRad = 0.0
 
-                    // 1. Check if hit corner handle of currently selected box (touch target ~26dp)
+                    // 1. Check handles of currently selected box (rotation knob first, then 4 corner handles)
                     if (selectedBox != null && !activeIsAddMode) {
-                        val handleHitRadiusImg = (26.dp.toPx()) / currentDisplayScale
-                        for (ci in 0 until 4) {
-                            val cornerPt = selectedBox.pts[ci]
-                            val dist = hypot(
-                                (downImgPt.x - cornerPt.x).toDouble(),
-                                (downImgPt.y - cornerPt.y).toDouble()
-                            ).toFloat()
-                            if (dist <= handleHitRadiusImg) {
-                                activeDragMode = when (ci) {
-                                    0 -> DragMode.RESIZE_CORNER_0
-                                    1 -> DragMode.RESIZE_CORNER_1
-                                    2 -> DragMode.RESIZE_CORNER_2
-                                    else -> DragMode.RESIZE_CORNER_3
+                        val stemImg = stemDistancePx / currentDisplayScale
+                        val rotHandleScreen = imageToScreenPtr(selectedBox.rotationHandlePoint(stemImg), scale, offset)
+                        if ((down.position - rotHandleScreen).getDistance() <= 28.dp.toPx()) {
+                            activeDragMode = DragMode.ROTATE_BOX
+                            initialBox = selectedBox
+                            dragTargetBoxId = selectedBox.id
+                            rotatePivotScreen = imageToScreenPtr(selectedBox.center(), scale, offset)
+                            rotateStartAngleRad = atan2(
+                                (down.position.y - rotatePivotScreen.y).toDouble(),
+                                (down.position.x - rotatePivotScreen.x).toDouble()
+                            )
+                        } else {
+                            val cornerHitRadiusPx = 26.dp.toPx()
+                            for (ci in 0 until 4) {
+                                val cornerScreen = imageToScreenPtr(selectedBox.pts[ci], scale, offset)
+                                if ((down.position - cornerScreen).getDistance() <= cornerHitRadiusPx) {
+                                    activeDragMode = when (ci) {
+                                        0 -> DragMode.RESIZE_CORNER_0
+                                        1 -> DragMode.RESIZE_CORNER_1
+                                        2 -> DragMode.RESIZE_CORNER_2
+                                        else -> DragMode.RESIZE_CORNER_3
+                                    }
+                                    initialBox = selectedBox
+                                    dragTargetBoxId = selectedBox.id
+                                    break
                                 }
-                                initialBoxPts = selectedBox.pts.map { PointF(it.x, it.y) }
-                                initialBoundingRect = selectedBox.boundingRect()
-                                dragTargetBoxId = selectedBox.id
-                                break
                             }
                         }
                     }
 
-                    // 2. Add Box mode vs Box selection vs Pan
+                    // 2. Add Box mode vs Box selection (polygon hit-test) vs Pan
                     if (activeDragMode == DragMode.NONE) {
                         if (activeIsAddMode) {
                             activeDragMode = DragMode.DRAW_NEW_BOX
                             liveDrawingStartPt = downImgPt
                             liveDrawingCurrentPt = downImgPt
                         } else {
-                            val hitBox = activeBoxes.reversed().find { it.boundingRect().contains(downImgPt.x, downImgPt.y) }
+                            val hitBox = activeBoxes.reversed().find { it.containsPoint(downImgPtUnclamped.x, downImgPtUnclamped.y) }
                             if (hitBox != null) {
                                 currentOnSelectBox(hitBox.id)
                                 activeDragMode = DragMode.MOVE_BOX
-                                initialBoxPts = hitBox.pts.map { PointF(it.x, it.y) }
-                                initialBoundingRect = hitBox.boundingRect()
+                                initialBox = hitBox
                                 dragTargetBoxId = hitBox.id
                             } else {
                                 activeDragMode = DragMode.PAN
@@ -148,7 +178,6 @@ fun DetectionEditorCanvas(
 
                     dragMode = activeDragMode
                     var isMoved = false
-                    val minSize = 15f
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -188,6 +217,8 @@ fun DetectionEditorCanvas(
                             if (isMoved) {
                                 change.consume()
                                 val curImgPt = screenToImage(change.position, scale, offset)
+                                val curImgPtUnclamped = screenToImageUnclamped(change.position, scale, offset)
+                                val capturedInit = initialBox
 
                                 if (activeDragMode == DragMode.PAN) {
                                     if (scale > 1.0f) {
@@ -196,52 +227,36 @@ fun DetectionEditorCanvas(
                                     }
                                 } else if (activeDragMode == DragMode.DRAW_NEW_BOX) {
                                     liveDrawingCurrentPt = curImgPt
-                                } else if (initialBoundingRect != null && dragTargetBoxId != null) {
+                                } else if (activeDragMode == DragMode.ROTATE_BOX && capturedInit != null) {
+                                    val curAngleRad = atan2(
+                                        (change.position.y - rotatePivotScreen.y).toDouble(),
+                                        (change.position.x - rotatePivotScreen.x).toDouble()
+                                    )
+                                    val deltaDeg = ((curAngleRad - rotateStartAngleRad) * 180.0 / PI).toFloat()
+                                    currentOnUpdateBox(capturedInit.rotatedBy(deltaDeg))
+                                } else if (capturedInit != null && dragTargetBoxId != null) {
                                     val totalDx = curImgPt.x - downImgPt.x
                                     val totalDy = curImgPt.y - downImgPt.y
 
-                                    val targetBox = currentBoxes.find { it.id == dragTargetBoxId }
-                                    if (targetBox != null) {
-                                        val initRect = initialBoundingRect
-                                        if (activeDragMode == DragMode.MOVE_BOX && initialBoxPts != null) {
-                                            val w = initRect.width()
-                                            val h = initRect.height()
-                                            val newLeft = (initRect.left + totalDx).coerceIn(0f, imageWidth - w)
-                                            val newTop = (initRect.top + totalDy).coerceIn(0f, imageHeight - h)
-                                            val actualDx = newLeft - initRect.left
-                                            val actualDy = newTop - initRect.top
-
-                                            val newPts = initialBoxPts.map {
-                                                PointF((it.x + actualDx).coerceIn(0f, imageWidth), (it.y + actualDy).coerceIn(0f, imageHeight))
-                                            }
-                                            currentOnUpdateBox(targetBox.copy(pts = newPts))
-                                        } else {
-                                            val newRect = when (activeDragMode) {
-                                                DragMode.RESIZE_CORNER_0 -> { // Top-Left (Anchor is Bottom-Right)
-                                                    val newL = (initRect.left + totalDx).coerceIn(0f, initRect.right - minSize)
-                                                    val newT = (initRect.top + totalDy).coerceIn(0f, initRect.bottom - minSize)
-                                                    RectF(newL, newT, initRect.right, initRect.bottom)
-                                                }
-                                                DragMode.RESIZE_CORNER_1 -> { // Top-Right (Anchor is Bottom-Left)
-                                                    val newR = (initRect.right + totalDx).coerceIn(initRect.left + minSize, imageWidth)
-                                                    val newT = (initRect.top + totalDy).coerceIn(0f, initRect.bottom - minSize)
-                                                    RectF(initRect.left, newT, newR, initRect.bottom)
-                                                }
-                                                DragMode.RESIZE_CORNER_2 -> { // Bottom-Right (Anchor is Top-Left)
-                                                    val newR = (initRect.right + totalDx).coerceIn(initRect.left + minSize, imageWidth)
-                                                    val newB = (initRect.bottom + totalDy).coerceIn(initRect.top + minSize, imageHeight)
-                                                    RectF(initRect.left, initRect.top, newR, newB)
-                                                }
-                                                DragMode.RESIZE_CORNER_3 -> { // Bottom-Left (Anchor is Top-Right)
-                                                    val newL = (initRect.left + totalDx).coerceIn(0f, initRect.right - minSize)
-                                                    val newB = (initRect.bottom + totalDy).coerceIn(initRect.top + minSize, imageHeight)
-                                                    RectF(newL, initRect.top, initRect.right, newB)
-                                                }
-                                                else -> null
-                                            }
-                                            if (newRect != null) {
-                                                currentOnUpdateBox(EditableBox.fromRect(targetBox.id, newRect).copy(prob = targetBox.prob))
-                                            }
+                                    if (activeDragMode == DragMode.MOVE_BOX) {
+                                        currentOnUpdateBox(capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight))
+                                    } else {
+                                        val cornerIndex = when (activeDragMode) {
+                                            DragMode.RESIZE_CORNER_0 -> 0
+                                            DragMode.RESIZE_CORNER_1 -> 1
+                                            DragMode.RESIZE_CORNER_2 -> 2
+                                            DragMode.RESIZE_CORNER_3 -> 3
+                                            else -> null
+                                        }
+                                        if (cornerIndex != null) {
+                                            currentOnUpdateBox(
+                                                capturedInit.resizeCornerOriented(
+                                                    cornerIndex = cornerIndex,
+                                                    newPt = curImgPtUnclamped,
+                                                    boundW = imageWidth,
+                                                    boundH = imageHeight
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -250,6 +265,12 @@ fun DetectionEditorCanvas(
                     }
 
                     // Handle Drag End for new box creation or Tap selection / Double tap to zoom
+                    val tappedHandleWithoutDrag = activeDragMode == DragMode.ROTATE_BOX ||
+                        activeDragMode == DragMode.RESIZE_CORNER_0 ||
+                        activeDragMode == DragMode.RESIZE_CORNER_1 ||
+                        activeDragMode == DragMode.RESIZE_CORNER_2 ||
+                        activeDragMode == DragMode.RESIZE_CORNER_3
+
                     if (activeDragMode == DragMode.DRAW_NEW_BOX && isMoved) {
                         val p1 = liveDrawingStartPt
                         val p2 = liveDrawingCurrentPt
@@ -262,8 +283,8 @@ fun DetectionEditorCanvas(
                                 currentOnAddNewBox(RectF(l, t, r, b))
                             }
                         }
-                    } else if (!isMoved && !activeIsAddMode) {
-                        val hit = currentBoxes.reversed().find { it.boundingRect().contains(downImgPt.x, downImgPt.y) }
+                    } else if (!isMoved && !activeIsAddMode && !tappedHandleWithoutDrag) {
+                        val hit = currentBoxes.reversed().find { it.containsPoint(downImgPtUnclamped.x, downImgPtUnclamped.y) }
                         val now = System.currentTimeMillis()
                         if (hit == null && (now - lastTapTime) < 300L && (down.position - lastTapPos).getDistance() < 40f) {
                             if (scale > 1.05f) {
@@ -337,8 +358,8 @@ fun DetectionEditorCanvas(
                 val strokeWidth = if (isSelected) 3.5.dp.toPx() else 2.0.dp.toPx()
                 drawPath(path, color = strokeColor, style = Stroke(width = strokeWidth))
 
-                // Corner control handles for selected box
-                if (isSelected) {
+                // Corner & rotation control handles for selected box
+                if (isSelected && !isAddBoxMode) {
                     val handleRadius = 8.dp.toPx()
                     for (pt in box.pts) {
                         val screenPt = imageToScreen(pt.x, pt.y)
@@ -358,6 +379,116 @@ fun DetectionEditorCanvas(
                             center = screenPt,
                             style = Stroke(width = 2.5.dp.toPx())
                         )
+                    }
+
+                    // Rotation stem + knob perpendicular to the local top edge
+                    val stemImg = 32.dp.toPx() / currentDisplayScale
+                    val topMidImg = box.topEdgeMidpoint()
+                    val topMidScreen = imageToScreen(topMidImg.x, topMidImg.y)
+                    val rotHandleImg = box.rotationHandlePoint(stemImg)
+                    val rotHandleScreen = imageToScreen(rotHandleImg.x, rotHandleImg.y)
+                    val isRotatingThis = dragMode == DragMode.ROTATE_BOX
+
+                    drawLine(
+                        color = Color(0x88000000),
+                        start = topMidScreen,
+                        end = rotHandleScreen,
+                        strokeWidth = 4.dp.toPx()
+                    )
+                    drawLine(
+                        color = if (isRotatingThis) Color(0xFFFFAB00) else Color(0xFFFF9800),
+                        start = topMidScreen,
+                        end = rotHandleScreen,
+                        strokeWidth = 2.dp.toPx()
+                    )
+
+                    val knobRadius = 12.dp.toPx()
+                    drawCircle(
+                        color = Color(0x66000000),
+                        radius = knobRadius + 1.5.dp.toPx(),
+                        center = rotHandleScreen
+                    )
+                    drawCircle(
+                        color = if (isRotatingThis) Color(0xFFFF6D00) else Color.White,
+                        radius = knobRadius,
+                        center = rotHandleScreen
+                    )
+                    drawCircle(
+                        color = Color(0xFFFF6D00),
+                        radius = knobRadius,
+                        center = rotHandleScreen,
+                        style = Stroke(width = 2.5.dp.toPx())
+                    )
+
+                    // Circular rotate glyph inside knob
+                    val glyphRadius = 5.5.dp.toPx()
+                    val glyphColor = if (isRotatingThis) Color.White else Color(0xFFE65100)
+                    drawArc(
+                        color = glyphColor,
+                        startAngle = -55f,
+                        sweepAngle = 265f,
+                        useCenter = false,
+                        topLeft = Offset(rotHandleScreen.x - glyphRadius, rotHandleScreen.y - glyphRadius),
+                        size = Size(glyphRadius * 2f, glyphRadius * 2f),
+                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    val tipRad = (-55.0) * PI / 180.0
+                    val tipX = rotHandleScreen.x + (glyphRadius * cos(tipRad)).toFloat()
+                    val tipY = rotHandleScreen.y + (glyphRadius * sin(tipRad)).toFloat()
+                    val arrowHead = Path().apply {
+                        moveTo(tipX + 2.5.dp.toPx(), tipY + 1.dp.toPx())
+                        lineTo(tipX - 2.5.dp.toPx(), tipY + 2.dp.toPx())
+                        lineTo(tipX + 0.5.dp.toPx(), tipY - 3.dp.toPx())
+                        close()
+                    }
+                    drawPath(arrowHead, color = glyphColor)
+
+                    if (isRotatingThis) {
+                        val centerImg = box.center()
+                        val centerScreen = imageToScreen(centerImg.x, centerImg.y)
+                        drawCircle(
+                            color = Color(0xFFFF6D00),
+                            radius = 4.dp.toPx(),
+                            center = centerScreen
+                        )
+                        drawLine(
+                            color = Color(0x99FFAB00),
+                            start = centerScreen,
+                            end = topMidScreen,
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                        )
+
+                        // Live degree pill above rotation knob
+                        val label = "${box.angle.roundToInt()}°"
+                        drawIntoCanvas { canvas ->
+                            val nc = canvas.nativeCanvas
+                            val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.WHITE
+                                textSize = 12.dp.toPx()
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                textAlign = android.graphics.Paint.Align.CENTER
+                            }
+                            val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = 0xCC111111.toInt()
+                            }
+                            val padX = 8.dp.toPx()
+                            val padY = 4.dp.toPx()
+                            val textW = textPaint.measureText(label)
+                            val fm = textPaint.fontMetrics
+                            val textH = fm.descent - fm.ascent
+                            val pillCx = rotHandleScreen.x
+                            val pillCy = (rotHandleScreen.y - knobRadius - 18.dp.toPx()).coerceAtLeast(textH)
+                            val rect = RectF(
+                                pillCx - textW / 2f - padX,
+                                pillCy - textH / 2f - padY,
+                                pillCx + textW / 2f + padX,
+                                pillCy + textH / 2f + padY
+                            )
+                            nc.drawRoundRect(rect, 8.dp.toPx(), 8.dp.toPx(), bgPaint)
+                            val baseline = pillCy - (fm.ascent + fm.descent) / 2f
+                            nc.drawText(label, pillCx, baseline, textPaint)
+                        }
                     }
                 }
             }

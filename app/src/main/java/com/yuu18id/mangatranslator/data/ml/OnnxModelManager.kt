@@ -34,6 +34,7 @@ class OnnxModelManager @Inject constructor(
 
     private val modelDir = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
     private val sessionCache = ConcurrentHashMap<ModelType, OrtSession>()
+    private val modelFileLock = Any()
 
     init {
         context.registerComponentCallbacks(this)
@@ -47,7 +48,7 @@ class OnnxModelManager @Inject constructor(
         return isModelAvailable(type)
     }
 
-    fun getModelFile(type: ModelType): File? {
+    fun getModelFile(type: ModelType): File? = synchronized(modelFileLock) {
         val file = File(modelDir, type.filename)
 
         // 1. Check if bundled in app assets and extract if missing or size mismatch

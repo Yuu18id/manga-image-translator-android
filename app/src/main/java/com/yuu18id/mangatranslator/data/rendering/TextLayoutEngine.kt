@@ -147,101 +147,23 @@ class TextLayoutEngine @Inject constructor(
         maxWidth: Float,
         maxHeight: Float
     ): LayoutResult {
-        var low = minSize
-        var high = maxSize
-        var bestSize = minSize
-        var bestLines: List<String>? = null
-        var bestTotalWidth = 0f
-        var bestTotalHeight = 0f
-
-        val allowedMaxWidth = maxWidth * 1.05f
-
-        // Binary search for the optimal font size that cleanly fills the balloon
-        var iterations = 0
-        while (high - low >= 0.5f && iterations < 16) {
-            iterations++
-            val mid = (low + high) / 2f
-            paint.textSize = mid
-
-            val wrapped = wrapHorizontalBalanced(text, paint, maxWidth)
-            val lineSpacing = mid * 1.18f
-            val totalH = wrapped.size * lineSpacing
-            val totalW = wrapped.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint) } ?: 0f
-
-            if (totalW <= allowedMaxWidth && totalH <= maxHeight) {
-                bestSize = mid
-                bestLines = wrapped
-                bestTotalWidth = totalW
-                bestTotalHeight = totalH
-                low = mid // Try larger font size to fill bubble nicely
-            } else {
-                high = mid // Text exceeded bounds, try smaller
-            }
+        return searchOptimalHorizontalLayout(
+            text = text,
+            minSize = minSize,
+            maxSize = maxSize,
+            hardMinSize = min(minSize, HARD_MIN_HORIZONTAL_FONT_SIZE),
+            maxWidth = maxWidth,
+            maxHeight = maxHeight
+        ) { line, fontSize ->
+            paint.textSize = fontSize
+            MangaTextDrawHelper.measureLineWidth(line, paint)
         }
-
-        val finalLines = if (bestLines != null) {
-            bestLines!!
-        } else {
-            // Strict Fallback: Wrap at minSize so text is NEVER a single unwrapped runaway line
-            paint.textSize = minSize
-            val wrappedAtMin = wrapHorizontalBalanced(text, paint, maxWidth)
-            bestSize = minSize
-            bestTotalWidth = wrappedAtMin.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint) } ?: 0f
-            bestTotalHeight = wrappedAtMin.size * (minSize * 1.18f)
-            wrappedAtMin
-        }
-
-        val lineHeights = List(finalLines.size) { bestSize * 1.18f }
-        return LayoutResult(finalLines, bestSize, bestTotalWidth, bestTotalHeight, lineHeights)
     }
 
     private fun wrapHorizontalBalanced(text: String, paint: Paint, maxSpan: Float): List<String> {
-        val lines = mutableListOf<String>()
-        val paragraphs = text.split("\n")
-
-        for (paragraph in paragraphs) {
-            val words = paragraph.split(Regex("\\s+")).filter { it.isNotEmpty() }
-            if (words.isEmpty()) continue
-
-            var currentLine = StringBuilder()
-            var currentSpan = 0f
-
-            for (word in words) {
-                val wordWithSpace = if (currentLine.isEmpty()) word else " $word"
-                val wordSpan = MangaTextDrawHelper.measureLineWidth(wordWithSpace, paint)
-
-                if (currentSpan + wordSpan > maxSpan && currentLine.isNotEmpty()) {
-                    lines.add(currentLine.toString())
-                    currentLine = StringBuilder(word)
-                    currentSpan = MangaTextDrawHelper.measureLineWidth(word, paint)
-                } else {
-                    currentLine.append(wordWithSpace)
-                    currentSpan += wordSpan
-                }
-            }
-            if (currentLine.isNotEmpty()) {
-                lines.add(currentLine.toString())
-            }
+        return wrapHorizontalLines(text, maxSpan) { line ->
+            MangaTextDrawHelper.measureLineWidth(line, paint)
         }
-
-        // Balance orphan words (if last line has only 1 word and previous line has >= 3 words)
-        if (lines.size >= 2) {
-            val lastLine = lines.last()
-            val prevLine = lines[lines.size - 2]
-            val lastWords = lastLine.split(" ")
-            val prevWords = prevLine.split(" ")
-            if (lastWords.size == 1 && prevWords.size >= 3) {
-                val movedWord = prevWords.last()
-                val newPrev = prevWords.dropLast(1).joinToString(" ")
-                val newLast = "$movedWord $lastLine"
-                if (paint.measureText(newLast) <= maxSpan) {
-                    lines[lines.size - 2] = newPrev
-                    lines[lines.size - 1] = newLast
-                }
-            }
-        }
-
-        return if (lines.isEmpty()) listOf(text) else lines
     }
 
     private fun layoutVertical(
@@ -320,5 +242,177 @@ class TextLayoutEngine @Inject constructor(
         }
 
         return if (lines.isEmpty()) listOf(text) else lines
+    }
+
+    companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private const val HARD_MIN_HORIZONTAL_FONT_SIZE = 6.0f
+
+        internal fun containsCjkScript(token: String): Boolean {
+            for (ch in token) {
+                val code = ch.code
+                if (code in 0x3040..0x30FF || // Hiragana & Katakana
+                    code in 0x3400..0x4DBF || // CJK Extension A
+                    code in 0x4E00..0x9FFF || // CJK Unified Ideographs
+                    code in 0xF900..0xFAFF || // CJK Compatibility Ideographs
+                    code in 0xAC00..0xD7AF || // Hangul Syllables
+                    code in 0x1100..0x11FF    // Hangul Jamo
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        /**
+         * Finds the largest font size where every non-CJK word stays intact without overflowing
+         * [maxWidth] x [maxHeight]. If [minSize] is still too large for a narrow bubble, retries
+         * smoothly down to [hardMinSize] before finally keeping every word unbroken on its own line.
+         */
+        internal fun searchOptimalHorizontalLayout(
+            text: String,
+            minSize: Float,
+            maxSize: Float,
+            hardMinSize: Float = min(minSize, HARD_MIN_HORIZONTAL_FONT_SIZE),
+            maxWidth: Float,
+            maxHeight: Float,
+            measureAtFontSize: (line: String, fontSize: Float) -> Float
+        ): LayoutResult {
+            val allowedMaxWidth = maxWidth * 1.05f
+
+            fun evaluateAt(size: Float): LayoutResult {
+                val wrapped = wrapHorizontalLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
+                val lineSpacing = size * 1.18f
+                val totalH = wrapped.size * lineSpacing
+                val totalW = wrapped.maxOfOrNull { measureAtFontSize(it, size) } ?: 0f
+                return LayoutResult(wrapped, size, totalW, totalH, List(wrapped.size) { lineSpacing })
+            }
+
+            fun searchRange(lowInit: Float, highInit: Float): LayoutResult? {
+                if (highInit < lowInit) return null
+                var low = lowInit
+                var high = highInit
+                var best: LayoutResult? = null
+                var iterations = 0
+                while (high - low >= 0.4f && iterations < 16) {
+                    iterations++
+                    val mid = (low + high) * 0.5f
+                    val candidate = evaluateAt(mid)
+                    if (candidate.totalWidth <= allowedMaxWidth && candidate.totalHeight <= maxHeight) {
+                        best = candidate
+                        low = mid
+                    } else {
+                        high = mid
+                    }
+                }
+                if (best == null) {
+                    val atLow = evaluateAt(lowInit)
+                    if (atLow.totalWidth <= allowedMaxWidth && atLow.totalHeight <= maxHeight) {
+                        best = atLow
+                    }
+                }
+                return best
+            }
+
+            searchRange(minSize, maxSize)?.let { return it }
+
+            val effectiveHardMin = hardMinSize.coerceAtMost(minSize)
+            if (effectiveHardMin < minSize) {
+                searchRange(effectiveHardMin, minSize)?.let { return it }
+            }
+
+            return evaluateAt(effectiveHardMin)
+        }
+
+        /**
+         * Word-wraps [text] within [maxSpan]. Keeps non-CJK words intact on a single line so words
+         * are never split letter-by-letter, while allowing character-level wrapping only for
+         * spaceless CJK runs exceeding [maxSpan].
+         */
+        internal fun wrapHorizontalLines(
+            text: String,
+            maxSpan: Float,
+            measureWidth: (String) -> Float
+        ): List<String> {
+            val lines = mutableListOf<String>()
+            val paragraphs = text.split("\n")
+
+            for (paragraph in paragraphs) {
+                val words = paragraph.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+                if (words.isEmpty()) continue
+
+                var currentLine = StringBuilder()
+                var currentSpan = 0f
+
+                for (word in words) {
+                    val wordWidth = measureWidth(word)
+                    if (wordWidth > maxSpan) {
+                        if (currentLine.isNotEmpty()) {
+                            lines.add(currentLine.toString())
+                            currentLine = StringBuilder()
+                            currentSpan = 0f
+                        }
+                        if (containsCjkScript(word)) {
+                            appendWrappedLongToken(word, maxSpan, measureWidth, lines, currentLine)
+                            currentSpan = if (currentLine.isNotEmpty()) measureWidth(currentLine.toString()) else 0f
+                        } else {
+                            lines.add(word)
+                        }
+                        continue
+                    }
+
+                    val wordWithSpace = if (currentLine.isEmpty()) word else " $word"
+                    val wordSpan = measureWidth(wordWithSpace)
+
+                    if (currentSpan + wordSpan > maxSpan && currentLine.isNotEmpty()) {
+                        lines.add(currentLine.toString())
+                        currentLine = StringBuilder(word)
+                        currentSpan = wordWidth
+                    } else {
+                        currentLine.append(wordWithSpace)
+                        currentSpan += wordSpan
+                    }
+                }
+                if (currentLine.isNotEmpty()) {
+                    lines.add(currentLine.toString())
+                }
+            }
+
+            // Balance orphan words (if last line has only 1 word and previous line has >= 3 words)
+            if (lines.size >= 2) {
+                val lastLine = lines.last()
+                val prevLine = lines[lines.size - 2]
+                val lastWords = lastLine.split(" ")
+                val prevWords = prevLine.split(" ")
+                if (lastWords.size == 1 && prevWords.size >= 3) {
+                    val movedWord = prevWords.last()
+                    val newPrev = prevWords.dropLast(1).joinToString(" ")
+                    val newLast = "$movedWord $lastLine"
+                    if (measureWidth(newLast) <= maxSpan) {
+                        lines[lines.size - 2] = newPrev
+                        lines[lines.size - 1] = newLast
+                    }
+                }
+            }
+
+            return if (lines.isEmpty()) listOf(text) else lines
+        }
+
+        private fun appendWrappedLongToken(
+            token: String,
+            maxSpan: Float,
+            measureWidth: (String) -> Float,
+            completedLines: MutableList<String>,
+            activeBuffer: StringBuilder
+        ) {
+            for (ch in token) {
+                val candidate = activeBuffer.toString() + ch
+                if (measureWidth(candidate) > maxSpan && activeBuffer.isNotEmpty()) {
+                    completedLines.add(activeBuffer.toString())
+                    activeBuffer.setLength(0)
+                }
+                activeBuffer.append(ch)
+            }
+        }
     }
 }

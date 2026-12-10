@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
-import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
+import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -171,18 +173,53 @@ fun HomeScreen(
                             .padding(16.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(42.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Layers,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Layers,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            uiState.activeBatch?.let { active ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondary
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(10.dp),
+                                            strokeWidth = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.onSecondary
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.home_batch_in_progress,
+                                                active.completedCount,
+                                                active.totalCount
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(14.dp))
@@ -212,12 +249,35 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.home_recent_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_recent_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    if (uiState.recentTranslations.isNotEmpty()) {
+                        TextButton(
+                            onClick = onNavigateToGallery,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_open_gallery),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
 
                 if (uiState.isLoading) {
                     Box(
@@ -284,11 +344,16 @@ fun HomeScreen(
                     ) {
                         items(
                             items = uiState.recentTranslations,
-                            key = { it.id }
-                        ) { item ->
+                            key = { it.key }
+                        ) { group ->
                             RecentHighlightCard(
-                                item = item,
-                                onClick = { onNavigateToReader(item.id.toString()) }
+                                group = group,
+                                onClick = {
+                                    val idsArg = group.allIds.joinToString(",")
+                                    if (idsArg.isNotEmpty()) {
+                                        onNavigateToReader(idsArg)
+                                    }
+                                }
                             )
                         }
                     }
@@ -300,20 +365,18 @@ fun HomeScreen(
 
 @Composable
 fun RecentHighlightCard(
-    item: TranslationHistoryItem,
+    group: TranslationHistoryGroup,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val dateText = remember(item.timestamp) {
-        RecentDateFormat.format(Date(item.timestamp))
+    val dateText = remember(group.timestamp) {
+        RecentDateFormat.format(Date(group.timestamp))
     }
-    val imagePath = remember(item.thumbnailPath, item.resultPath) {
-        if (item.thumbnailPath.isNotBlank()) item.thumbnailPath else item.resultPath
-    }
+    val imagePath = group.coverPath
 
     Card(
         modifier = Modifier
-            .width(120.dp)
+            .width(126.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -323,7 +386,7 @@ fun RecentHighlightCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(154.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 if (imagePath.isNotBlank()) {
@@ -336,6 +399,35 @@ fun RecentHighlightCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+
+                if (group is TranslationHistoryGroup.Album) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(R.string.gallery_album_badge, group.pageCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
                 }
 
                 // Date badge
@@ -360,8 +452,12 @@ fun RecentHighlightCard(
                     .fillMaxWidth()
                     .padding(8.dp)
             ) {
+                val labelText = when (group) {
+                    is TranslationHistoryGroup.Album -> group.title
+                    is TranslationHistoryGroup.Single -> "${group.targetLang.name} \u2022 ${group.item.translatorType.name}"
+                }
                 Text(
-                    text = "${item.targetLang.name} \u2022 ${item.translatorType.name}",
+                    text = labelText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -12,10 +13,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -73,37 +74,49 @@ class GoogleTranslator @Inject constructor(
                     try {
                         android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code}): $errBody")
                     } catch (_: Throwable) {}
-                    if (response.code == 429 || response.code == 403) {
-                        throw java.io.IOException("Google Translate rate limit / quota exceeded (${response.code})")
-                    }
-                    return@use null
+                    throw IOException("Google Translate HTTP error (${response.code})")
                 }
-                val responseBody = response.body?.string() ?: return@use null
-                // Response format: [[["translated text","original text",null,null,1]],null,"ja"]
-                val jsonArray = Json.parseToJsonElement(responseBody) as? JsonArray ?: return@use null
-                val translationsArray = jsonArray.getOrNull(0) as? JsonArray ?: return@use null
-                buildString {
-                    for (item in translationsArray) {
-                        val partArray = item as? JsonArray
-                        if (partArray != null && partArray.isNotEmpty()) {
-                            append(partArray[0].jsonPrimitive.content)
-                        }
-                    }
-                }
+                val responseBody = response.body?.string()
+                    ?: throw IOException("Google Translate returned empty body")
+                parseGoogleTranslateResponse(responseBody)
             }
-        } catch (e: java.io.IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
             try {
                 android.util.Log.w("GoogleTranslator", "Error parsing Google translation: ${e.message}")
             } catch (_: Throwable) {}
-            null
+            throw IOException("Failed to parse Google Translate response: ${e.message}", e)
         }
 
-        return if (translatedText != null) {
-            block.copy(translatedText = translatedText)
-        } else {
-            block
+        return block.copy(translatedText = translatedText)
+    }
+
+    companion object {
+        internal fun parseGoogleTranslateResponse(responseBody: String): String {
+            val trimmed = responseBody.trim()
+            if (trimmed.isEmpty() || (!trimmed.startsWith("[") && !trimmed.startsWith("{"))) {
+                throw IOException("Google Translate returned non-JSON response (possible rate-limit or CAPTCHA)")
+            }
+            val jsonArray = try {
+                Json.parseToJsonElement(trimmed) as? JsonArray
+            } catch (e: Exception) {
+                throw IOException("Google Translate returned malformed JSON", e)
+            } ?: throw IOException("Google Translate returned unexpected JSON format")
+
+            val translationsArray = jsonArray.getOrNull(0) as? JsonArray
+                ?: throw IOException("Google Translate response missing translation segments")
+
+            return buildString {
+                for (item in translationsArray) {
+                    val partArray = item as? JsonArray
+                    if (partArray != null && partArray.isNotEmpty()) {
+                        append(partArray[0].jsonPrimitive.content)
+                    }
+                }
+            }
         }
     }
 

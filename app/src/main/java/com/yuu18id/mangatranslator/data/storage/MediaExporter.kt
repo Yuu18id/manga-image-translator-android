@@ -136,6 +136,11 @@ class MediaExporter @Inject constructor(
     }
 
     companion object {
+        fun formatBatchPageFileName(pageIndex: Int): String {
+            val oneBased = (pageIndex + 1).coerceAtLeast(1)
+            return String.format(java.util.Locale.US, "%03d", oneBased)
+        }
+
         fun sanitizeFolderName(name: String): String {
             return name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
         }

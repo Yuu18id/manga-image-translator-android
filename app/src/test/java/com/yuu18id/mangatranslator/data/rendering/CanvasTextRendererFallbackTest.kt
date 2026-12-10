@@ -1,0 +1,235 @@
+package com.yuu18id.mangatranslator.data.rendering
+
+import android.graphics.PointF
+import android.graphics.RectF
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
+import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextDirection
+import com.yuu18id.mangatranslator.ui.translate.editor.EditableRenderBlock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CanvasTextRendererFallbackTest {
+
+    private val detector = LanguageDetector()
+
+    private fun verticalQuad(text: String = "テスト"): Quadrilateral {
+        return Quadrilateral(
+            pts = listOf(
+                PointF(100f, 100f),
+                PointF(140f, 100f),
+                PointF(140f, 300f),
+                PointF(100f, 300f)
+            ),
+            text = text,
+            isVertical = true
+        )
+    }
+
+    @Test
+    fun resolveRenderTextAndOrientation_usesJapaneseFontWhenUntranslatedAndLanguageNull() {
+        val block = TextBlock(
+            lines = listOf(verticalQuad("おはよう")),
+            text = "おはよう",
+            translatedText = "",
+            language = null,
+            boundingBox = RectF(100f, 100f, 140f, 300f),
+            isVertical = true
+        )
+
+        val decision = CanvasTextRenderer.resolveRenderTextAndOrientation(
+            block = block,
+            configDirection = TextDirection.AUTO,
+            languageDetector = detector
+        )
+
+        assertEquals("おはよう", decision.rawText)
+        assertTrue("Untranslated Japanese vertical block must stay vertical in AUTO mode", decision.isVertical)
+        assertEquals(Language.JPN, decision.effectiveLanguage)
+    }
+
+    @Test
+    fun resolveRenderTextAndOrientation_fixesMislabeledEnglishLanguageOnUntranslatedJapaneseFallback() {
+        val block = TextBlock(
+            lines = listOf(verticalQuad("助けて")),
+            text = "助けて",
+            translatedText = "",
+            language = Language.ENG,
+            boundingBox = RectF(100f, 100f, 140f, 300f),
+            isVertical = true
+        )
+
+        val decision = CanvasTextRenderer.resolveRenderTextAndOrientation(
+            block = block,
+            configDirection = TextDirection.AUTO,
+            languageDetector = detector
+        )
+
+        assertEquals("助けて", decision.rawText)
+        assertTrue(decision.isVertical)
+        assertEquals(Language.JPN, decision.effectiveLanguage)
+    }
+
+    @Test
+    fun resolveRenderTextAndOrientation_suppressesGarbageAsciiOnVerticalLinesWhenUntranslated() {
+        val block = TextBlock(
+            lines = listOf(verticalQuad("iii")),
+            text = "iii",
+            translatedText = "",
+            language = Language.ENG,
+            boundingBox = RectF(100f, 100f, 140f, 300f),
+            isVertical = true
+        )
+
+        val decision = CanvasTextRenderer.resolveRenderTextAndOrientation(
+            block = block,
+            configDirection = TextDirection.AUTO,
+            languageDetector = detector
+        )
+
+        assertEquals("", decision.rawText)
+        assertFalse(decision.isVertical)
+    }
+
+    @Test
+    fun clampBubbleBounds_preventsInvertedRectOnNeighborCollisionAndPreservesTightBoxWidth() {
+        val raw = RectF(200f, 200f, 260f, 280f) // w=60, h=80 -> halfW=30, halfH=40
+
+        // Colliding neighbors squeeze boundLeft > boundRight
+        val collisionSafe = CanvasTextRenderer.clampBubbleBounds(
+            raw = raw,
+            cx = raw.centerX(),
+            cy = raw.centerY(),
+            detectedLeft = raw.left,
+            detectedRight = raw.right,
+            detectedTop = raw.top,
+            detectedBottom = raw.bottom,
+            boundLeft = 270f,
+            boundRight = 190f,
+            boundTop = 290f,
+            boundBottom = 180f,
+            canvasWidth = 800,
+            canvasHeight = 1200
+        )
+
+        assertTrue("Final left must be strictly less than right", collisionSafe.left < collisionSafe.right)
+        assertTrue("Final top must be strictly less than bottom", collisionSafe.top < collisionSafe.bottom)
+
+        // Tight box without extra space must not shrink down to 85% width
+        val tightBox = CanvasTextRenderer.clampBubbleBounds(
+            raw = raw,
+            cx = raw.centerX(),
+            cy = raw.centerY(),
+            detectedLeft = raw.left,
+            detectedRight = raw.right,
+            detectedTop = raw.top,
+            detectedBottom = raw.bottom,
+            boundLeft = 10f,
+            boundRight = 790f,
+            boundTop = 10f,
+            boundBottom = 1190f,
+            canvasWidth = 800,
+            canvasHeight = 1200
+        )
+
+        assertEquals(60f, tightBox.width(), 0.01f)
+        assertEquals(80f, tightBox.height(), 0.01f)
+    }
+
+    @Test
+    fun strokeColorContrastAndMoveByOverflow_areSafeAndReadable() {
+        val whiteFill = 0xFFFFFFFF.toInt()
+        val yellowFill = 0xFFFFEB3B.toInt()
+        val blackFill = 0xFF000000.toInt()
+
+        assertEquals(0xFF000000.toInt(), TextBlock.computeContrastingStrokeColor(whiteFill))
+        assertEquals(0xFF000000.toInt(), TextBlock.computeContrastingStrokeColor(yellowFill))
+        assertEquals(0xFFFFFFFF.toInt(), TextBlock.computeContrastingStrokeColor(blackFill))
+
+        val hugeBox = EditableRenderBlock(
+            id = 1,
+            originalText = "test",
+            translatedText = "test",
+            bounds = RectF(10f, 10f, 610f, 610f)
+        )
+        // Must not throw IllegalArgumentException when block width/height > canvas bounds
+        val moved = hugeBox.moveBy(25f, 25f, boundW = 400f, boundH = 400f)
+        assertEquals(0f, moved.bounds.left, 0.01f)
+        assertEquals(0f, moved.bounds.top, 0.01f)
+    }
+
+    @Test
+    fun computeOrientedBounds_extractsLocalBoxDimensionsAndRenderEditorPreservesAngle() {
+        val center = PointF(250f, 300f)
+        val unrotated = listOf(
+            PointF(150f, 270f),
+            PointF(350f, 270f),
+            PointF(350f, 330f),
+            PointF(150f, 330f)
+        )
+        val rotatedPts = unrotated.map { Quadrilateral.rotatePoint(it, center, 45f) }
+        val orientedQuad = Quadrilateral.fromOrientedPoints(rotatedPts, angle = 45f, isVertical = false, text = "BAM!")
+
+        val block = TextBlock(
+            lines = listOf(orientedQuad),
+            text = "BAM!",
+            translatedText = "DUAR!",
+            boundingBox = orientedQuad.boundingRect(),
+            angle = 45f,
+            isVertical = false
+        )
+
+        val bounds = CanvasTextRenderer.computeOrientedBounds(block)
+        assertEquals(200f, bounds.width(), 0.2f)
+        assertEquals(60f, bounds.height(), 0.2f)
+        assertEquals(250f, bounds.centerX(), 0.2f)
+        assertEquals(300f, bounds.centerY(), 0.2f)
+
+        val renderEditable = EditableRenderBlock.fromTextBlock(1, block.copy(boundingBox = bounds, isManualBounds = true))
+        val roundTripped = renderEditable.toTextBlock()
+        assertEquals(45f, roundTripped.angle, 0.01f)
+        assertEquals(200f, roundTripped.boundingBox.width(), 0.2f)
+        assertEquals(60f, roundTripped.boundingBox.height(), 0.2f)
+    }
+
+    @Test
+    fun canApplyHarmonizedLayout_rejectsOverflowOnTightBubbleAndAcceptsSafeFit() {
+        val overflowing = LayoutResult(
+            lines = listOf("MENYEBALKAN"),
+            fontSize = 22f,
+            totalWidth = 110f,
+            totalHeight = 26f,
+            lineHeights = listOf(26f)
+        )
+        assertFalse(
+            "Harmonization must be rejected when enlarged word overflows tight width",
+            CanvasTextRenderer.canApplyHarmonizedLayout(
+                harmonized = overflowing,
+                targetWidth = 70f,
+                targetHeight = 120f,
+                disableFontBorder = false
+            )
+        )
+
+        val comfortable = LayoutResult(
+            lines = listOf("OKE", "SIP"),
+            fontSize = 18f,
+            totalWidth = 45f,
+            totalHeight = 42f,
+            lineHeights = listOf(21f, 21f)
+        )
+        assertTrue(
+            "Harmonization should apply when bumped font still fits comfortably",
+            CanvasTextRenderer.canApplyHarmonizedLayout(
+                harmonized = comfortable,
+                targetWidth = 70f,
+                targetHeight = 120f,
+                disableFontBorder = false
+            )
+        )
+    }
+}

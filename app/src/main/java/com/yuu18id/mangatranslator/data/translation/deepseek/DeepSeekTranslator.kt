@@ -1,40 +1,22 @@
 package com.yuu18id.mangatranslator.data.translation.deepseek
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.translation.openai.OpenAiCompatibleClient
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class DeepSeekTranslator @Inject constructor(
-    private val client: OkHttpClient,
+    private val openAiClient: OpenAiCompatibleClient,
     private val settingsRepository: SettingsRepository
 ) : CloudTranslator {
-
-    private val json = Json { ignoreUnknownKeys = true }
-
-    @Serializable
-    private data class Message(val role: String, val content: String)
-
-    @Serializable
-    private data class ChatRequest(val model: String, val messages: List<Message>)
-
-    @Serializable
-    private data class ChatResponse(val choices: List<Choice>) {
-        @Serializable
-        data class Choice(val message: Message)
-    }
 
     override suspend fun translate(
         textBlocks: List<TextBlock>,
@@ -42,52 +24,29 @@ class DeepSeekTranslator @Inject constructor(
     ): List<TextBlock> {
         if (textBlocks.isEmpty()) return emptyList()
 
-        val apiKey = settingsRepository.getApiKey(TranslatorType.DEEPSEEK).firstOrNull()
+        val apiKey = settingsRepository.getApiKey(TranslatorType.DEEPSEEK).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
             throw Exception("DeepSeek API Key is missing. Please configure it in Settings.")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
         val targetLang = config.targetLang.displayName
-        val prompt = com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig.buildUserPrompt(
-            sourceLang,
-            targetLang,
-            textBlocks
-        )
-
-        val selectedModel = settingsRepository.getModel(TranslatorType.DEEPSEEK).firstOrNull()?.takeIf { it.isNotBlank() }
+        val prompt = LlmPromptConfig.buildUserPrompt(sourceLang, targetLang, textBlocks)
+        val systemPrompt = LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)
+        val selectedModel = settingsRepository.getModel(TranslatorType.DEEPSEEK).firstOrNull()
+            ?.trim()?.takeIf { it.isNotBlank() }
             ?: TranslatorType.DEEPSEEK.defaultModel
 
-        val requestBody = ChatRequest(
+        val content = openAiClient.executeChatCompletion(
+            url = "https://api.deepseek.com/chat/completions",
+            apiKey = apiKey,
             model = selectedModel,
-            messages = listOf(
-                Message(
-                    role = "system",
-                    content = com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)
-                ),
-                Message(role = "user", content = prompt)
-            )
+            systemPrompt = systemPrompt,
+            userPrompt = prompt,
+            providerName = "DeepSeek"
         )
 
-        val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-            .url("https://api.deepseek.com/chat/completions")
-            .addHeader("Authorization", "Bearer $apiKey")
-            .post(body)
-            .build()
-
-        val content = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val errBody = response.body?.string() ?: ""
-                throw Exception("DeepSeek translation failed (${response.code}): $errBody")
-            }
-
-            val responseBody = response.body?.string() ?: throw Exception("Empty response body from DeepSeek")
-            val chatResponse = json.decodeFromString<ChatResponse>(responseBody)
-            chatResponse.choices.firstOrNull()?.message?.content ?: ""
-        }
-
-        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocks(content, textBlocks)
     }
 
     override fun isAvailable(): Boolean = true

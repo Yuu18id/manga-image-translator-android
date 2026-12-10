@@ -8,12 +8,11 @@ import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.BracketBalancer
-import com.yuu18id.mangatranslator.data.textline.DictionaryFilter
-import com.yuu18id.mangatranslator.data.textline.PostTranslationVerifier
 import com.yuu18id.mangatranslator.data.textline.ReadingOrderSorter
-import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.data.textline.TextlineMerger
+import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
+import kotlinx.coroutines.CancellationException
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.PipelineState
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
@@ -37,9 +36,7 @@ class TranslateImageUseCase @Inject constructor(
     private val textlineMerger: TextlineMerger,
     private val readingOrderSorter: ReadingOrderSorter,
     private val bracketBalancer: BracketBalancer,
-    private val dictionaryFilter: DictionaryFilter,
-    private val postTranslationVerifier: PostTranslationVerifier,
-    private val textPostProcessor: TextPostProcessor,
+    private val translationBlockProcessor: TranslationBlockProcessor,
     private val translatorFactory: TranslatorFactory,
     private val maskRefinement: MaskRefinement,
     private val inpainter: Inpainter,
@@ -80,6 +77,7 @@ class TranslateImageUseCase @Inject constructor(
                 emit(it)
             }
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             val (errorMessage, causeException) = formatPipelineError(t)
             Log.e(TAG, "❌ PIPELINE ERROR at stage $currentStage: $errorMessage", t)
             emit(PipelineState.Error(currentStage, errorMessage, causeException))
@@ -107,6 +105,7 @@ class TranslateImageUseCase @Inject constructor(
                 emit(it)
             }
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             val (errorMessage, causeException) = formatPipelineError(t)
             Log.e(TAG, "❌ PIPELINE ERROR from custom detections: $errorMessage", t)
             emit(PipelineState.Error(PipelineStage.OCR, errorMessage, causeException))
@@ -174,87 +173,25 @@ class TranslateImageUseCase @Inject constructor(
                 Log.i(TAG, "   Block $i [${b.lines.size} lines]: \"${b.text}\" bounds=${b.mergedBoundingBox()}")
             }
 
-            // 4. Translation (Runs concurrently with inpainting)
+            // 4. Translation (Runs concurrently with inpainting — including Manga-OCR mode now that Manga-OCR finished)
             currentStage = PipelineStage.TRANSLATION
             emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${config.translator.translatorType.displayName}..."))
-            val preFilteredBlocks = balancedBlocks.map { block ->
-                block.copy(text = dictionaryFilter.applyRules(block.text, emptyMap()))
+            val activeInpaintingDeferred = inpaintingDeferred ?: async(Dispatchers.Default) {
+                performInpainting(image, textlines, rawMask, config.inpainter, isAsync = true)
             }
             val transStart = System.currentTimeMillis()
             val translator = translatorFactory.getTranslator(config.translator.translatorType)
-            // Short-circuit dots-only OCR results (e.g. "....." from leading "……" columns):
-            // don't waste 20s LLM call, mark blank so renderer leaves inpaint clean.
-            val dotsOnlyIndices = mutableSetOf<Int>()
-            val translatableBlocks = mutableListOf<TextBlock>()
-            val translatableOrigIndices = mutableListOf<Int>()
-            preFilteredBlocks.forEachIndexed { idx, b ->
-                if (TextPostProcessor.isDotsOnlyOrEmpty(b.text)) {
-                    Log.w(TAG, "   Block $idx SKIPPED dots-only (\"${b.text}\"), not sending to LLM")
-                    dotsOnlyIndices.add(idx)
-                } else {
-                    translatableOrigIndices.add(idx)
-                    translatableBlocks.add(b)
-                }
-            }
-            Log.i(TAG, "   Sending ${translatableBlocks.size}/${preFilteredBlocks.size} blocks to ${config.translator.translatorType}... (skipped dots-only=${dotsOnlyIndices.size})")
-            val translatedTranslatable = if (translatableBlocks.isNotEmpty()) {
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    translator.translate(translatableBlocks, config.translator)
-                }
-            } else {
-                emptyList()
-            }
-            // Merge back preserving original order; dots-only blocks stay blank.
-            val translatedByOrigIdx = mutableMapOf<Int, TextBlock>()
-            translatableOrigIndices.forEachIndexed { pos, origIdx ->
-                if (pos < translatedTranslatable.size) {
-                    translatedByOrigIdx[origIdx] = translatedTranslatable[pos]
-                }
-            }
-            var translatedBlocks: List<TextBlock> = preFilteredBlocks.mapIndexed { idx, orig ->
-                if (idx in dotsOnlyIndices) {
-                    orig.copy(translatedText = "", language = config.translator.sourceLang)
-                } else {
-                    translatedByOrigIdx[idx] ?: orig.copy(translatedText = "", language = config.translator.sourceLang)
-                }
-            }
+            val translatedBlocks = translationBlockProcessor.translateAndVerify(
+                blocks = balancedBlocks,
+                translator = translator,
+                config = config.translator,
+                clearCustomFontSize = false
+            )
             Log.i(TAG, "✓ [4/7 TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
 
-            translatedBlocks = translatedBlocks.mapIndexed { index, block ->
-                if (block.translatedText.isNotBlank()) {
-                    val postProcessedText = textPostProcessor.process(block.translatedText, originalText = block.text)
-                    val verification = postTranslationVerifier.verify(block.text, postProcessedText, config.translator.targetLang)
-                    if (verification.isValid) {
-                        val finalTranslatedText = dictionaryFilter.applyRules(postProcessedText, emptyMap())
-                        Log.i(TAG, "   Block $index Result:")
-                        Log.i(TAG, "      Original:   \"${block.text}\"")
-                        Log.i(TAG, "      Translated: \"$finalTranslatedText\"")
-                        Log.i(TAG, "      Valid:      true")
-
-                        block.copy(
-                            translatedText = finalTranslatedText,
-                            language = config.translator.targetLang
-                        )
-                    } else {
-                        Log.w(TAG, "   Block $index: Translation rejected (reason=${verification.reason}), text was \"$postProcessedText\"")
-                        block.copy(
-                            translatedText = "",
-                            language = config.translator.sourceLang
-                        )
-                    }
-                } else {
-                    Log.w(TAG, "   Block $index: Translator returned blank text, leaving untranslated")
-                    block.copy(
-                        translatedText = "",
-                        language = config.translator.sourceLang
-                    )
-                }
-            }
-
-            // Await or execute inpainting completion
+            // Await inpainting completion
             emit(PipelineState.Progress(PipelineStage.INPAINTING, 0.85f, "Finishing inpainting and preparing layout..."))
-            val inpaintedImage = inpaintingDeferred?.await()
-                ?: performInpainting(image, textlines, rawMask, config.inpainter, isAsync = false)
+            val inpaintedImage = activeInpaintingDeferred.await()
 
             // 7. Rendering
             currentStage = PipelineStage.RENDERING

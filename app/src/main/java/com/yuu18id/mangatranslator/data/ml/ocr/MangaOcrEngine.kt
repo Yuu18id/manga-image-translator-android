@@ -18,6 +18,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
@@ -37,6 +41,20 @@ class MangaOcrEngine @Inject constructor(
         private const val TARGET_IMAGE_SIZE = 224
         private const val MAX_GENERATION_LENGTH = 100
         private val mutex = Mutex()
+
+        /** Returns the token ID (index in 0 until [count]) with the largest logit value. */
+        internal fun findArgMaxTokenId(logits: FloatArray, count: Int): Long {
+            var maxLogit = Float.NEGATIVE_INFINITY
+            var bestTokenId = 0L
+            for (v in 0 until count) {
+                val logit = logits[v]
+                if (logit > maxLogit) {
+                    maxLogit = logit
+                    bestTokenId = v.toLong()
+                }
+            }
+            return bestTokenId
+        }
 
         /**
          * Detects repetitive token generation loops:
@@ -102,14 +120,14 @@ class MangaOcrEngine @Inject constructor(
             }
 
             val maxLineLength = block.lines.maxOfOrNull { line ->
-                val r = line.boundingRect()
-                if (block.isVertical) r.height() else r.width()
+                if (block.isVertical) line.localHeight() else line.localWidth()
             } ?: 0f
 
             val estChars = block.lines.sumOf { line ->
-                val r = line.boundingRect()
-                val majorAxis = if (block.isVertical) r.height() else r.width()
-                val minorAxis = max(1f, if (block.isVertical) r.width() else r.height())
+                val w = line.localWidth()
+                val h = line.localHeight()
+                val majorAxis = if (block.isVertical) h else w
+                val minorAxis = max(1f, if (block.isVertical) w else h)
                 (majorAxis / minorAxis).toDouble()
             }
 
@@ -138,8 +156,7 @@ class MangaOcrEngine @Inject constructor(
         internal fun hasNarrowDotsColumn(block: TextBlock): Boolean {
             if (block.lines.size < 2) return false
             val thicknesses = block.lines.map { line ->
-                val r = line.boundingRect()
-                if (block.isVertical) r.width() else r.height()
+                if (block.isVertical) line.localWidth() else line.localHeight()
             }
             if (thicknesses.isEmpty()) return false
             val sorted = thicknesses.sorted()
@@ -149,12 +166,12 @@ class MangaOcrEngine @Inject constructor(
                 return false
             }
             val narrowLine = block.lines.minByOrNull { line ->
-                val r = line.boundingRect()
-                if (block.isVertical) r.width() else r.height()
+                if (block.isVertical) line.localWidth() else line.localHeight()
             } ?: return false
-            val r = narrowLine.boundingRect()
-            val major = if (block.isVertical) r.height() else r.width()
-            val minor = max(1f, if (block.isVertical) r.width() else r.height())
+            val nw = narrowLine.localWidth()
+            val nh = narrowLine.localHeight()
+            val major = if (block.isVertical) nh else nw
+            val minor = max(1f, if (block.isVertical) nw else nh)
             // Require tall column (>= 60px) so small furigana (e.g. 10x30) is not misclassified.
             return major / minor >= 3.0f && major >= 60f
         }
@@ -237,45 +254,47 @@ class MangaOcrEngine @Inject constructor(
             val decoderSession = modelManager.createSession(OnnxModelManager.ModelType.MANGA_OCR_DECODER, useNnapi = false)
 
             val outRegions = mutableListOf<Quadrilateral>()
+            val workspace = createWorkspace()
 
-            val vitInputArray = Array(1) { Array(3) { Array(TARGET_IMAGE_SIZE) { FloatArray(TARGET_IMAGE_SIZE) } } }
-            val hiddenArray3D = Array(1) { Array(197) { FloatArray(768) } }
+            try {
+                for (region in textRegions) {
+                    val crop = preProcessor.cropForMangaOcr(image, region)
+                    if (crop.width < 8 || crop.height < 8) {
+                        outRegions.add(region.copy(text = "", prob = 0f))
+                        if (!crop.isRecycled) crop.recycle()
+                        continue
+                    }
 
-            for (region in textRegions) {
-                val crop = preProcessor.cropForMangaOcr(image, region)
-                if (crop.width < 8 || crop.height < 8) {
-                    outRegions.add(region.copy(text = "", prob = 0f))
-                    if (!crop.isRecycled) crop.recycle()
-                    continue
-                }
+                    try {
+                        val (recognizedText, colors) = decodeCrop(
+                            crop = crop,
+                            env = env,
+                            encoderSession = encoderSession,
+                            decoderSession = decoderSession,
+                            workspace = workspace
+                        )
 
-                try {
-                    val (recognizedText, colors) = decodeCrop(
-                        crop = crop,
-                        env = env,
-                        encoderSession = encoderSession,
-                        decoderSession = decoderSession,
-                        vitInputArray = vitInputArray,
-                        hiddenArray3D = hiddenArray3D
-                    )
+                        val updatedRegion = region.copy(
+                            text = recognizedText,
+                            prob = 0.95f,
+                            fgColor = colors.fg,
+                            bgColor = colors.bg
+                        )
+                        outRegions.add(updatedRegion)
+                        Log.d(TAG, "   [Manga-OCR] cropSize=${crop.width}x${crop.height} => \"$recognizedText\" fg=(${colors.fg.joinToString()}) bg=(${colors.bg.joinToString()})")
 
-                    val updatedRegion = region.copy(
-                        text = recognizedText,
-                        prob = 0.95f,
-                        fgColor = colors.fg,
-                        bgColor = colors.bg
-                    )
-                    outRegions.add(updatedRegion)
-                    Log.d(TAG, "   [Manga-OCR] cropSize=${crop.width}x${crop.height} => \"$recognizedText\" fg=(${colors.fg.joinToString()}) bg=(${colors.bg.joinToString()})")
-
-                } catch (e: Exception) {
-                    Log.e(TAG, "❌ Manga-OCR failed on crop: ${e.message}", e)
-                    outRegions.add(region.copy(text = "", prob = 0f))
-                } finally {
-                    if (!crop.isRecycled) {
-                        crop.recycle()
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Log.e(TAG, "❌ Manga-OCR failed on crop: ${e.message}", e)
+                        outRegions.add(region.copy(text = "", prob = 0f))
+                    } finally {
+                        if (!crop.isRecycled) {
+                            crop.recycle()
+                        }
                     }
                 }
+            } finally {
+                workspace.recycle()
             }
 
             outRegions
@@ -305,217 +324,277 @@ class MangaOcrEngine @Inject constructor(
             val decoderSession = modelManager.createSession(OnnxModelManager.ModelType.MANGA_OCR_DECODER, useNnapi = false)
 
             val outBlocks = mutableListOf<TextBlock>()
+            val workspace = createWorkspace()
 
-            val vitInputArray = Array(1) { Array(3) { Array(TARGET_IMAGE_SIZE) { FloatArray(TARGET_IMAGE_SIZE) } } }
-            val hiddenArray3D = Array(1) { Array(197) { FloatArray(768) } }
+            try {
+                for (block in blocks) {
+                    // Adaptive OCR Routing:
+                    // - Normal speech bubbles (<= 2 lines or 3 short lines): process as single bubble crop (fast + accurate with generous padding).
+                    // - Dense multi-column narrative boxes (>= 4 lines or 3 long/dense lines): process line-by-line to prevent ViT patch resolution collapse and hallucination.
+                    val isDenseMultiColumn = isDenseMultiLineBlock(block)
 
-            for (block in blocks) {
-                // Adaptive OCR Routing:
-                // - Normal speech bubbles (<= 2 lines or 3 short lines): process as single bubble crop (fast + accurate with generous padding).
-                // - Dense multi-column narrative boxes (>= 4 lines or 3 long/dense lines): process line-by-line to prevent ViT patch resolution collapse and hallucination.
-                val isDenseMultiColumn = isDenseMultiLineBlock(block)
-
-                if (!isDenseMultiColumn) {
-                    val crop = preProcessor.cropBlockForMangaOcr(image, block)
-                    if (crop.width < 8 || crop.height < 8) {
-                        outBlocks.add(block.copy(text = ""))
-                        if (!crop.isRecycled) crop.recycle()
-                        continue
-                    }
-
-                    try {
-                        var (recognizedText, colors) = decodeCrop(
-                            crop = crop,
-                            env = env,
-                            encoderSession = encoderSession,
-                            decoderSession = decoderSession,
-                            vitInputArray = vitInputArray,
-                            hiddenArray3D = hiddenArray3D
-                        )
-                        val aspect = crop.width.toFloat() / max(1, crop.height)
-                        Log.i(TAG, "   [Manga-OCR Bubble] size=${crop.width}x${crop.height} aspect=%.2f, lines=${block.lines.size} => \"$recognizedText\"".format(aspect))
-
-                        // Dots-only fallback: single-crop ViT often collapses on leading
-                        // "……" vertical columns (e.g. 119x168 => "....."). Retry line-by-line
-                        // with tight perpendicular padding, keep kanji lines, drop dots lines.
-                        // If nothing meaningful remains, return "" so downstream skips
-                        // LLM + render instead of giant vertical ".....".
-                        if (TextPostProcessor.isDotsOnlyOrEmpty(recognizedText) && block.lines.size >= 2) {
-                            Log.w(TAG, "   [Manga-OCR Bubble] dots-only \"$recognizedText\" -> retry line-by-line (lines=${block.lines.size})")
-                            if (!crop.isRecycled) crop.recycle()
-                            val retryLines = mutableListOf<Quadrilateral>()
-                            val retryTexts = mutableListOf<String>()
-                            var retryColors: TextColor? = null
-                            for (line in block.lines) {
-                                val lineCrop = preProcessor.cropForMangaOcr(image, line)
-                                if (lineCrop.width < 8 || lineCrop.height < 8) {
-                                    retryLines.add(line.copy(text = "", prob = 0f))
-                                    if (!lineCrop.isRecycled) lineCrop.recycle()
-                                    continue
-                                }
-                                try {
-                                    val (lineText, lineColors) = decodeCrop(
-                                        crop = lineCrop,
-                                        env = env,
-                                        encoderSession = encoderSession,
-                                        decoderSession = decoderSession,
-                                        vitInputArray = vitInputArray,
-                                        hiddenArray3D = hiddenArray3D
-                                    )
-                                    if (retryColors == null) retryColors = lineColors
-                                    retryLines.add(
-                                        line.copy(
-                                            text = lineText,
-                                            prob = 0.95f,
-                                            fgColor = lineColors.fg,
-                                            bgColor = lineColors.bg
-                                        )
-                                    )
-                                    if (lineText.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(lineText)) {
-                                        retryTexts.add(lineText.trim())
-                                    }
-                                    Log.i(TAG, "      [Manga-OCR Retry Line] size=${lineCrop.width}x${lineCrop.height} => \"$lineText\"")
-                                } catch (e: Exception) {
-                                    if (e is kotlinx.coroutines.CancellationException) throw e
-                                    Log.e(TAG, "❌ Manga-OCR retry failed on line: ${e.message}", e)
-                                    retryLines.add(line.copy(text = "", prob = 0f))
-                                } finally {
-                                    if (!lineCrop.isRecycled) lineCrop.recycle()
-                                }
-                            }
-                            val joinedRetry = mergeOverlappingLines(retryTexts, block.isVertical)
-                            if (joinedRetry.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(joinedRetry)) {
-                                val finalColors = retryColors ?: colors
-                                val retryUpdatedLines = retryLines.map { l ->
-                                    l.copy(fgColor = finalColors.fg, bgColor = finalColors.bg)
-                                }
-                                outBlocks.add(
-                                    block.copy(
-                                        text = joinedRetry,
-                                        fgColor = finalColors.fg,
-                                        bgColor = finalColors.bg,
-                                        lines = retryUpdatedLines
-                                    )
-                                )
-                                Log.i(TAG, "   [Manga-OCR Bubble Retry OK] lines=${block.lines.size} => \"$joinedRetry\"")
-                            } else {
-                                outBlocks.add(block.copy(text = ""))
-                                Log.w(TAG, "   [Manga-OCR Bubble Retry] still dots-only/empty, marking blank to skip LLM+render")
-                            }
-                            continue
-                        }
-
-                        val updatedLines = block.lines.map { line ->
-                            line.copy(fgColor = colors.fg, bgColor = colors.bg)
-                        }
-
-                        val updatedBlock = block.copy(
-                            text = recognizedText,
-                            fgColor = colors.fg,
-                            bgColor = colors.bg,
-                            lines = updatedLines
-                        )
-                        outBlocks.add(updatedBlock)
-
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        Log.e(TAG, "❌ Manga-OCR failed on bubble crop: ${e.message}", e)
-                        outBlocks.add(block.copy(text = ""))
-                    } finally {
-                        if (!crop.isRecycled) {
-                            crop.recycle()
-                        }
-                    }
-                } else {
-                    Log.i(TAG, "   [Manga-OCR Adaptive] Block has ${block.lines.size} lines -> processing line-by-line to prevent hallucination")
-                    val updatedLines = mutableListOf<Quadrilateral>()
-                    val lineTexts = mutableListOf<String>()
-                    var blockColors: TextColor? = null
-
-                    for (line in block.lines) {
-                        val crop = preProcessor.cropForMangaOcr(image, line)
+                    if (!isDenseMultiColumn) {
+                        val crop = preProcessor.cropBlockForMangaOcr(image, block)
                         if (crop.width < 8 || crop.height < 8) {
-                            updatedLines.add(line.copy(text = "", prob = 0f))
+                            outBlocks.add(block.copy(text = ""))
                             if (!crop.isRecycled) crop.recycle()
                             continue
                         }
 
                         try {
-                            val (lineText, colors) = decodeCrop(
+                            var (recognizedText, colors) = decodeCrop(
                                 crop = crop,
                                 env = env,
                                 encoderSession = encoderSession,
                                 decoderSession = decoderSession,
-                                vitInputArray = vitInputArray,
-                                hiddenArray3D = hiddenArray3D
+                                workspace = workspace
                             )
-                            if (blockColors == null) blockColors = colors
-                            updatedLines.add(line.copy(
-                                text = lineText,
-                                prob = 0.95f,
-                                fgColor = colors.fg,
-                                bgColor = colors.bg
-                            ))
-                            if (lineText.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(lineText)) {
-                                lineTexts.add(lineText.trim())
-                            } else if (TextPostProcessor.isDotsOnlyOrEmpty(lineText) && lineText.isNotBlank()) {
-                                Log.w(TAG, "      [Manga-OCR Line] dots-only \"$lineText\" dropped, keeping kanji lines")
+                            val aspect = crop.width.toFloat() / max(1, crop.height)
+                            Log.i(TAG, "   [Manga-OCR Bubble] size=${crop.width}x${crop.height} aspect=%.2f, lines=${block.lines.size} => \"$recognizedText\"".format(aspect))
+
+                            // Dots-only fallback: single-crop ViT often collapses on leading
+                            // "……" vertical columns (e.g. 119x168 => "....."). Retry line-by-line
+                            // with tight perpendicular padding, keep kanji lines, drop dots lines.
+                            // If nothing meaningful remains, return "" so downstream skips
+                            // LLM + render instead of giant vertical ".....".
+                            if (TextPostProcessor.isDotsOnlyOrEmpty(recognizedText) && block.lines.size >= 2) {
+                                Log.w(TAG, "   [Manga-OCR Bubble] dots-only \"$recognizedText\" -> retry line-by-line (lines=${block.lines.size})")
+                                if (!crop.isRecycled) crop.recycle()
+                                val retryLines = mutableListOf<Quadrilateral>()
+                                val retryTexts = mutableListOf<String>()
+                                var retryColors: TextColor? = null
+                                for (line in block.lines) {
+                                    val lineCrop = preProcessor.cropForMangaOcr(image, line)
+                                    if (lineCrop.width < 8 || lineCrop.height < 8) {
+                                        retryLines.add(line.copy(text = "", prob = 0f))
+                                        if (!lineCrop.isRecycled) lineCrop.recycle()
+                                        continue
+                                    }
+                                    try {
+                                        val (lineText, lineColors) = decodeCrop(
+                                            crop = lineCrop,
+                                            env = env,
+                                            encoderSession = encoderSession,
+                                            decoderSession = decoderSession,
+                                            workspace = workspace
+                                        )
+                                        if (retryColors == null) retryColors = lineColors
+                                        retryLines.add(
+                                            line.copy(
+                                                text = lineText,
+                                                prob = 0.95f,
+                                                fgColor = lineColors.fg,
+                                                bgColor = lineColors.bg
+                                            )
+                                        )
+                                        if (lineText.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(lineText)) {
+                                            retryTexts.add(lineText.trim())
+                                        }
+                                        Log.i(TAG, "      [Manga-OCR Retry Line] size=${lineCrop.width}x${lineCrop.height} => \"$lineText\"")
+                                    } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                        Log.e(TAG, "❌ Manga-OCR retry failed on line: ${e.message}", e)
+                                        retryLines.add(line.copy(text = "", prob = 0f))
+                                    } finally {
+                                        if (!lineCrop.isRecycled) lineCrop.recycle()
+                                    }
+                                }
+                                val joinedRetry = mergeOverlappingLines(retryTexts, block.isVertical)
+                                if (joinedRetry.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(joinedRetry)) {
+                                    val finalColors = retryColors ?: colors
+                                    val retryUpdatedLines = retryLines.map { l ->
+                                        l.copy(fgColor = finalColors.fg, bgColor = finalColors.bg)
+                                    }
+                                    outBlocks.add(
+                                        block.copy(
+                                            text = joinedRetry,
+                                            fgColor = finalColors.fg,
+                                            bgColor = finalColors.bg,
+                                            lines = retryUpdatedLines
+                                        )
+                                    )
+                                    Log.i(TAG, "   [Manga-OCR Bubble Retry OK] lines=${block.lines.size} => \"$joinedRetry\"")
+                                } else {
+                                    outBlocks.add(block.copy(text = ""))
+                                    Log.w(TAG, "   [Manga-OCR Bubble Retry] still dots-only/empty, marking blank to skip LLM+render")
+                                }
+                                continue
                             }
-                            Log.i(TAG, "      [Manga-OCR Line] size=${crop.width}x${crop.height} => \"$lineText\"")
+
+                            val updatedLines = block.lines.map { line ->
+                                line.copy(fgColor = colors.fg, bgColor = colors.bg)
+                            }
+
+                            val updatedBlock = block.copy(
+                                text = recognizedText,
+                                fgColor = colors.fg,
+                                bgColor = colors.bg,
+                                lines = updatedLines
+                            )
+                            outBlocks.add(updatedBlock)
+
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
-                            Log.e(TAG, "❌ Manga-OCR failed on line crop: ${e.message}", e)
-                            updatedLines.add(line.copy(text = "", prob = 0f))
+                            Log.e(TAG, "❌ Manga-OCR failed on bubble crop: ${e.message}", e)
+                            outBlocks.add(block.copy(text = ""))
                         } finally {
                             if (!crop.isRecycled) {
                                 crop.recycle()
                             }
                         }
-                    }
+                    } else {
+                        Log.i(TAG, "   [Manga-OCR Adaptive] Block has ${block.lines.size} lines -> processing line-by-line to prevent hallucination")
+                        val updatedLines = mutableListOf<Quadrilateral>()
+                        val lineTexts = mutableListOf<String>()
+                        var blockColors: TextColor? = null
 
-                    val joinedText = mergeOverlappingLines(lineTexts, block.isVertical)
-                    val finalColors = blockColors ?: TextColor(intArrayOf(0, 0, 0), intArrayOf(255, 255, 255))
-                    val updatedBlock = block.copy(
-                        text = joinedText,
-                        fgColor = finalColors.fg,
-                        bgColor = finalColors.bg,
-                        lines = updatedLines
-                    )
-                    outBlocks.add(updatedBlock)
-                    Log.i(TAG, "   [Manga-OCR Dense Block Result] lines=${block.lines.size} => \"$joinedText\"")
+                        for (line in block.lines) {
+                            val crop = preProcessor.cropForMangaOcr(image, line)
+                            if (crop.width < 8 || crop.height < 8) {
+                                updatedLines.add(line.copy(text = "", prob = 0f))
+                                if (!crop.isRecycled) crop.recycle()
+                                continue
+                            }
+
+                            try {
+                                val (lineText, colors) = decodeCrop(
+                                    crop = crop,
+                                    env = env,
+                                    encoderSession = encoderSession,
+                                    decoderSession = decoderSession,
+                                    workspace = workspace
+                                )
+                                if (blockColors == null) blockColors = colors
+                                updatedLines.add(line.copy(
+                                    text = lineText,
+                                    prob = 0.95f,
+                                    fgColor = colors.fg,
+                                    bgColor = colors.bg
+                                ))
+                                if (lineText.isNotBlank() && !TextPostProcessor.isDotsOnlyOrEmpty(lineText)) {
+                                    lineTexts.add(lineText.trim())
+                                } else if (TextPostProcessor.isDotsOnlyOrEmpty(lineText) && lineText.isNotBlank()) {
+                                    Log.w(TAG, "      [Manga-OCR Line] dots-only \"$lineText\" dropped, keeping kanji lines")
+                                }
+                                Log.i(TAG, "      [Manga-OCR Line] size=${crop.width}x${crop.height} => \"$lineText\"")
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                Log.e(TAG, "❌ Manga-OCR failed on line crop: ${e.message}", e)
+                                updatedLines.add(line.copy(text = "", prob = 0f))
+                            } finally {
+                                if (!crop.isRecycled) {
+                                    crop.recycle()
+                                }
+                            }
+                        }
+
+                        val joinedText = mergeOverlappingLines(lineTexts, block.isVertical)
+                        val finalColors = blockColors ?: TextColor(intArrayOf(0, 0, 0), intArrayOf(255, 255, 255))
+                        val updatedBlock = block.copy(
+                            text = joinedText,
+                            fgColor = finalColors.fg,
+                            bgColor = finalColors.bg,
+                            lines = updatedLines
+                        )
+                        outBlocks.add(updatedBlock)
+                        Log.i(TAG, "   [Manga-OCR Dense Block Result] lines=${block.lines.size} => \"$joinedText\"")
+                    }
                 }
+            } finally {
+                workspace.recycle()
             }
 
             outBlocks
         }
     }
 
+    /**
+     * Reusable pre-allocated native/primitive scratch buffers for decoding all crops of a page
+     * sequentially under [mutex], eliminating per-crop 224x224 bitmap and multi-D array churn.
+     */
+    private class MangaOcrWorkspace {
+        private val planeSize = TARGET_IMAGE_SIZE * TARGET_IMAGE_SIZE
+        val vitScratchBitmap: Bitmap = Bitmap.createBitmap(TARGET_IMAGE_SIZE, TARGET_IMAGE_SIZE, Bitmap.Config.ARGB_8888)
+        val vitCanvas: Canvas = Canvas(vitScratchBitmap)
+        val vitPixels: IntArray = IntArray(planeSize)
+        val vitTensorArray: FloatArray = FloatArray(3 * planeSize)
+        val vitFloatBuffer: FloatBuffer = ByteBuffer
+            .allocateDirect(3 * planeSize * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
+        val inputIdsScratch: LongArray = LongArray(MAX_GENERATION_LENGTH + 1)
+        val inputIdsBuffer: LongBuffer = ByteBuffer
+            .allocateDirect((MAX_GENERATION_LENGTH + 1) * 8)
+            .order(ByteOrder.nativeOrder())
+            .asLongBuffer()
+
+        private var hiddenFloats: FloatArray? = null
+        private var hiddenFloatBuffer: FloatBuffer? = null
+        private var logitsRow: FloatArray? = null
+
+        fun ensureHiddenArray(size: Int): FloatArray {
+            val existing = hiddenFloats
+            if (existing != null && existing.size >= size) return existing
+            return FloatArray(size).also { hiddenFloats = it }
+        }
+
+        fun ensureHiddenBuffer(size: Int): FloatBuffer {
+            val existing = hiddenFloatBuffer
+            if (existing != null && existing.capacity() >= size) return existing
+            return ByteBuffer.allocateDirect(size * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+                .also { hiddenFloatBuffer = it }
+        }
+
+        fun ensureLogitsRow(vocabSize: Int): FloatArray {
+            val existing = logitsRow
+            if (existing != null && existing.size >= vocabSize) return existing
+            return FloatArray(vocabSize).also { logitsRow = it }
+        }
+
+        fun recycle() {
+            if (!vitScratchBitmap.isRecycled) {
+                vitScratchBitmap.recycle()
+            }
+        }
+    }
+
+    private fun createWorkspace(): MangaOcrWorkspace = MangaOcrWorkspace()
+
     private suspend fun decodeCrop(
         crop: Bitmap,
         env: ai.onnxruntime.OrtEnvironment,
         encoderSession: ai.onnxruntime.OrtSession,
         decoderSession: ai.onnxruntime.OrtSession,
-        vitInputArray: Array<Array<Array<FloatArray>>>,
-        hiddenArray3D: Array<Array<FloatArray>>
+        workspace: MangaOcrWorkspace
     ): Pair<String, TextColor> {
         var encoderInputTensor: OnnxTensor? = null
         var encoderResult: ai.onnxruntime.OrtSession.Result? = null
 
         try {
-            // 1. Prepare 224x224 normalized input for ViT encoder in 4D primitive float array
-            prepareViTInput(crop, vitInputArray)
+            // 1. Prepare 224x224 normalized input for ViT encoder directly into reusable FloatBuffer
+            prepareViTInput(crop, workspace)
             encoderInputTensor = OnnxTensor.createTensor(
                 env,
-                vitInputArray
+                workspace.vitFloatBuffer,
+                longArrayOf(1L, 3L, TARGET_IMAGE_SIZE.toLong(), TARGET_IMAGE_SIZE.toLong())
             )
 
             val encoderInputName = encoderSession.inputNames.iterator().next()
             encoderResult = encoderSession.run(mapOf(encoderInputName to encoderInputTensor))
 
-            // Extract encoder output [1, 197, 768] into 3D primitive float array
             val encoderOutput = encoderResult.get(0) as OnnxTensor
-            val hiddenFloats = FloatArray(encoderOutput.floatBuffer.remaining())
-            encoderOutput.floatBuffer.get(hiddenFloats)
+            val encoderOutBuf = encoderOutput.floatBuffer
+            val encoderShape = encoderOutput.info.shape
+            val hiddenCount = encoderOutBuf.remaining()
+            val hiddenArr = workspace.ensureHiddenArray(hiddenCount)
+            encoderOutBuf.get(hiddenArr, 0, hiddenCount)
+            val hiddenBuf = workspace.ensureHiddenBuffer(hiddenCount)
+            hiddenBuf.clear()
+            hiddenBuf.put(hiddenArr, 0, hiddenCount)
+            hiddenBuf.flip()
 
             // Close encoder tensor and result immediately to free encoder session memory
             encoderInputTensor.close()
@@ -523,30 +602,22 @@ class MangaOcrEngine @Inject constructor(
             encoderResult.close()
             encoderResult = null
 
-            var offset = 0
-            for (i in 0 until 197) {
-                val row = hiddenArray3D[0][i]
-                for (j in 0 until 768) {
-                    row[j] = hiddenFloats[offset++]
-                }
-            }
-
             // 2. Autoregressive greedy decoding loop
             val generatedTokenIds = mutableListOf<Long>()
-            val inputIdsList = mutableListOf<Long>(MangaOcrTokenizer.CLS_TOKEN_ID) // BOS = 2L
+            var seqLen = 1
+            workspace.inputIdsScratch[0] = MangaOcrTokenizer.CLS_TOKEN_ID // BOS = 2L
 
-            val hiddenStateTensor = OnnxTensor.createTensor(
-                env,
-                hiddenArray3D
-            )
+            val hiddenStateTensor = OnnxTensor.createTensor(env, hiddenBuf, encoderShape)
             try {
                 for (step in 0 until MAX_GENERATION_LENGTH) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    val seqLen = inputIdsList.size
-                    val inputIdsArray = arrayOf(inputIdsList.toLongArray())
+                    workspace.inputIdsBuffer.clear()
+                    workspace.inputIdsBuffer.put(workspace.inputIdsScratch, 0, seqLen)
+                    workspace.inputIdsBuffer.flip()
                     val inputIdsTensor = OnnxTensor.createTensor(
                         env,
-                        inputIdsArray
+                        workspace.inputIdsBuffer,
+                        longArrayOf(1L, seqLen.toLong())
                     )
 
                     val decoderInputs = mapOf(
@@ -561,17 +632,11 @@ class MangaOcrEngine @Inject constructor(
                         val logitsBuffer = logitsTensor.floatBuffer
                         val vocabSize = logitsTensor.info.shape[2].toInt()
 
-                        // Extract argmax for the last timestep (seqLen - 1)
+                        // Bulk-copy final timestep logits once instead of 6,144+ per-element JNI calls
+                        val logitsRow = workspace.ensureLogitsRow(vocabSize)
                         logitsBuffer.position((seqLen - 1) * vocabSize)
-                        var maxLogit = Float.NEGATIVE_INFINITY
-                        var bestTokenId = 0L
-                        for (v in 0 until vocabSize) {
-                            val logit = logitsBuffer.get()
-                            if (logit > maxLogit) {
-                                maxLogit = logit
-                                bestTokenId = v.toLong()
-                            }
-                        }
+                        logitsBuffer.get(logitsRow, 0, vocabSize)
+                        val bestTokenId = findArgMaxTokenId(logitsRow, vocabSize)
 
                         if (bestTokenId == MangaOcrTokenizer.SEP_TOKEN_ID) {
                             break // EOS reached
@@ -589,7 +654,7 @@ class MangaOcrEngine @Inject constructor(
                         }
 
                         generatedTokenIds.add(bestTokenId)
-                        inputIdsList.add(bestTokenId)
+                        workspace.inputIdsScratch[seqLen++] = bestTokenId
                     } finally {
                         inputIdsTensor.close()
                         decoderResult?.close()
@@ -610,18 +675,18 @@ class MangaOcrEngine @Inject constructor(
 
     private fun prepareViTInput(
         crop: Bitmap,
-        outArray: Array<Array<Array<FloatArray>>>
+        workspace: MangaOcrWorkspace
     ) {
         // Aspect-preserving letterbox (was: direct 224x224 stretch).
         // Direct stretch squashes tall vertical bubbles (e.g. 119x168, 121x206)
         // into squares: kanji strokes collapse while "……" dots survive as blobs,
         // causing dots-only "....." hallucinations. Letterbox keeps stroke geometry
         // by scaling longest side to 224 and padding with white (paper).
-        val canvasBmp: Bitmap
-        var scaled: Bitmap? = null
-        var toRecycle: Bitmap? = null
+        val planeSize = TARGET_IMAGE_SIZE * TARGET_IMAGE_SIZE
+        val pixels = workspace.vitPixels
+
         if (crop.width == TARGET_IMAGE_SIZE && crop.height == TARGET_IMAGE_SIZE) {
-            canvasBmp = crop
+            crop.getPixels(pixels, 0, TARGET_IMAGE_SIZE, 0, 0, TARGET_IMAGE_SIZE, TARGET_IMAGE_SIZE)
         } else {
             val scale = min(
                 TARGET_IMAGE_SIZE.toFloat() / crop.width,
@@ -629,56 +694,46 @@ class MangaOcrEngine @Inject constructor(
             )
             val newW = max(1, (crop.width * scale).toInt())
             val newH = max(1, (crop.height * scale).toInt())
-            scaled = Bitmap.createScaledBitmap(crop, newW, newH, true)
-            canvasBmp = Bitmap.createBitmap(TARGET_IMAGE_SIZE, TARGET_IMAGE_SIZE, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(canvasBmp)
-            canvas.drawColor(Color.WHITE)
-            val left = (TARGET_IMAGE_SIZE - newW) / 2f
-            val top = (TARGET_IMAGE_SIZE - newH) / 2f
-            canvas.drawBitmap(scaled, left, top, null)
-            toRecycle = scaled
-        }
-        val resized = canvasBmp
-
-        val totalPixels = TARGET_IMAGE_SIZE * TARGET_IMAGE_SIZE
-        val pixels = IntArray(totalPixels)
-        resized.getPixels(pixels, 0, TARGET_IMAGE_SIZE, 0, 0, TARGET_IMAGE_SIZE, TARGET_IMAGE_SIZE)
-
-        val inv127 = 1.0f / 127.5f // Normalize [0, 255] to [-1.0, 1.0]
-        var idx = 0
-        val rPlane = outArray[0][0]
-        val gPlane = outArray[0][1]
-        val bPlane = outArray[0][2]
-
-        for (y in 0 until TARGET_IMAGE_SIZE) {
-            val rRow = rPlane[y]
-            val gRow = gPlane[y]
-            val bRow = bPlane[y]
-            for (x in 0 until TARGET_IMAGE_SIZE) {
-                val p = pixels[idx++]
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-
-                // Color manga support: Manga-OCR was trained on grayscale Manga109 (R = G = B).
-                // Colored inks (magenta, pink, cyan, blue) on light speech bubbles have high reflectance
-                // in some channels (e.g. pink has R ~ 224, making it invisible in red channel).
-                // min(r, min(g, b)) extracts the true ink stroke density across all colors.
-                // Copying it to R=G=B produces sharp black ink on clean paper without channel conflict.
-                val inkVal = min(r, min(g, b))
-                val normVal = (inkVal * inv127) - 1.0f
-
-                rRow[x] = normVal
-                gRow[x] = normVal
-                bRow[x] = normVal
+            val scaled = Bitmap.createScaledBitmap(crop, newW, newH, true)
+            try {
+                workspace.vitCanvas.drawColor(Color.WHITE)
+                val left = (TARGET_IMAGE_SIZE - newW) / 2f
+                val top = (TARGET_IMAGE_SIZE - newH) / 2f
+                workspace.vitCanvas.drawBitmap(scaled, left, top, null)
+                workspace.vitScratchBitmap.getPixels(pixels, 0, TARGET_IMAGE_SIZE, 0, 0, TARGET_IMAGE_SIZE, TARGET_IMAGE_SIZE)
+            } finally {
+                if (scaled !== crop && !scaled.isRecycled) {
+                    scaled.recycle()
+                }
             }
         }
 
-        if (resized !== crop && !resized.isRecycled) {
-            resized.recycle()
+        val inv127 = 1.0f / 127.5f // Normalize [0, 255] to [-1.0, 1.0]
+        val tensorArray = workspace.vitTensorArray
+        val gOffset = planeSize
+        val bOffset = 2 * planeSize
+
+        for (i in 0 until planeSize) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+
+            // Color manga support: Manga-OCR was trained on grayscale Manga109 (R = G = B).
+            // Colored inks (magenta, pink, cyan, blue) on light speech bubbles have high reflectance
+            // in some channels (e.g. pink has R ~ 224, making it invisible in red channel).
+            // min(r, min(g, b)) extracts the true ink stroke density across all colors.
+            // Copying it to R=G=B produces sharp black ink on clean paper without channel conflict.
+            val inkVal = min(r, min(g, b))
+            val normVal = (inkVal * inv127) - 1.0f
+
+            tensorArray[i] = normVal
+            tensorArray[gOffset + i] = normVal
+            tensorArray[bOffset + i] = normVal
         }
-        if (toRecycle != null && toRecycle !== resized && !toRecycle.isRecycled) {
-            toRecycle.recycle()
-        }
+
+        workspace.vitFloatBuffer.clear()
+        workspace.vitFloatBuffer.put(tensorArray)
+        workspace.vitFloatBuffer.flip()
     }
 }

@@ -2,9 +2,14 @@ package com.yuu18id.mangatranslator.ui.reader
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -23,18 +28,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import java.io.File
+import kotlin.math.abs
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.filled.Translate
 import com.yuu18id.mangatranslator.R
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,32 +145,44 @@ fun ReaderScreen(
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    val coroutineScope = rememberCoroutineScope()
+    val latestUiState by rememberUpdatedState(uiState)
 
-    // Reset zoom when page changes
-    LaunchedEffect(uiState.currentPageIndex) {
+    val pagerState = rememberPagerState(
+        initialPage = uiState.currentPageIndex.coerceIn(0, (uiState.pages.size - 1).coerceAtLeast(0)),
+        pageCount = { latestUiState.pages.size }
+    )
+
+    // Two-way sync: Swipe in HorizontalPager -> ReaderViewModel & reset zoom when active page changes
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            val current = latestUiState
+            if (page in current.pages.indices && page != current.currentPageIndex) {
+                viewModel.goToPage(page)
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.currentPageIndex, uiState.pages.getOrNull(uiState.currentPageIndex)?.id) {
         scale = 1f
         offsetX = 0f
         offsetY = 0f
     }
 
-    val currentImagePath = if (showOriginal) uiState.originalImagePath else uiState.translatedImagePath
+    // External page updates (e.g. page deletion clamping currentPageIndex) -> animate pager to target
+    LaunchedEffect(uiState.currentPageIndex, uiState.pages.size) {
+        if (uiState.pages.isNotEmpty()) {
+            val target = uiState.currentPageIndex.coerceIn(0, uiState.pages.lastIndex)
+            if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+                pagerState.animateScrollToPage(target)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        scale = 1f
-                        offsetX = 0f
-                        offsetY = 0f
-                    },
-                    onTap = {
-                        showUi = !showUi
-                    }
-                )
-            }
     ) {
         if (uiState.isLoading) {
             CircularProgressIndicator(
@@ -174,32 +195,36 @@ fun ReaderScreen(
                 color = Color.Red,
                 modifier = Modifier.align(Alignment.Center)
             )
-        } else if (!currentImagePath.isNullOrBlank()) {
-            AsyncImage(
-                model = currentImagePath,
-                contentDescription = "Manga Page",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
-                    }
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            if (scale > 1f) {
-                                offsetX += pan.x
-                                offsetY += pan.y
-                            } else {
-                                offsetX = 0f
-                                offsetY = 0f
-                            }
-                        }
-                    }
-            )
+        } else if (uiState.pages.isNotEmpty()) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                // Allow seamless horizontal swipe whenever page is at 1x zoom; lock pager while zoomed so 1-finger pan works.
+                userScrollEnabled = scale <= 1.01f,
+                key = { idx -> uiState.pages.getOrNull(idx)?.id ?: idx },
+                modifier = Modifier.fillMaxSize()
+            ) { pageIndex ->
+                val pageItem = uiState.pages[pageIndex]
+                val pageImagePath = if (showOriginal) {
+                    pageItem.thumbnailPath
+                } else {
+                    pageItem.resultPath.ifBlank { pageItem.thumbnailPath }
+                }
+                val isCurrentPage = pageIndex == pagerState.currentPage
+
+                ZoomableReaderPage(
+                    imagePath = pageImagePath,
+                    scale = if (isCurrentPage) scale else 1f,
+                    offsetX = if (isCurrentPage) offsetX else 0f,
+                    offsetY = if (isCurrentPage) offsetY else 0f,
+                    onTransformChange = { newScale, newOffsetX, newOffsetY ->
+                        scale = newScale
+                        offsetX = newOffsetX
+                        offsetY = newOffsetY
+                    },
+                    onToggleUi = { showUi = !showUi }
+                )
+            }
         }
 
         // Top UI
@@ -321,10 +346,15 @@ fun ReaderScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Previous Page Button
+                    // Previous Page Button (animated via HorizontalPager)
                     if (uiState.totalPages > 1) {
                         IconButton(
-                            onClick = viewModel::previousPage,
+                            onClick = {
+                                val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(prev)
+                                }
+                            },
                             enabled = uiState.currentPageIndex > 0
                         ) {
                             Icon(
@@ -364,10 +394,15 @@ fun ReaderScreen(
                         )
                     }
 
-                    // Next Page Button
+                    // Next Page Button (animated via HorizontalPager)
                     if (uiState.totalPages > 1) {
                         IconButton(
-                            onClick = viewModel::nextPage,
+                            onClick = {
+                                val next = (pagerState.currentPage + 1).coerceAtMost((uiState.pages.size - 1).coerceAtLeast(0))
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(next)
+                                }
+                            },
                             enabled = uiState.currentPageIndex < uiState.totalPages - 1
                         ) {
                             Icon(
@@ -390,5 +425,107 @@ fun ReaderScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (showUi) 80.dp else 16.dp)
         )
+    }
+}
+
+/**
+ * Interactive single page viewport inside [HorizontalPager].
+ *
+ * Leaves unzoomed 1-finger horizontal drags unconsumed so [HorizontalPager] handles swipes natively,
+ * while intercepting 2-finger pinch-to-zoom and zoomed-in 1-finger panning cleanly within bounds.
+ */
+@Composable
+private fun ZoomableReaderPage(
+    imagePath: String,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    onTransformChange: (Float, Float, Float) -> Unit,
+    onToggleUi: () -> Unit
+) {
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val latestScale by rememberUpdatedState(scale)
+    val latestOffsetX by rememberUpdatedState(offsetX)
+    val latestOffsetY by rememberUpdatedState(offsetY)
+    val latestContainerSize by rememberUpdatedState(containerSize)
+    val latestOnTransformChange by rememberUpdatedState(onTransformChange)
+    val latestOnToggleUi by rememberUpdatedState(onToggleUi)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (latestScale > 1.01f) {
+                            latestOnTransformChange(1f, 0f, 0f)
+                        } else {
+                            latestOnTransformChange(2.5f, 0f, 0f)
+                        }
+                    },
+                    onTap = {
+                        latestOnToggleUi()
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var isPinchActive = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val canceled = event.changes.any { it.isConsumed }
+                        if (!canceled) {
+                            val pressedCount = event.changes.count { it.pressed }
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+
+                            if (!isPinchActive && (pressedCount > 1 || abs(zoomChange - 1f) > 0.01f)) {
+                                isPinchActive = true
+                            }
+
+                            val currentScale = latestScale
+                            val shouldHandle = pressedCount > 1 || isPinchActive || currentScale > 1.01f
+                            if (shouldHandle) {
+                                val newScale = (currentScale * zoomChange).coerceIn(1f, 5f)
+                                if (newScale > 1.01f) {
+                                    val size = latestContainerSize
+                                    val maxX = ((size.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                    val maxY = ((size.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                    val newX = (latestOffsetX + panChange.x).coerceIn(-maxX, maxX)
+                                    val newY = (latestOffsetY + panChange.y).coerceIn(-maxY, maxY)
+                                    latestOnTransformChange(newScale, newX, newY)
+                                } else {
+                                    latestOnTransformChange(1f, 0f, 0f)
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    ) {
+        if (imagePath.isNotBlank()) {
+            AsyncImage(
+                model = imagePath,
+                contentDescription = "Manga Page",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offsetX
+                        translationY = offsetY
+                    }
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.gallery_no_image),
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
     }
 }

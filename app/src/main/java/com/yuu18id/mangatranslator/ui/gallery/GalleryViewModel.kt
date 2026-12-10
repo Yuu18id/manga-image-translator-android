@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
-import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,44 +19,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-@Immutable
-sealed interface GalleryUiItem {
-    val key: String
-    val timestamp: Long
-    val coverPath: String
-    val sourceLang: Language
-    val targetLang: Language
-    val allIds: List<Long>
-
-    @Immutable
-    data class Single(
-        val item: TranslationHistoryItem
-    ) : GalleryUiItem {
-        override val key: String get() = "single_${item.id}"
-        override val timestamp: Long get() = item.timestamp
-        override val coverPath: String get() = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
-        override val sourceLang: Language get() = item.sourceLang
-        override val targetLang: Language get() = item.targetLang
-        override val allIds: List<Long> get() = listOf(item.id)
-    }
-
-    @Immutable
-    data class Album(
-        val batchId: String,
-        val title: String,
-        val coverItem: TranslationHistoryItem,
-        val pageItems: List<TranslationHistoryItem>,
-        val pageCount: Int
-    ) : GalleryUiItem {
-        override val key: String get() = "album_${batchId}"
-        override val timestamp: Long get() = pageItems.maxOfOrNull { it.timestamp } ?: coverItem.timestamp
-        override val coverPath: String get() = if (coverItem.resultPath.isNotBlank()) coverItem.resultPath else coverItem.thumbnailPath
-        override val sourceLang: Language get() = coverItem.sourceLang
-        override val targetLang: Language get() = coverItem.targetLang
-        override val allIds: List<Long> get() = pageItems.map { it.id }
-    }
-}
 
 sealed interface ExportEvent {
     data class Success(val count: Int) : ExportEvent
@@ -75,47 +37,15 @@ class GalleryViewModel @Inject constructor(
     private val _exportingKeys = MutableStateFlow<Set<String>>(emptySet())
     val exportingKeys: StateFlow<Set<String>> = _exportingKeys.asStateFlow()
 
-    val galleryItems: StateFlow<List<GalleryUiItem>> = historyRepository.getRecentTranslations(300)
+    val galleryItems: StateFlow<List<TranslationHistoryGroup>> = historyRepository.getRecentTranslations(300)
         .map { items ->
-            groupHistoryItems(items)
+            TranslationHistoryGroup.groupHistoryItems(items)
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
-
-    private fun groupHistoryItems(items: List<TranslationHistoryItem>): List<GalleryUiItem> {
-        val result = mutableListOf<GalleryUiItem>()
-        val processedBatchIds = mutableSetOf<String>()
-
-        for (item in items) {
-            val bId = item.batchId
-            if (!bId.isNullOrBlank()) {
-                if (bId in processedBatchIds) continue
-                processedBatchIds.add(bId)
-
-                val batchPages = items.filter { it.batchId == bId }.sortedBy { it.pageIndex }
-                if (batchPages.size > 1) {
-                    val cover = batchPages.first()
-                    result.add(
-                        GalleryUiItem.Album(
-                            batchId = bId,
-                            title = cover.batchName ?: "Chapter (${batchPages.size} Halaman)",
-                            coverItem = cover,
-                            pageItems = batchPages,
-                            pageCount = batchPages.size
-                        )
-                    )
-                } else {
-                    result.add(GalleryUiItem.Single(item))
-                }
-            } else {
-                result.add(GalleryUiItem.Single(item))
-            }
-        }
-        return result.sortedByDescending { it.timestamp }
-    }
 
     fun saveSingleItem(item: TranslationHistoryItem) {
         val key = "single_${item.id}"
@@ -138,18 +68,13 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
-    fun saveAlbum(album: GalleryUiItem.Album) {
+    fun saveAlbum(album: TranslationHistoryGroup.Album) {
         val key = album.key
         if (_exportingKeys.value.contains(key)) return
         _exportingKeys.value = _exportingKeys.value + key
         viewModelScope.launch {
             try {
-                val pairs = album.pageItems.map { page ->
-                    val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
-                    val pageIndexStr = String.format(java.util.Locale.getDefault(), "%03d", page.pageIndex + 1)
-                    val fileName = "${album.title}_page_$pageIndexStr"
-                    Pair(sourcePath, fileName)
-                }
+                val pairs = buildAlbumExportPairs(album)
                 val count = mediaExporter.exportBatch(pairs, album.title)
                 if (count > 0) {
                     _exportEvents.emit(ExportEvent.Success(count))
@@ -172,7 +97,7 @@ class GalleryViewModel @Inject constructor(
                 var totalSaved = 0
                 for (uiItem in currentItems) {
                     when (uiItem) {
-                        is GalleryUiItem.Single -> {
+                        is TranslationHistoryGroup.Single -> {
                             val item = uiItem.item
                             val sourcePath = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
                             val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date(item.timestamp))
@@ -180,13 +105,8 @@ class GalleryViewModel @Inject constructor(
                             val res = mediaExporter.exportImage(sourcePath, fileName)
                             if (res.isSuccess) totalSaved++
                         }
-                        is GalleryUiItem.Album -> {
-                            val pairs = uiItem.pageItems.map { page ->
-                                val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
-                                val pageIndexStr = String.format(java.util.Locale.getDefault(), "%03d", page.pageIndex + 1)
-                                val fileName = "${uiItem.title}_page_$pageIndexStr"
-                                Pair(sourcePath, fileName)
-                            }
+                        is TranslationHistoryGroup.Album -> {
+                            val pairs = buildAlbumExportPairs(uiItem)
                             totalSaved += mediaExporter.exportBatch(pairs, uiItem.title)
                         }
                     }
@@ -199,6 +119,13 @@ class GalleryViewModel @Inject constructor(
             } finally {
                 _exportingKeys.value = _exportingKeys.value - selectedKeys
             }
+        }
+    }
+
+    private fun buildAlbumExportPairs(album: TranslationHistoryGroup.Album): List<Pair<String, String>> {
+        return album.pageItems.map { page ->
+            val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
+            Pair(sourcePath, MediaExporter.formatBatchPageFileName(page.pageIndex))
         }
     }
 

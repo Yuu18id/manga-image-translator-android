@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.ui.batch
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.domain.model.BatchFolderNoticeType
 import com.yuu18id.mangatranslator.domain.model.BatchPageItem
 import com.yuu18id.mangatranslator.domain.model.BatchPageStatus
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
@@ -48,6 +50,23 @@ fun BatchScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    val handleNavigateBack: () -> Unit = {
+        viewModel.markCompletedSessionClosing()
+        onNavigateBack()
+    }
+
+    BackHandler(onBack = handleNavigateBack)
+
+    // Clear any scheduled completed session on re-entry (fast tap) OR once exit transition finishes.
+    LaunchedEffect(Unit) {
+        viewModel.consumePendingCompletedReset()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.consumePendingCompletedReset()
+        }
+    }
+
     val multiImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> ->
@@ -56,9 +75,38 @@ fun BatchScreen(
         }
     }
 
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            viewModel.addFolder(treeUri)
+        }
+    }
+
     var showClearDialog by remember { mutableStateOf(false) }
     var showRenameAlbumDialog by remember { mutableStateOf(false) }
     var albumNameInput by remember { mutableStateOf("") }
+    var showSourcePickerSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.folderNotice) {
+        val notice = uiState.folderNotice ?: return@LaunchedEffect
+        val folderLabel = notice.folderName ?: context.getString(R.string.batch_source_folder_fallback_name)
+        val message = when (notice.type) {
+            BatchFolderNoticeType.ADDED_FROM_FOLDER -> context.getString(R.string.batch_folder_added_msg, notice.count, folderLabel)
+            BatchFolderNoticeType.FOLDER_EMPTY -> context.getString(R.string.batch_folder_empty_msg)
+            BatchFolderNoticeType.FOLDER_ALL_DUPLICATES -> context.getString(R.string.batch_folder_duplicates_msg)
+            BatchFolderNoticeType.FOLDER_SCAN_FAILED -> context.getString(R.string.batch_folder_failed_msg)
+        }
+        viewModel.clearFolderNotice()
+        snackbarHostState.showSnackbar(message)
+    }
+
+    val openUploadSourceChooser: () -> Unit = {
+        if (!uiState.isScanningFolder && !uiState.isProcessing) {
+            showSourcePickerSheet = true
+        }
+    }
 
     if (showClearDialog) {
         AlertDialog(
@@ -120,6 +168,7 @@ fun BatchScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = {
@@ -130,7 +179,7 @@ fun BatchScreen(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = handleNavigateBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                     },
@@ -147,18 +196,18 @@ fun BatchScreen(
                 )
             },
             floatingActionButton = {
-                if (!uiState.isProcessing && uiState.pages.isNotEmpty()) {
+                if (!uiState.isProcessing && uiState.pages.isNotEmpty() && !uiState.isAllCompleted) {
                     FloatingActionButton(
-                        onClick = {
-                            multiImagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        onClick = openUploadSourceChooser,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(bottom = if (uiState.completedCount < uiState.pages.size) 76.dp else 8.dp)
                     ) {
-                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.batch_add_pages))
+                        if (uiState.isScanningFolder) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        } else {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.batch_add_pages))
+                        }
                     }
                 }
             }
@@ -204,16 +253,23 @@ fun BatchScreen(
                         )
                         Spacer(modifier = Modifier.height(24.dp))
                         Button(
-                            onClick = {
-                                multiImagePicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
+                            onClick = openUploadSourceChooser,
+                            enabled = !uiState.isScanningFolder,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                         ) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.batch_select_pages))
+                            if (uiState.isScanningFolder) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.batch_scanning_folder))
+                            } else {
+                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.batch_select_pages))
+                            }
                         }
                     }
                 }
@@ -239,6 +295,25 @@ fun BatchScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    if (uiState.isScanningFolder) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    // Always show Batch / Album Name Card while queue is non-empty so folder-derived
+                    // names are visible and editable before, during (read-only), and after translation.
+                    BatchAlbumNameCard(
+                        albumName = uiState.currentBatchName,
+                        pageCount = uiState.pages.size,
+                        canEdit = !uiState.isProcessing,
+                        onEditAlbumName = {
+                            albumNameInput = uiState.currentBatchName
+                            showRenameAlbumDialog = true
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     // Overall Batch Progress / Control Banner
                     if (uiState.isProcessing || uiState.completedCount > 0) {
                         BatchProgressBanner(
@@ -247,11 +322,6 @@ fun BatchScreen(
                             completed = uiState.completedCount,
                             failed = uiState.failedCount,
                             progress = uiState.overallProgress,
-                            albumName = uiState.currentBatchName,
-                            onEditAlbumName = {
-                                albumNameInput = uiState.currentBatchName
-                                showRenameAlbumDialog = true
-                            },
                             onCancel = viewModel::cancelBatchTranslation,
                             onReadChapter = {
                                 val completedIds = uiState.pages.mapNotNull { it.historyId }
@@ -259,7 +329,8 @@ fun BatchScreen(
                                     onOpenChapterReader(completedIds)
                                 }
                             },
-                            onRetryFailed = viewModel::startBatchTranslation
+                            onRetryFailed = viewModel::startBatchTranslation,
+                            onNewBatch = viewModel::clearAll
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                     }
@@ -316,6 +387,52 @@ fun BatchScreen(
             }
         }
 
+        // Upload Source Chooser Bottom Sheet (Folder via File Explorer vs Gallery)
+        if (showSourcePickerSheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showSourcePickerSheet = false },
+                sheetState = sheetState
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.batch_upload_source_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    UploadSourceOptionCard(
+                        icon = Icons.Default.FolderOpen,
+                        title = stringResource(R.string.batch_source_folder_title),
+                        description = stringResource(R.string.batch_source_folder_desc),
+                        footnote = stringResource(R.string.batch_source_folder_hint),
+                        onClick = {
+                            showSourcePickerSheet = false
+                            folderPicker.launch(null)
+                        }
+                    )
+
+                    UploadSourceOptionCard(
+                        icon = Icons.Default.PhotoLibrary,
+                        title = stringResource(R.string.batch_source_gallery_title),
+                        description = stringResource(R.string.batch_source_gallery_desc),
+                        onClick = {
+                            showSourcePickerSheet = false
+                            multiImagePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
         // Detection Review Dialog (Pops up when Review Mode is active during batch)
         if (uiState.isShowingDetectionEditor && uiState.reviewImageBitmap != null) {
             DetectionEditorDialog(
@@ -340,17 +457,79 @@ fun BatchScreen(
 }
 
 @Composable
+private fun BatchAlbumNameCard(
+    albumName: String,
+    pageCount: Int,
+    canEdit: Boolean,
+    onEditAlbumName: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (albumName.isNotBlank()) Icons.Default.Folder else Icons.Default.PhotoLibrary,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = stringResource(R.string.album_name_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = albumName.ifBlank { "Chapter ($pageCount Pages)" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (canEdit) {
+                FilledTonalIconButton(
+                    onClick = onEditAlbumName,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.album_rename_edit),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun BatchProgressBanner(
     isProcessing: Boolean,
     total: Int,
     completed: Int,
     failed: Int,
     progress: Float,
-    albumName: String,
-    onEditAlbumName: () -> Unit,
     onCancel: () -> Unit,
     onReadChapter: () -> Unit,
-    onRetryFailed: () -> Unit
+    onRetryFailed: () -> Unit,
+    onNewBatch: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -382,67 +561,11 @@ fun BatchProgressBanner(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Album Name Display & Editing Row (Available once batch has progress/completed)
-            if (!isProcessing && completed > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.album_name_label),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = albumName.ifBlank { stringResource(R.string.album_rename_title) },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        FilledTonalIconButton(
-                            onClick = onEditAlbumName,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.album_rename_edit),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (isProcessing) {
                     TextButton(onClick = onCancel) {
@@ -457,7 +580,13 @@ fun BatchProgressBanner(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(stringResource(R.string.batch_retry_failed, failed))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    if (completed > 0 && failed == 0 && completed == total) {
+                        OutlinedButton(onClick = onNewBatch) {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.batch_new_batch))
+                        }
                     }
                     if (completed > 0) {
                         Button(
@@ -686,6 +815,73 @@ fun BatchPageCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UploadSourceOptionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    description: String,
+    footnote: String? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!footnote.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = footnote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

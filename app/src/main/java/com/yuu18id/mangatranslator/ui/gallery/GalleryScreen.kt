@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,7 +85,7 @@ fun GalleryScreen(
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var albumToRename by remember { mutableStateOf<GalleryUiItem.Album?>(null) }
+    var albumToRename by remember { mutableStateOf<TranslationHistoryGroup.Album?>(null) }
     var renameInputText by remember { mutableStateOf("") }
 
     // Intercept back button when in selection mode
@@ -360,7 +361,7 @@ fun GalleryScreen(
                     }
 
                     when (item) {
-                        is GalleryUiItem.Single -> {
+                        is TranslationHistoryGroup.Single -> {
                             GallerySingleCard(
                                 item = item,
                                 isSelected = isSelected,
@@ -386,7 +387,7 @@ fun GalleryScreen(
                                 }
                             )
                         }
-                        is GalleryUiItem.Album -> {
+                        is TranslationHistoryGroup.Album -> {
                             GalleryAlbumCard(
                                 album = item,
                                 isSelected = isSelected,
@@ -424,7 +425,7 @@ fun GalleryScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GallerySingleCard(
-    item: GalleryUiItem.Single,
+    item: TranslationHistoryGroup.Single,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     isExporting: Boolean = false,
@@ -571,7 +572,7 @@ fun GallerySingleCard(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryAlbumCard(
-    album: GalleryUiItem.Album,
+    album: TranslationHistoryGroup.Album,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     isExporting: Boolean = false,

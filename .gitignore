@@ -41,6 +41,7 @@ google-services.json
 
 # Internal Quality & Audit Reports
 docs/quality/
+docs/architecture/
 
 # Large AI Model files (Download from GitHub Releases or Export locally)
 *.onnx

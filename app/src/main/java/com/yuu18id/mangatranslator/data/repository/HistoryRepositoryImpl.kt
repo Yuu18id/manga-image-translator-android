@@ -21,13 +21,19 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.io.FileOutputStream
+import java.util.UUID
 import javax.inject.Inject
 
 class HistoryRepositoryImpl @Inject constructor(
     private val historyDao: TranslationHistoryDao,
     @ApplicationContext private val context: Context
 ) : HistoryRepository {
+
+    companion object {
+        internal fun buildHistoryFileKey(timestamp: Long): String {
+            return "${timestamp}_${UUID.randomUUID().toString().take(8)}"
+        }
+    }
 
     private val historyDir = File(context.filesDir, "history").apply { if (!exists()) mkdirs() }
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,7 +62,7 @@ class HistoryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getFullHistoryRecord(id: Long): FullHistoryRecord? = withContext(Dispatchers.IO) {
+    override suspend fun getFullHistoryRecord(id: Long, includeTranslatedBitmap: Boolean): FullHistoryRecord? = withContext(Dispatchers.IO) {
         val entity = historyDao.getById(id) ?: return@withContext null
         val item = entity.toDomain()
 
@@ -64,7 +70,7 @@ class HistoryRepositoryImpl @Inject constructor(
             BitmapFactory.decodeFile(entity.thumbnailPath)
         } else null
 
-        val transBitmap = if (entity.resultPath.isNotBlank() && File(entity.resultPath).exists()) {
+        val transBitmap = if (includeTranslatedBitmap && entity.resultPath.isNotBlank() && File(entity.resultPath).exists()) {
             BitmapFactory.decodeFile(entity.resultPath)
         } else null
 
@@ -96,112 +102,120 @@ class HistoryRepositoryImpl @Inject constructor(
         pageIndex: Int
     ): Long = withContext(Dispatchers.IO) {
         val timestamp = if (result.timestamp > 0) result.timestamp else System.currentTimeMillis()
-        
-        // Save original image (used as original view and thumbnail)
-        val origFile = File(historyDir, "orig_${timestamp}.webp")
-        saveBitmap(result.originalImage, origFile)
+        val fileKey = buildHistoryFileKey(timestamp)
 
-        // Save translated image (used as result view)
-        val transFile = File(historyDir, "trans_${timestamp}.webp")
-        saveBitmap(result.translatedImage, transFile)
+        val origFile = File(historyDir, "orig_${fileKey}.webp")
+        val transFile = File(historyDir, "trans_${fileKey}.webp")
+        var inpaintFile: File? = null
+        var blocksFile: File? = null
 
-        // Save inpainted background image (clean background without text)
-        val inpaintFile = if (result.inpaintedImage != null) {
-            val f = File(historyDir, "inpaint_${timestamp}.webp")
-            saveBitmap(result.inpaintedImage, f)
-            f.absolutePath
-        } else null
+        try {
+            saveBitmap(result.originalImage, origFile)
+            saveBitmap(result.translatedImage, transFile)
 
-        // Save TextBlocks metadata (Japanese source text, bounding boxes, font sizes)
-        val blocksFile = if (result.textBlocks.isNotEmpty()) {
-            val f = File(historyDir, "blocks_${timestamp}.json")
-            try {
-                val dtos = result.textBlocks.map { TextBlockDto.fromDomain(it) }
-                f.writeText(json.encodeToString(dtos))
-                f.absolutePath
-            } catch (e: Exception) {
-                null
-            }
-        } else null
+            val inpaintPath = if (result.inpaintedImage != null) {
+                File(historyDir, "inpaint_${fileKey}.webp").also {
+                    inpaintFile = it
+                    saveBitmap(result.inpaintedImage, it)
+                }.absolutePath
+            } else null
 
-        val entity = TranslationHistoryEntity(
-            thumbnailPath = origFile.absolutePath,
-            resultPath = transFile.absolutePath,
-            sourceLang = result.config.translator.sourceLang?.name ?: "JPN",
-            targetLang = result.config.translator.targetLang.name,
-            translatorType = result.config.translator.translatorType.name,
-            textBlockCount = result.textBlocks.size,
-            timestamp = timestamp,
-            processingTimeMs = result.processingTimeMs,
-            inpaintedPath = inpaintFile,
-            blocksJsonPath = blocksFile,
-            batchId = batchId,
-            batchName = batchName,
-            pageIndex = pageIndex
-        )
-        historyDao.insertOne(entity)
+            val blocksPath = if (result.textBlocks.isNotEmpty()) {
+                File(historyDir, "blocks_${fileKey}.json").also {
+                    blocksFile = it
+                    val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
+                    it.writeText(json.encodeToString(dtos))
+                }.absolutePath
+            } else null
+
+            val entity = TranslationHistoryEntity(
+                thumbnailPath = origFile.absolutePath,
+                resultPath = transFile.absolutePath,
+                sourceLang = result.config.translator.sourceLang?.name ?: "JPN",
+                targetLang = result.config.translator.targetLang.name,
+                translatorType = result.config.translator.translatorType.name,
+                textBlockCount = result.textBlocks.size,
+                timestamp = timestamp,
+                processingTimeMs = result.processingTimeMs,
+                inpaintedPath = inpaintPath,
+                blocksJsonPath = blocksPath,
+                batchId = batchId,
+                batchName = batchName,
+                pageIndex = pageIndex
+            )
+            historyDao.insertOne(entity)
+        } catch (t: Throwable) {
+            runCatching { origFile.delete() }
+            runCatching { transFile.delete() }
+            inpaintFile?.let { f -> runCatching { f.delete() } }
+            blocksFile?.let { f -> runCatching { f.delete() } }
+            throw t
+        }
     }
 
     override suspend fun updateTranslation(id: Long, result: TranslationResult): Long = withContext(Dispatchers.IO) {
         val existing = historyDao.getById(id)
-        if (existing == null) {
-            return@withContext saveTranslation(result)
-        }
+            ?: return@withContext saveTranslation(result)
 
         val timestamp = if (result.timestamp > 0) result.timestamp else System.currentTimeMillis()
+        val fileKey = buildHistoryFileKey(timestamp)
 
-        // 1. Delete previous translated image file to prevent orphaned storage waste
-        if (existing.resultPath.isNotBlank()) {
-            runCatching { File(existing.resultPath).delete() }
-        }
+        val newTransFile = File(historyDir, "trans_${fileKey}.webp")
+        var newInpaintFile: File? = null
+        var newBlocksFile: File? = null
 
-        // 2. Delete previous text blocks metadata file
-        if (!existing.blocksJsonPath.isNullOrBlank()) {
-            runCatching { File(existing.blocksJsonPath).delete() }
-        }
+        try {
+            // 1. Write new files BEFORE touching existing files so failed writes never lose history
+            saveBitmap(result.translatedImage, newTransFile)
 
-        // 3. Save new translated image
-        val transFile = File(historyDir, "trans_${timestamp}.webp")
-        saveBitmap(result.translatedImage, transFile)
-
-        // 4. Inpainted background image
-        val inpaintFile = if (result.inpaintedImage != null) {
-            if (!existing.inpaintedPath.isNullOrBlank() && File(existing.inpaintedPath).exists()) {
-                existing.inpaintedPath
+            val inpaintPath = if (result.inpaintedImage != null) {
+                if (!existing.inpaintedPath.isNullOrBlank() && File(existing.inpaintedPath).exists()) {
+                    existing.inpaintedPath
+                } else {
+                    File(historyDir, "inpaint_${fileKey}.webp").also {
+                        newInpaintFile = it
+                        saveBitmap(result.inpaintedImage, it)
+                    }.absolutePath
+                }
             } else {
-                val f = File(historyDir, "inpaint_${timestamp}.webp")
-                saveBitmap(result.inpaintedImage, f)
-                f.absolutePath
+                existing.inpaintedPath
             }
-        } else {
-            existing.inpaintedPath
+
+            val blocksPath = if (result.textBlocks.isNotEmpty()) {
+                File(historyDir, "blocks_${fileKey}.json").also {
+                    newBlocksFile = it
+                    val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
+                    it.writeText(json.encodeToString(dtos))
+                }.absolutePath
+            } else null
+
+            // 2. Commit DB row pointing to the newly persisted files
+            val updatedEntity = existing.copy(
+                resultPath = newTransFile.absolutePath,
+                sourceLang = result.config.translator.sourceLang?.name ?: existing.sourceLang,
+                targetLang = result.config.translator.targetLang.name,
+                translatorType = result.config.translator.translatorType.name,
+                textBlockCount = result.textBlocks.size,
+                timestamp = timestamp,
+                inpaintedPath = inpaintPath,
+                blocksJsonPath = blocksPath
+            )
+            historyDao.updateOne(updatedEntity)
+
+            // 3. Delete superseded files only after DB commit succeeds
+            if (existing.resultPath.isNotBlank() && existing.resultPath != newTransFile.absolutePath) {
+                runCatching { File(existing.resultPath).delete() }
+            }
+            if (!existing.blocksJsonPath.isNullOrBlank() && existing.blocksJsonPath != blocksPath) {
+                runCatching { File(existing.blocksJsonPath).delete() }
+            }
+            id
+        } catch (t: Throwable) {
+            runCatching { newTransFile.delete() }
+            newInpaintFile?.let { f -> runCatching { f.delete() } }
+            newBlocksFile?.let { f -> runCatching { f.delete() } }
+            throw t
         }
-
-        // 5. Save updated TextBlocks metadata
-        val blocksFile = if (result.textBlocks.isNotEmpty()) {
-            val f = File(historyDir, "blocks_${timestamp}.json")
-            try {
-                val dtos = result.textBlocks.map { TextBlockDto.fromDomain(it) }
-                f.writeText(json.encodeToString(dtos))
-                f.absolutePath
-            } catch (e: Exception) {
-                null
-            }
-        } else null
-
-        // 6. Update database record in-place
-        val updatedEntity = existing.copy(
-            resultPath = transFile.absolutePath,
-            sourceLang = result.config.translator.sourceLang?.name ?: existing.sourceLang,
-            targetLang = result.config.translator.targetLang.name,
-            translatorType = result.config.translator.translatorType.name,
-            textBlockCount = result.textBlocks.size,
-            timestamp = timestamp,
-            inpaintedPath = inpaintFile,
-            blocksJsonPath = blocksFile
-        )
-        historyDao.updateOne(updatedEntity)
-        id
     }
 
     override suspend fun updateBatchName(batchId: String, newName: String) = withContext(Dispatchers.IO) {
@@ -248,6 +262,7 @@ class HistoryRepositoryImpl @Inject constructor(
             com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToWebp(bitmap, file)
         } catch (e: Exception) {
             android.util.Log.e("MangaTranslator", "Failed to save history bitmap: ${e.message}", e)
+            throw e
         }
     }
 

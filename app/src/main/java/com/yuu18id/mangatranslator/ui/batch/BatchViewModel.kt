@@ -21,6 +21,10 @@ class BatchViewModel @Inject constructor(
 
     fun addImages(uris: List<Uri>) = batchTranslationManager.addImages(uris)
 
+    fun addFolder(treeUri: Uri) = batchTranslationManager.addFolder(treeUri)
+
+    fun clearFolderNotice() = batchTranslationManager.clearFolderNotice()
+
     fun movePageUp(index: Int) = batchTranslationManager.movePageUp(index)
 
     fun movePageDown(index: Int) = batchTranslationManager.movePageDown(index)
@@ -30,6 +34,10 @@ class BatchViewModel @Inject constructor(
     fun sortByFileName() = batchTranslationManager.sortByFileName()
 
     fun clearAll() = batchTranslationManager.clearAll()
+
+    fun markCompletedSessionClosing() = batchTranslationManager.markCompletedSessionClosing()
+
+    fun consumePendingCompletedReset() = batchTranslationManager.consumePendingCompletedReset()
 
     fun updateAlbumName(newName: String) = batchTranslationManager.updateAlbumName(newName)
 

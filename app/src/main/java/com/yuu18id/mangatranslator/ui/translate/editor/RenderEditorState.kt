@@ -9,6 +9,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import kotlin.math.abs
 
 data class EditableRenderBlock(
     val id: Int,
@@ -24,13 +25,56 @@ data class EditableRenderBlock(
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
     val bgColor: IntArray = intArrayOf(255, 255, 255),
-    val lines: List<Quadrilateral> = emptyList()
+    val lines: List<Quadrilateral> = emptyList(),
+    val angle: Float = 0f
 ) {
+    fun center(): PointF = PointF(bounds.centerX(), bounds.centerY())
+
+    fun localCorners(): List<PointF> {
+        return listOf(
+            PointF(bounds.left, bounds.top),
+            PointF(bounds.right, bounds.top),
+            PointF(bounds.right, bounds.bottom),
+            PointF(bounds.left, bounds.bottom)
+        )
+    }
+
+    fun worldCorners(): List<PointF> {
+        val local = localCorners()
+        if (abs(angle) <= 0.01f) return local
+        val pivot = center()
+        return local.map { Quadrilateral.rotatePoint(it, pivot, angle) }
+    }
+
+    fun containsPoint(x: Float, y: Float): Boolean {
+        val localPt = if (abs(angle) > 0.01f) {
+            Quadrilateral.rotatePoint(PointF(x, y), center(), -angle)
+        } else {
+            PointF(x, y)
+        }
+        return localPt.x in bounds.left..bounds.right && localPt.y in bounds.top..bounds.bottom
+    }
+
+    fun rotationHandlePoint(stemDistanceImg: Float): PointF {
+        val unrotated = PointF(bounds.centerX(), bounds.top - stemDistanceImg)
+        return if (abs(angle) > 0.01f) {
+            Quadrilateral.rotatePoint(unrotated, center(), angle)
+        } else {
+            unrotated
+        }
+    }
+
+    fun rotatedBy(deltaDegrees: Float): EditableRenderBlock {
+        return copy(angle = Quadrilateral.applyRotationStep(angle, deltaDegrees))
+    }
+
     fun moveBy(dx: Float, dy: Float, boundW: Float, boundH: Float): EditableRenderBlock {
         val w = bounds.width()
         val h = bounds.height()
-        val newLeft = (bounds.left + dx).coerceIn(0f, boundW - w)
-        val newTop = (bounds.top + dy).coerceIn(0f, boundH - h)
+        val maxLeft = (boundW - w).coerceAtLeast(0f)
+        val maxTop = (boundH - h).coerceAtLeast(0f)
+        val newLeft = (bounds.left + dx).coerceIn(0f, maxLeft)
+        val newTop = (bounds.top + dy).coerceIn(0f, maxTop)
         return copy(bounds = RectF(newLeft, newTop, newLeft + w, newTop + h))
     }
 
@@ -43,42 +87,76 @@ data class EditableRenderBlock(
 
         when (cornerIndex) {
             0 -> { // Top-Left (Anchor is Bottom-Right)
-                l = newPt.x.coerceIn(0f, r - minSize)
-                t = newPt.y.coerceIn(0f, b - minSize)
+                l = newPt.x.coerceIn(0f, (r - minSize).coerceAtLeast(0f))
+                t = newPt.y.coerceIn(0f, (b - minSize).coerceAtLeast(0f))
             }
             1 -> { // Top-Right (Anchor is Bottom-Left)
-                r = newPt.x.coerceIn(l + minSize, boundW)
-                t = newPt.y.coerceIn(0f, b - minSize)
+                r = newPt.x.coerceIn(kotlin.math.min(l + minSize, boundW), boundW)
+                t = newPt.y.coerceIn(0f, (b - minSize).coerceAtLeast(0f))
             }
             2 -> { // Bottom-Right (Anchor is Top-Left)
-                r = newPt.x.coerceIn(l + minSize, boundW)
-                b = newPt.y.coerceIn(t + minSize, boundH)
+                r = newPt.x.coerceIn(kotlin.math.min(l + minSize, boundW), boundW)
+                b = newPt.y.coerceIn(kotlin.math.min(t + minSize, boundH), boundH)
             }
             3 -> { // Bottom-Left (Anchor is Top-Right)
-                l = newPt.x.coerceIn(0f, r - minSize)
-                b = newPt.y.coerceIn(t + minSize, boundH)
+                l = newPt.x.coerceIn(0f, (r - minSize).coerceAtLeast(0f))
+                b = newPt.y.coerceIn(kotlin.math.min(t + minSize, boundH), boundH)
             }
         }
         // When box is resized, reset customFontSize so it auto-fits dynamically to the new box dimensions
         return copy(bounds = RectF(l, t, r, b), customFontSize = null)
     }
 
+    /**
+     * Resizes [cornerIndex] from a world-space dragged point [newWorldPt] while pinning the opposite
+     * world-space corner and preserving [angle], preventing center drift on rotated textboxes.
+     */
+    fun resizeCornerOriented(cornerIndex: Int, newWorldPt: PointF, boundW: Float, boundH: Float): EditableRenderBlock {
+        if (abs(angle) <= 0.01f) {
+            return resizeCornerAnchor(cornerIndex, newWorldPt, boundW, boundH)
+        }
+        val anchorWorld = worldCorners()[(cornerIndex + 2) % 4]
+        val resized = Quadrilateral.computeOrientedResize(
+            anchor = anchorWorld,
+            newWorldPt = newWorldPt,
+            angleDegrees = angle,
+            cornerIndex = cornerIndex,
+            minSize = 20f,
+            boundW = boundW,
+            boundH = boundH
+        )
+        val newCenterX = anchorWorld.x + (resized.stepU.x + resized.stepV.x) * 0.5f
+        val newCenterY = anchorWorld.y + (resized.stepU.y + resized.stepV.y) * 0.5f
+        val hw = resized.width * 0.5f
+        val hh = resized.height * 0.5f
+        return copy(
+            bounds = RectF(newCenterX - hw, newCenterY - hh, newCenterX + hw, newCenterY + hh),
+            customFontSize = null
+        )
+    }
+
     fun getEffectiveTextColor(): Int {
-        return customTextColor ?: Color.BLACK
+        return customTextColor ?: 0xFF000000.toInt()
     }
 
     fun getEffectiveStrokeColor(textColor: Int = getEffectiveTextColor()): Int {
-        return Color.WHITE
+        return TextBlock.computeContrastingStrokeColor(textColor)
     }
 
     fun toTextBlock(): TextBlock {
-        val corners = listOf(
+        val baseCorners = listOf(
             PointF(bounds.left, bounds.top),
             PointF(bounds.right, bounds.top),
             PointF(bounds.right, bounds.bottom),
             PointF(bounds.left, bounds.bottom)
         )
-        val quad = Quadrilateral.fromPoints(corners, text = originalText)
+        val quad = if (abs(angle) > 0.01f) {
+            val pivot = PointF(bounds.centerX(), bounds.centerY())
+            val rotatedCorners = baseCorners.map { Quadrilateral.rotatePoint(it, pivot, angle) }
+            Quadrilateral.fromOrientedPoints(rotatedCorners, angle = angle, isVertical = isVertical, text = originalText)
+        } else {
+            Quadrilateral.fromPoints(baseCorners, text = originalText)
+        }
         val finalLines = if (lines.isNotEmpty()) lines else listOf(quad)
 
         return TextBlock(
@@ -89,6 +167,7 @@ data class EditableRenderBlock(
             fgColor = fgColor,
             bgColor = bgColor,
             boundingBox = bounds,
+            angle = angle,
             isVertical = isVertical,
             customFontSize = customFontSize,
             customAlignment = customAlignment,
@@ -112,7 +191,7 @@ data class EditableRenderBlock(
                 id = id,
                 originalText = block.text,
                 translatedText = if (block.translatedText.isNotBlank()) block.translatedText else block.text,
-                bounds = RectF(safeBounds),
+                bounds = RectF(safeBounds.left, safeBounds.top, safeBounds.right, safeBounds.bottom),
                 customFontSize = block.customFontSize,
                 customAlignment = block.customAlignment ?: TextAlignment.CENTER,
                 customFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL,
@@ -122,7 +201,8 @@ data class EditableRenderBlock(
                 language = block.language,
                 fgColor = block.fgColor,
                 bgColor = block.bgColor,
-                lines = block.lines
+                lines = block.lines,
+                angle = block.angle
             )
         }
     }

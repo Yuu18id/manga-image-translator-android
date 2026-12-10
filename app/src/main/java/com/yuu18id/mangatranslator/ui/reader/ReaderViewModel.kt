@@ -8,6 +8,7 @@ import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,17 +58,11 @@ class ReaderViewModel @Inject constructor(
     init {
         val rawId = savedStateHandle.get<Any>("translationId") ?: savedStateHandle.get<Any>("historyId")
         if (rawId != null) {
-            val str = rawId.toString()
-            if (str.contains(",")) {
-                val ids = str.split(",").mapNotNull { it.trim().toLongOrNull() }
+            val ids = parseHistoryIdsArg(rawId.toString())
+            if (ids.isNotEmpty()) {
                 loadHistoryItems(ids)
             } else {
-                val id = str.toLongOrNull()
-                if (id != null && id > 0) {
-                    loadHistoryItems(listOf(id))
-                } else {
-                    _uiState.update { it.copy(isLoading = false, error = "Invalid history ID") }
-                }
+                _uiState.update { it.copy(isLoading = false, error = "Invalid history ID") }
             }
         } else {
             _uiState.update { it.copy(isLoading = false, error = "Translation ID not provided") }
@@ -102,6 +97,7 @@ class ReaderViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update { it.copy(isLoading = false, error = e.message ?: "Failed to load translation") }
             }
         }
@@ -149,8 +145,7 @@ class ReaderViewModel @Inject constructor(
                 val sourcePath = if (currentItem.resultPath.isNotBlank()) currentItem.resultPath else currentItem.thumbnailPath
                 val subFolder = currentItem.batchName
                 val fileName = if (!subFolder.isNullOrBlank()) {
-                    val pageIndexStr = String.format(Locale.getDefault(), "%03d", currentItem.pageIndex + 1)
-                    "${subFolder}_page_$pageIndexStr"
+                    MediaExporter.formatBatchPageFileName(currentItem.pageIndex)
                 } else {
                     val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(currentItem.timestamp))
                     "MangaTranslator_$dateStr"
@@ -183,9 +178,7 @@ class ReaderViewModel @Inject constructor(
                 val subFolder = firstItem.batchName ?: "Chapter"
                 val pairs = state.pages.map { page ->
                     val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
-                    val pageIndexStr = String.format(Locale.getDefault(), "%03d", page.pageIndex + 1)
-                    val fileName = "${subFolder}_page_$pageIndexStr"
-                    Pair(sourcePath, fileName)
+                    Pair(sourcePath, MediaExporter.formatBatchPageFileName(page.pageIndex))
                 }
                 val count = mediaExporter.exportBatch(pairs, subFolder)
                 if (count > 0) {
@@ -222,6 +215,15 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    companion object {
+        internal fun parseHistoryIdsArg(raw: String?): List<Long> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+                .filter { it > 0L }
         }
     }
 }

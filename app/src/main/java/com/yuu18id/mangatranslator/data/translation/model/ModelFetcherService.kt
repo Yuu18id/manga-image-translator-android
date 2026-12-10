@@ -27,6 +27,14 @@ class ModelFetcherService @Inject constructor(
     companion object {
         private const val TAG = "ModelFetcherService"
 
+        internal fun resolveCustomModelsUrl(baseUrl: String): String {
+            val cleanUrl = if (baseUrl.isBlank()) {
+                "http://localhost:11434/v1"
+            } else {
+                baseUrl.trim().trimEnd('/').removeSuffix("/chat/completions").trimEnd('/')
+            }
+            return if (cleanUrl.endsWith("/models")) cleanUrl else "$cleanUrl/models"
+        }
     }
 
     suspend fun fetchModels(
@@ -34,16 +42,17 @@ class ModelFetcherService @Inject constructor(
         apiKey: String,
         customBaseUrl: String = ""
     ): Result<List<AiModelInfo>> = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
         try {
             val models = when (provider) {
-                TranslatorType.OPENROUTER -> fetchOpenRouterModels(apiKey)
-                TranslatorType.OPENAI -> fetchOpenAiModels(apiKey)
-                TranslatorType.GEMINI -> fetchGeminiModels(apiKey)
-                TranslatorType.CLAUDE -> fetchClaudeModels(apiKey)
-                TranslatorType.GROQ -> fetchGroqModels(apiKey)
-                TranslatorType.DEEPSEEK -> fetchDeepSeekModels(apiKey)
-                TranslatorType.GLM -> fetchGlmModels(apiKey)
-                TranslatorType.CUSTOM -> fetchCustomModels(apiKey, customBaseUrl)
+                TranslatorType.OPENROUTER -> fetchOpenRouterModels(cleanKey)
+                TranslatorType.OPENAI -> fetchOpenAiModels(cleanKey)
+                TranslatorType.GEMINI -> fetchGeminiModels(cleanKey)
+                TranslatorType.CLAUDE -> fetchClaudeModels(cleanKey)
+                TranslatorType.GROQ -> fetchGroqModels(cleanKey)
+                TranslatorType.DEEPSEEK -> fetchDeepSeekModels(cleanKey)
+                TranslatorType.GLM -> fetchGlmModels(cleanKey)
+                TranslatorType.CUSTOM -> fetchCustomModels(cleanKey, customBaseUrl)
                 else -> emptyList()
             }
 
@@ -52,6 +61,8 @@ class ModelFetcherService @Inject constructor(
             } else {
                 Result.failure(Exception("No models returned by provider"))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to fetch models for ${provider.displayName}: ${e.message}", e)
             Result.failure(e)
@@ -238,8 +249,7 @@ class ModelFetcherService @Inject constructor(
     }
 
     private fun fetchCustomModels(apiKey: String, baseUrl: String): List<AiModelInfo> {
-        val cleanUrl = if (baseUrl.isBlank()) "http://localhost:11434/v1" else baseUrl.trimEnd('/')
-        val url = if (cleanUrl.endsWith("/models")) cleanUrl else "$cleanUrl/models"
+        val url = resolveCustomModelsUrl(baseUrl)
 
         val requestBuilder = Request.Builder().url(url).get()
         if (apiKey.isNotBlank()) {

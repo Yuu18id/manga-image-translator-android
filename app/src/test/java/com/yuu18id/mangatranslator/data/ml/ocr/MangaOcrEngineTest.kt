@@ -170,4 +170,11 @@ class MangaOcrEngineTest {
             MangaOcrEngine.hasRepetitiveTokenLoop(cycling3, 99L, isPunctuation = false)
         )
     }
+
+    @Test
+    fun testFindArgMaxTokenIdReturnsExactPeakIndex() {
+        val logits = floatArrayOf(-5.0f, 1.2f, 4.75f, 3.9f, -0.5f)
+        assertEquals(2L, MangaOcrEngine.findArgMaxTokenId(logits, logits.size))
+        assertEquals(1L, MangaOcrEngine.findArgMaxTokenId(logits, 2))
+    }
 }

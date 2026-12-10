@@ -14,6 +14,8 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.yuu18id.mangatranslator.MainActivity
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.domain.model.BatchPageStatus
+import com.yuu18id.mangatranslator.domain.model.BatchUiState
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,6 +160,17 @@ class BatchTranslationService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
         }
+
+        internal fun resolveStopSuccess(state: BatchUiState): Boolean {
+            state.lastRunSucceeded?.let { return it }
+            val isCancelled = state.pages.any { it.status == BatchPageStatus.CANCELLED }
+            return BatchTranslationManager.computeBatchSuccess(
+                finalCompleted = state.completedCount,
+                finalFailed = state.failedCount,
+                total = state.pages.size,
+                isCancelled = isCancelled
+            )
+        }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -177,7 +190,7 @@ class BatchTranslationService : Service() {
                 if (!state.isProcessing && isForegroundActive) {
                     val completed = state.completedCount
                     val total = state.pages.size
-                    val isSuccess = state.failedCount == 0 && completed > 0
+                    val isSuccess = resolveStopSuccess(state)
                     handleStop(isSuccess, completed, total)
                 }
             }

@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -26,10 +28,153 @@ import kotlin.math.min
 class CanvasTextRenderer @Inject constructor(
     private val fontManager: FontManager,
     private val layoutEngine: TextLayoutEngine,
-    private val textPostProcessor: TextPostProcessor
+    private val textPostProcessor: TextPostProcessor,
+    private val languageDetector: LanguageDetector
 ) : TextRenderer {
     companion object {
         private const val TAG = "MangaTranslator"
+        private val CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+
+        internal data class RenderTextDecision(
+            val rawText: String,
+            val isVertical: Boolean,
+            val effectiveLanguage: Language
+        )
+
+        /**
+         * Resolves text content, font script, and vertical orientation safely.
+         * Ensures untranslated/rejected CJK source text retains CJK font selection
+         * instead of rendering tofu boxes under a Western default typeface.
+         */
+        internal fun resolveRenderTextAndOrientation(
+            block: TextBlock,
+            configDirection: TextDirection,
+            languageDetector: LanguageDetector
+        ): RenderTextDecision {
+            val hasTranslation = block.translatedText.isNotBlank()
+            val candidateText = if (hasTranslation) block.translatedText.trim() else block.text.trim()
+            val effectiveLanguage = if (hasTranslation) {
+                block.language ?: languageDetector.detectScript(candidateText) ?: Language.ENG
+            } else {
+                languageDetector.detectScript(candidateText) ?: block.language ?: Language.ENG
+            }
+            val isCjk = effectiveLanguage in CJK_LANGUAGES
+            val rawText = if (!hasTranslation && !isCjk && block.lines.any { it.isVertical }) {
+                ""
+            } else {
+                candidateText
+            }
+            val isVertical = when (configDirection) {
+                TextDirection.HORIZONTAL -> false
+                TextDirection.VERTICAL -> true
+                TextDirection.AUTO -> isCjk && block.isVertical
+            }
+            return RenderTextDecision(rawText, isVertical, effectiveLanguage)
+        }
+
+        /**
+         * Computes unrotated local layout bounds centered on a rotated block's true centroid
+         * so [TextLayoutEngine] lays out text using the rotated box's local width and height
+         * rather than an inflated axis-aligned bounding rectangle.
+         */
+        internal fun computeOrientedBounds(block: TextBlock): RectF {
+            if (abs(block.angle) <= 0.01f || block.isManualBounds || block.lines.isEmpty()) {
+                return block.mergedBoundingBox()
+            }
+            val (u, v) = com.yuu18id.mangatranslator.domain.model.Quadrilateral.localAxes(block.angle)
+            var minU = Float.MAX_VALUE
+            var maxU = -Float.MAX_VALUE
+            var minV = Float.MAX_VALUE
+            var maxV = -Float.MAX_VALUE
+            for (line in block.lines) {
+                for (pt in line.pts) {
+                    val pu = pt.x * u.x + pt.y * u.y
+                    val pv = pt.x * v.x + pt.y * v.y
+                    minU = min(minU, pu)
+                    maxU = max(maxU, pu)
+                    minV = min(minV, pv)
+                    maxV = max(maxV, pv)
+                }
+            }
+            if (minU >= maxU || minV >= maxV) {
+                return block.mergedBoundingBox()
+            }
+            val localW = max(8f, maxU - minU)
+            val localH = max(8f, maxV - minV)
+            val cu = (minU + maxU) * 0.5f
+            val cv = (minV + maxV) * 0.5f
+            val cx = cu * u.x + cv * v.x
+            val cy = cu * u.y + cv * v.y
+            return RectF(cx - localW * 0.5f, cy - localH * 0.5f, cx + localW * 0.5f, cy + localH * 0.5f)
+        }
+
+        internal fun canApplyHarmonizedLayout(
+            harmonized: LayoutResult,
+            targetWidth: Float,
+            targetHeight: Float,
+            disableFontBorder: Boolean
+        ): Boolean {
+            if (harmonized.lines.isEmpty()) return false
+            val strokeAllowance = if (disableFontBorder) 0f else max(3.5f, harmonized.fontSize * 0.20f)
+            val allowedWidth = max(targetWidth * 0.94f - strokeAllowance, 25f) * 1.05f
+            val allowedHeight = max(targetHeight * 0.92f - strokeAllowance, 25f)
+            return harmonized.totalWidth <= allowedWidth && harmonized.totalHeight <= allowedHeight
+        }
+
+        internal fun clampBubbleBounds(
+            raw: RectF,
+            cx: Float,
+            cy: Float,
+            detectedLeft: Float,
+            detectedRight: Float,
+            detectedTop: Float,
+            detectedBottom: Float,
+            boundLeft: Float,
+            boundRight: Float,
+            boundTop: Float,
+            boundBottom: Float,
+            canvasWidth: Int,
+            canvasHeight: Int
+        ): RectF {
+            val rawW = max(raw.width(), 8f)
+            val rawH = max(raw.height(), 8f)
+            val baseHalfW = rawW / 2f
+            val baseHalfH = rawH / 2f
+
+            val distLeft = (cx - detectedLeft).coerceAtLeast(baseHalfW)
+            val distRight = (detectedRight - cx).coerceAtLeast(baseHalfW)
+            val symmetricHalfW = max(baseHalfW, min(distLeft, distRight) * 0.85f)
+
+            val distTop = (cy - detectedTop).coerceAtLeast(baseHalfH)
+            val distBottom = (detectedBottom - cy).coerceAtLeast(baseHalfH)
+            val symmetricHalfH = max(baseHalfH, min(distTop, distBottom) * 0.84f)
+
+            val maxX = max(5f, canvasWidth - 4f)
+            val safeBoundWOk = boundRight > boundLeft + 2f
+            val effBoundLeft = if (safeBoundWOk) max(4f, boundLeft) else max(4f, raw.left)
+            val effBoundRight = if (safeBoundWOk) min(maxX, boundRight) else min(maxX, raw.right)
+
+            var finalLeft = max(effBoundLeft, cx - symmetricHalfW).coerceAtLeast(4f)
+            var finalRight = min(effBoundRight, cx + symmetricHalfW).coerceAtMost(maxX)
+            if (finalRight <= finalLeft + 1f) {
+                finalLeft = raw.left.coerceIn(4f, max(4f, maxX - 2f))
+                finalRight = raw.right.coerceIn(finalLeft + 1f, maxX)
+            }
+
+            val maxY = max(5f, canvasHeight - 4f)
+            val safeBoundHOk = boundBottom > boundTop + 2f
+            val effBoundTop = if (safeBoundHOk) max(4f, boundTop) else max(4f, raw.top)
+            val effBoundBottom = if (safeBoundHOk) min(maxY, boundBottom) else min(maxY, raw.bottom)
+
+            var finalTop = max(effBoundTop, cy - symmetricHalfH).coerceAtLeast(4f)
+            var finalBottom = min(effBoundBottom, cy + symmetricHalfH).coerceAtMost(maxY)
+            if (finalBottom <= finalTop + 1f) {
+                finalTop = raw.top.coerceIn(4f, max(4f, maxY - 2f))
+                finalBottom = raw.bottom.coerceIn(finalTop + 1f, maxY)
+            }
+
+            return RectF(finalLeft, finalTop, finalRight, finalBottom)
+        }
     }
 
     override suspend fun render(
@@ -64,35 +209,25 @@ class CanvasTextRenderer @Inject constructor(
                 Log.w(TAG, "   Block $i SKIPPED: dots-only translation (\"${block.translatedText}\")")
                 continue
             }
-            val rawText = if (block.translatedText.isNotBlank()) {
-                block.translatedText.trim()
-            } else {
-                val isCJK = block.language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
-                if (!isCJK && block.lines.any { it.isVertical }) "" else block.text.trim()
-            }
-            val textToRender = textPostProcessor.process(rawText, originalText = block.text)
+            val decision = resolveRenderTextAndOrientation(block, config.direction, languageDetector)
+            val textToRender = textPostProcessor.process(decision.rawText, originalText = block.text)
             if (textToRender.isBlank()) {
                 Log.w(TAG, "   Block $i SKIPPED: text is blank (orig=\"${block.text}\", trans=\"${block.translatedText}\")")
                 continue
             }
 
-            val rawBounds = block.mergedBoundingBox()
+            val rawBounds = computeOrientedBounds(block)
             if (rawBounds.width() <= 0 || rawBounds.height() <= 0) {
                 Log.w(TAG, "   Block $i SKIPPED: invalid bounds $rawBounds")
                 continue
             }
 
-            // Determine orientation: Latin/Indonesian/Western languages are ALWAYS horizontal
-            val isCJK = block.language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
-            val isVertical = when (config.direction) {
-                TextDirection.HORIZONTAL -> false
-                TextDirection.VERTICAL -> true
-                TextDirection.AUTO -> isCJK && block.isVertical
-            }
+            val isVertical = decision.isVertical
+            val effectiveLanguage = decision.effectiveLanguage
 
-            // Calculate dynamic speech bubble bounds: if already manual bounds or edited, preserve rawBounds!
+            // Calculate dynamic speech bubble bounds: preserve rawBounds for manual, custom-sized, or rotated blocks
             val bounds = if (!isVertical) {
-                if (block.isManualBounds || block.customFontSize != null) {
+                if (block.isManualBounds || block.customFontSize != null || abs(block.angle) > 0.01f) {
                     rawBounds
                 } else {
                     calculateDynamicBubbleBounds(i, textBlocks, resultBitmap)
@@ -103,7 +238,7 @@ class CanvasTextRenderer @Inject constructor(
 
             // Estimate original line height / font size from detected textlines
             val avgLineHeight = if (block.lines.isNotEmpty()) {
-                block.lines.map { if (it.isVertical) it.width() else it.height() }.average().toFloat()
+                block.lines.map { if (it.isVertical) it.localWidth() else it.localHeight() }.average().toFloat()
             } else {
                 bounds.height() / 3f
             }
@@ -122,7 +257,7 @@ class CanvasTextRenderer @Inject constructor(
                     targetWidth = bounds.width(),
                     targetHeight = bounds.height(),
                     fontSize = block.customFontSize,
-                    language = block.language,
+                    language = effectiveLanguage,
                     config = customConfig,
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
@@ -134,7 +269,7 @@ class CanvasTextRenderer @Inject constructor(
                     targetWidth = bounds.width(),
                     targetHeight = bounds.height(),
                     estimatedOriginalFontSize = avgLineHeight,
-                    language = block.language,
+                    language = effectiveLanguage,
                     config = customConfig,
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
@@ -143,7 +278,7 @@ class CanvasTextRenderer @Inject constructor(
             }
 
             if (layoutResult.lines.isNotEmpty()) {
-                candidates.add(RenderCandidate(i, block, textToRender, bounds, rawBounds, isVertical, layoutResult))
+                candidates.add(RenderCandidate(i, block, textToRender, bounds, rawBounds, isVertical, effectiveLanguage, layoutResult))
             }
         }
 
@@ -177,14 +312,18 @@ class CanvasTextRenderer @Inject constructor(
                         targetWidth = c.bounds.width(),
                         targetHeight = c.bounds.height(),
                         fontSize = medianFontSize,
-                        language = c.block.language,
+                        language = c.effectiveLanguage,
                         config = candidateConfig,
                         isVertical = c.isVertical,
                         fontStyle = c.block.customFontStyle ?: CustomFontStyle.NORMAL,
                         fontFamily = c.block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
                     )
-                    Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
-                    c.layoutResult = harmonized
+                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), config.disableFontBorder)) {
+                        Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
+                        c.layoutResult = harmonized
+                    } else {
+                        Log.d(TAG, "   Skipped Harmonization for Block ${c.index}: $medianFontSize would overflow tight bounds ${c.bounds.width()}x${c.bounds.height()}")
+                    }
                 }
             }
         }
@@ -197,7 +336,7 @@ class CanvasTextRenderer @Inject constructor(
             val isVertical = c.isVertical
 
             val targetTypeface = fontManager.getTypefaceForLanguage(
-                block.language ?: Language.ENG,
+                c.effectiveLanguage,
                 block.customFontStyle ?: CustomFontStyle.NORMAL,
                 block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
             )
@@ -274,6 +413,7 @@ class CanvasTextRenderer @Inject constructor(
         val bounds: RectF,
         val rawBounds: RectF,
         val isVertical: Boolean,
+        val effectiveLanguage: Language,
         var layoutResult: LayoutResult
     )
 
@@ -399,23 +539,21 @@ class CanvasTextRenderer @Inject constructor(
             }
         }
 
-        // Symmetric centering from balloon center:
-        // By taking the symmetric minimum distance from (cx, cy) to the detected boundaries,
-        // we guarantee that the bounding box is mathematically centered at (cx, cy) with 0 left/right or top/bottom bias!
-        val distLeft = cx - detectedLeft
-        val distRight = detectedRight - cx
-        val symmetricHalfW = min(distLeft, distRight).coerceAtLeast(rawW / 2f) * 0.85f
-
-        val distTop = cy - detectedTop
-        val distBottom = detectedBottom - cy
-        val symmetricHalfH = min(distTop, distBottom).coerceAtLeast(rawH / 2f) * 0.84f
-
-        val finalLeft = max(boundLeft, cx - symmetricHalfW).coerceAtLeast(4f)
-        val finalRight = min(boundRight, cx + symmetricHalfW).coerceAtMost(canvasWidth - 4f)
-        val finalTop = max(boundTop, cy - symmetricHalfH).coerceAtLeast(4f)
-        val finalBottom = min(boundBottom, cy + symmetricHalfH).coerceAtMost(canvasHeight - 4f)
-
-        return RectF(finalLeft, finalTop, finalRight, finalBottom)
+        return clampBubbleBounds(
+            raw = raw,
+            cx = cx,
+            cy = cy,
+            detectedLeft = detectedLeft,
+            detectedRight = detectedRight,
+            detectedTop = detectedTop,
+            detectedBottom = detectedBottom,
+            boundLeft = boundLeft,
+            boundRight = boundRight,
+            boundTop = boundTop,
+            boundBottom = boundBottom,
+            canvasWidth = canvasWidth,
+            canvasHeight = canvasHeight
+        )
     }
 
     private fun drawHorizontalText(

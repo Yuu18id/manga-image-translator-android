@@ -3,6 +3,21 @@ package com.yuu18id.mangatranslator.domain.model
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 
+enum class BatchFolderNoticeType {
+    ADDED_FROM_FOLDER,
+    FOLDER_EMPTY,
+    FOLDER_ALL_DUPLICATES,
+    FOLDER_SCAN_FAILED
+}
+
+@Immutable
+data class BatchFolderNotice(
+    val type: BatchFolderNoticeType,
+    val count: Int = 0,
+    val folderName: String? = null,
+    val eventId: Long = System.nanoTime()
+)
+
 enum class BatchPageStatus {
     IDLE,
     QUEUED,
@@ -36,10 +51,13 @@ data class BatchUiState(
     val translatorType: TranslatorType = TranslatorType.DEEPL,
     val isReviewModeEnabled: Boolean = false,
     val isProcessing: Boolean = false,
+    val isScanningFolder: Boolean = false,
+    val folderNotice: BatchFolderNotice? = null,
     val currentProcessingIndex: Int = -1,
     val overallProgress: Float = 0f,
     val completedCount: Int = 0,
     val failedCount: Int = 0,
+    val lastRunSucceeded: Boolean? = null,
     val error: String? = null,
     val currentBatchId: String? = null,
     val currentBatchName: String = "",
@@ -57,4 +75,10 @@ data class BatchUiState(
     val renderEditorBlocks: List<TextBlock> = emptyList(),
     val editingHistoryId: Long? = null,
     val editingPageIndex: Int = -1
-)
+) {
+    /**
+     * True when the batch is idle, non-empty, and every queued page finished with [BatchPageStatus.COMPLETED].
+     */
+    val isAllCompleted: Boolean
+        get() = !isProcessing && pages.isNotEmpty() && pages.all { it.status == BatchPageStatus.COMPLETED }
+}

@@ -25,20 +25,42 @@ class GeminiTranslator @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
-    private data class GeminiRequest(
+    internal data class GeminiRequest(
         val contents: List<Content>,
         val systemInstruction: Content? = null
     ) {
         @Serializable
-        data class Content(val parts: List<Part>)
+        data class Content(val parts: List<Part>? = emptyList())
         @Serializable
-        data class Part(val text: String)
+        data class Part(val text: String? = null)
     }
 
     @Serializable
-    private data class GeminiResponse(val candidates: List<Candidate>?) {
+    internal data class GeminiResponse(val candidates: List<Candidate>? = null) {
         @Serializable
-        data class Candidate(val content: GeminiRequest.Content)
+        data class Candidate(
+            val content: GeminiRequest.Content? = null,
+            val finishReason: String? = null
+        )
+    }
+
+    companion object {
+        private val DEFAULT_JSON = Json { ignoreUnknownKeys = true }
+
+        internal fun parseGeminiResponse(responseBody: String, json: Json = DEFAULT_JSON): String {
+            val geminiResponse = json.decodeFromString<GeminiResponse>(responseBody)
+            val candidate = geminiResponse.candidates?.firstOrNull()
+            val text = candidate?.content?.parts.orEmpty()
+                .mapNotNull { it.text?.takeIf { t -> t.isNotBlank() } }
+                .joinToString("\n")
+            if (text.isBlank()) {
+                val reason = candidate?.finishReason
+                if (!reason.isNullOrBlank() && reason != "STOP") {
+                    throw Exception("Gemini blocked or stopped translation (finishReason=$reason)")
+                }
+            }
+            return text
+        }
     }
 
     override suspend fun translate(
@@ -47,7 +69,7 @@ class GeminiTranslator @Inject constructor(
     ): List<TextBlock> {
         if (textBlocks.isEmpty()) return emptyList()
 
-        val apiKey = settingsRepository.getApiKey(TranslatorType.GEMINI).firstOrNull()
+        val apiKey = settingsRepository.getApiKey(TranslatorType.GEMINI).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
             throw Exception("Gemini API Key is missing. Please configure it in Settings.")
         }
@@ -60,7 +82,7 @@ class GeminiTranslator @Inject constructor(
             textBlocks
         )
 
-        val selectedModel = settingsRepository.getModel(TranslatorType.GEMINI).firstOrNull()?.takeIf { it.isNotBlank() }
+        val selectedModel = settingsRepository.getModel(TranslatorType.GEMINI).firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
             ?: TranslatorType.GEMINI.defaultModel
 
         val requestBody = GeminiRequest(
@@ -90,8 +112,7 @@ class GeminiTranslator @Inject constructor(
             }
 
             val responseBody = response.body?.string() ?: throw Exception("Empty response body from Gemini")
-            val geminiResponse = json.decodeFromString<GeminiResponse>(responseBody)
-            geminiResponse.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: ""
+            parseGeminiResponse(responseBody, json)
         }
 
         return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocks(content, textBlocks)

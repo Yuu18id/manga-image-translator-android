@@ -34,13 +34,22 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
+        internal const val SOURCE_LANG_AUTO = "AUTO"
+
+        internal fun parseStoredSourceLang(rawValue: String?): Language? {
+            return when {
+                rawValue == null -> Language.JPN
+                rawValue.isBlank() || rawValue == SOURCE_LANG_AUTO -> null
+                else -> runCatching { Language.valueOf(rawValue) }.getOrNull()
+            }
+        }
     }
 
     override fun getTranslationConfig(): Flow<TranslationConfig> {
         return settingsDataStore.preferencesFlow.map { prefs ->
             val translatorTypeName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TRANSLATOR_TYPE)] ?: TranslatorType.NONE.name
             val ocrTypeName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_OCR_TYPE)] ?: com.yuu18id.mangatranslator.domain.model.OcrType.OCR_48PX_CTC.name
-            val sourceLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_SOURCE_LANG)] ?: Language.JPN.name
+            val sourceLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_SOURCE_LANG)]
             val targetLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TARGET_LANG)] ?: Language.ENG.name
             val detectionSize = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_DETECTION_SIZE)] ?: 1024
             val inpaintingSize = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_INPAINTING_SIZE)] ?: 512
@@ -51,9 +60,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
             val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
             val ocrType = runCatching { com.yuu18id.mangatranslator.domain.model.OcrType.valueOf(ocrTypeName) }.getOrDefault(com.yuu18id.mangatranslator.domain.model.OcrType.OCR_48PX_CTC)
-            val sourceLang = if (sourceLangName.isNotBlank()) {
-                runCatching { Language.valueOf(sourceLangName) }.getOrDefault(Language.JPN)
-            } else Language.JPN
+            val sourceLang = parseStoredSourceLang(sourceLangName)
             val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(Language.ENG)
 
             TranslationConfig(
@@ -83,7 +90,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun saveTranslationConfig(config: TranslationConfig) {
         settingsDataStore.saveConfigString(KEY_TRANSLATOR_TYPE, config.translator.translatorType.name)
         settingsDataStore.saveConfigString(KEY_OCR_TYPE, config.ocr.ocrType.name)
-        settingsDataStore.saveConfigString(KEY_SOURCE_LANG, config.translator.sourceLang?.name ?: "")
+        settingsDataStore.saveConfigString(KEY_SOURCE_LANG, config.translator.sourceLang?.name ?: SOURCE_LANG_AUTO)
         settingsDataStore.saveConfigString(KEY_TARGET_LANG, config.translator.targetLang.name)
         settingsDataStore.saveConfigBoolean(KEY_USE_CUSTOM_SYSTEM_PROMPT, config.translator.useCustomSystemPrompt)
         settingsDataStore.saveConfigString(KEY_CUSTOM_SYSTEM_PROMPT, config.translator.systemPrompt)

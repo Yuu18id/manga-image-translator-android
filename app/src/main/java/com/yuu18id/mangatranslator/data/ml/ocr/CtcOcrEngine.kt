@@ -57,7 +57,7 @@ class CtcOcrEngine @Inject constructor(
                 val fs = kotlin.math.min(kotlin.math.min(r1.width(), r1.height()), kotlin.math.min(r2.width(), r2.height()))
                 val xDist = if (r1.right < r2.left) r2.left - r1.right else if (r2.right < r1.left) r1.left - r2.right else 0f
                 val yDist = if (r1.bottom < r2.top) r2.top - r1.bottom else if (r2.bottom < r1.top) r1.top - r2.bottom else 0f
-                if (kotlin.math.hypot(xDist, yDist) < fs * 2.5f) {
+                if (kotlin.math.hypot(xDist, yDist) < fs * 2.5f && Quadrilateral.angularDiffDegrees(q1.angle, q2.angle) <= 25.0f) {
                     union(i, j)
                 }
             }
@@ -75,16 +75,33 @@ class CtcOcrEngine @Inject constructor(
             }
         }
 
-        val allCrops = textRegions.mapIndexed { idx, region ->
-            preProcessor.cropTextRegion(image, region, forceVertical = effectiveVertical[idx])
-        }
-
-        // Bucket sorting by crop width to group similar aspect-ratio crops together, minimizing zero-padding FLOPs
-        val sortedIndices = (0 until n).sortedBy { allCrops[it].width }
+        // Convert the source page ONCE per batch to avoid repeating full-page RGBA->RGB conversions
+        val allCrops = mutableListOf<Bitmap>()
+        val sharedRgbMat = org.opencv.core.Mat()
         val outRegionsMap = arrayOfNulls<Quadrilateral>(n)
         val maxChunkSize = 4 // Mobile-safe chunk size to prevent large tensor bloat
 
         try {
+            org.opencv.android.Utils.bitmapToMat(image, sharedRgbMat)
+            org.opencv.imgproc.Imgproc.cvtColor(sharedRgbMat, sharedRgbMat, org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
+            try {
+                for (idx in 0 until n) {
+                    allCrops.add(
+                        preProcessor.cropTextRegion(
+                            image = image,
+                            quad = textRegions[idx],
+                            forceVertical = effectiveVertical[idx],
+                            sharedRgbMat = sharedRgbMat
+                        )
+                    )
+                }
+            } finally {
+                sharedRgbMat.release()
+            }
+
+            // Bucket sorting by crop width to group similar aspect-ratio crops together, minimizing zero-padding FLOPs
+            val sortedIndices = (0 until n).sortedBy { allCrops[it].width }
+
             for (chunkStart in 0 until n step maxChunkSize) {
                 val chunkEnd = kotlin.math.min(chunkStart + maxChunkSize, n)
                 val chunkOriginalIndices = (chunkStart until chunkEnd).map { sortedIndices[it] }
@@ -125,12 +142,6 @@ class CtcOcrEngine @Inject constructor(
                     Log.d(TAG, "   [ONNX] output[0] shape=${outputShape.toList()}, seqLen=$seqLen, vocabSize=$vocabSize")
 
                     val outputBuffer = outputTensor.floatBuffer
-
-                    val colorOutputTensor = if (result.size() > 1) result.get(1) as? OnnxTensor else null
-                    val colorBuffer = colorOutputTensor?.floatBuffer
-                    val colorShape = colorOutputTensor?.info?.shape
-                    val colorSeqLen = colorShape?.getOrNull(1)?.toInt() ?: 0
-                    val colorDim = colorShape?.getOrNull(2)?.toInt() ?: 0
 
                     for (i in chunk.indices) {
                         val origIdx = chunkOriginalIndices[i]

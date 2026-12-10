@@ -42,12 +42,29 @@ data class TextBlock(
         return RectF(minX, minY, maxX, maxY)
     }
 
+    companion object {
+        private const val DEFAULT_DARK_COLOR = 0xFF000000.toInt()
+        private const val DEFAULT_LIGHT_COLOR = 0xFFFFFFFF.toInt()
+
+        /**
+         * Selects a contrasting outline color based on perceived luminance of [textColor]
+         * so white/bright dialogue text remains readable with a dark outline.
+         */
+        fun computeContrastingStrokeColor(textColor: Int): Int {
+            val r = (textColor shr 16) and 0xFF
+            val g = (textColor shr 8) and 0xFF
+            val b = textColor and 0xFF
+            val luminance = (r * 299 + g * 587 + b * 114) / 1000
+            return if (luminance >= 160) DEFAULT_DARK_COLOR else DEFAULT_LIGHT_COLOR
+        }
+    }
+
     fun getEffectiveTextColor(): Int {
-        return customTextColor ?: Color.BLACK
+        return customTextColor ?: DEFAULT_DARK_COLOR
     }
 
     fun getEffectiveStrokeColor(textColor: Int = getEffectiveTextColor()): Int {
-        return Color.WHITE
+        return computeContrastingStrokeColor(textColor)
     }
 
     override fun equals(other: Any?): Boolean {

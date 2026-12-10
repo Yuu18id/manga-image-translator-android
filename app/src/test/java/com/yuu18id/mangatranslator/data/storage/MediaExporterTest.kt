@@ -49,4 +49,22 @@ class MediaExporterTest {
         val fallbackDot = MediaExporter.sanitizeFileName(".hidden")
         assertTrue(fallbackDot.startsWith("translated_") && fallbackDot.endsWith(".png"))
     }
+
+    @Test
+    fun testFormatBatchPageFileNameProducesConciseZeroPaddedPageNumbers() {
+        assertEquals("001", MediaExporter.formatBatchPageFileName(0))
+        assertEquals("009", MediaExporter.formatBatchPageFileName(8))
+        assertEquals("010", MediaExporter.formatBatchPageFileName(9))
+        assertEquals("100", MediaExporter.formatBatchPageFileName(99))
+        assertEquals("1005", MediaExporter.formatBatchPageFileName(1004))
+        assertEquals("001", MediaExporter.formatBatchPageFileName(-2))
+
+        assertEquals(
+            "001.webp",
+            MediaExporter.sanitizeFileName(
+                MediaExporter.formatBatchPageFileName(0),
+                sourceFilePath = "/data/cache/trans_123.webp"
+            )
+        )
+    }
 }

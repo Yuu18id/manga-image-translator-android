@@ -119,7 +119,7 @@ class TextlineMerger @Inject constructor() {
             val v = nodeIndices[1]
             val fs = max(getFontSize(lines[u]), getFontSize(lines[v]))
             val d = calculateDistance(lines[u], lines[v])
-            return if (canMerge(lines[u], lines[v]) && d <= 2.2f * fs && abs(lines[u].angle - lines[v].angle) <= 25.0f) {
+            return if (canMerge(lines[u], lines[v]) && d <= 2.2f * fs && Quadrilateral.angularDiffDegrees(lines[u].angle, lines[v].angle) <= 25.0f) {
                 listOf(nodeIndices)
             } else {
                 listOf(listOf(u), listOf(v))
@@ -270,8 +270,8 @@ class TextlineMerger @Inject constructor() {
     }
 
     fun isMultiColumnBlock(q: Quadrilateral): Boolean {
-        val w = q.width()
-        val h = q.height()
+        val w = q.localWidth()
+        val h = q.localHeight()
         return if (q.isVertical) {
             (w >= h * 0.70f && w >= 120.0f)
         } else {
@@ -280,8 +280,8 @@ class TextlineMerger @Inject constructor() {
     }
 
     private fun getFontSize(q: Quadrilateral): Float {
-        val w = q.width()
-        val h = q.height()
+        val w = q.localWidth()
+        val h = q.localHeight()
         val ar = max(w, h) / max(min(w, h), 1f)
         if (isMultiColumnBlock(q)) {
             val estCols = if (q.isVertical) {
@@ -354,7 +354,7 @@ class TextlineMerger @Inject constructor() {
         }
 
         // Angle orientation must be reasonably aligned (within 25 degrees)
-        if (abs(q1.angle - q2.angle) > 25.0f) return false
+        if (Quadrilateral.angularDiffDegrees(q1.angle, q2.angle) > 25.0f) return false
 
         return if (effectiveVertical) {
             val dx = abs(c1x - c2x)
@@ -435,8 +435,8 @@ class TextlineMerger @Inject constructor() {
         val boundingBox = RectF(minX, minY, maxX, maxY)
         var verticalScore = 0
         for (q in cluster) {
-            val w = q.width()
-            val h = q.height()
+            val w = q.localWidth()
+            val h = q.localHeight()
             val ar = max(w, h) / max(min(w, h), 1f)
             if (ar > 1.35f) {
                 verticalScore += if (q.isVertical) 3 else -3
@@ -488,7 +488,7 @@ class TextlineMerger @Inject constructor() {
                 intArrayOf(255, 255, 255)
             }
         }
-        val avgAngle = cluster.map { it.angle }.average().toFloat()
+        val avgAngle = Quadrilateral.circularMeanDegrees(cluster.map { it.angle })
 
         return TextBlock(
             lines = sortedCluster,

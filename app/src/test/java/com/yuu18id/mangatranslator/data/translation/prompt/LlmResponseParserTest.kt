@@ -181,4 +181,49 @@ class LlmResponseParserTest {
         assertFalse(LlmResponseParser.isPromptLeakage("I will never give up on my dreams!"))
         assertFalse(LlmResponseParser.isPromptLeakage("Good morning, Senpai!"))
     }
+
+    @Test
+    fun parse_singleBlockContainingTimeColon_doesNotDropTranslation() {
+        val rawResponse = "10:30 PM, meet me at the station."
+
+        val result = LlmResponseParser.parse(rawResponse, 1)
+
+        assertEquals(1, result.size)
+        assertEquals("10:30 PM, meet me at the station.", result[0])
+    }
+
+    @Test
+    fun parse_singleBlockStartingWithNumberTwoColon_doesNotDropTranslation() {
+        val rawResponse = "2:30 PM is fine by me."
+
+        val result = LlmResponseParser.parse(rawResponse, 1)
+
+        assertEquals(1, result.size)
+        assertEquals("2:30 PM is fine by me.", result[0])
+    }
+
+    @Test
+    fun parse_multiBlockUnmarkedLinesWithTimestamps_fallsBackToLineSplitting() {
+        val rawResponse = """
+            10:30 AM
+            I'm late!
+            Let's go!
+        """.trimIndent()
+
+        val result = LlmResponseParser.parse(rawResponse, 3)
+
+        assertEquals(3, result.size)
+        assertEquals("10:30 AM", result[0])
+        assertEquals("I'm late!", result[1])
+        assertEquals("Let's go!", result[2])
+    }
+
+    @Test
+    fun cleanDialogueText_preservesMultipleSeparateBracketedOrQuotedSegments() {
+        val multiBracket = "[sigh] What a mess... [gasp]"
+        assertEquals("[sigh] What a mess... [gasp]", LlmResponseParser.cleanDialogueText(multiBracket))
+
+        val multiQuote = "\"Hey!\" \"Wait for me!\""
+        assertEquals("\"Hey!\" \"Wait for me!\"", LlmResponseParser.cleanDialogueText(multiQuote))
+    }
 }

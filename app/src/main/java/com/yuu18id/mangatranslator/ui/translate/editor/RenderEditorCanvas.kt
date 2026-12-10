@@ -31,11 +31,18 @@ import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -71,7 +78,8 @@ private enum class CanvasDragMode {
     RESIZE_CORNER_0, // Top-Left
     RESIZE_CORNER_1, // Top-Right
     RESIZE_CORNER_2, // Bottom-Right
-    RESIZE_CORNER_3  // Bottom-Left
+    RESIZE_CORNER_3, // Bottom-Left
+    ROTATE_BOX
 }
 
 @Composable
@@ -101,6 +109,8 @@ fun RenderEditorCanvas(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var lastTapTime by remember { mutableLongStateOf(0L) }
     var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+    var activeDragModeUi by remember { mutableStateOf(CanvasDragMode.NONE) }
+    var rotatingBlockId by remember { mutableStateOf<Int?>(null) }
 
     val imageWidth = inpaintedBitmap.width.toFloat()
     val imageHeight = inpaintedBitmap.height.toFloat()
@@ -189,7 +199,7 @@ fun RenderEditorCanvas(
                     val fitWidth = imageWidth * baseScale
                     val fitHeight = imageHeight * baseScale
 
-                    fun screenToImage(pos: Offset, s: Float, off: Offset): PointF {
+                    fun screenToImageUnclamped(pos: Offset, s: Float, off: Offset): PointF {
                         val cX = canvasW / 2f + off.x
                         val cY = canvasH / 2f + off.y
                         val iLeft = cX - (fitWidth * s) / 2f
@@ -197,7 +207,21 @@ fun RenderEditorCanvas(
                         val dScale = baseScale * s
                         val ix = (pos.x - iLeft) / dScale
                         val iy = (pos.y - iTop) / dScale
-                        return PointF(ix.coerceIn(0f, imageWidth), iy.coerceIn(0f, imageHeight))
+                        return PointF(ix, iy)
+                    }
+
+                    fun screenToImage(pos: Offset, s: Float, off: Offset): PointF {
+                        val u = screenToImageUnclamped(pos, s, off)
+                        return PointF(u.x.coerceIn(0f, imageWidth), u.y.coerceIn(0f, imageHeight))
+                    }
+
+                    fun imageToScreenPtr(pt: PointF, s: Float, off: Offset): Offset {
+                        val cX = canvasW / 2f + off.x
+                        val cY = canvasH / 2f + off.y
+                        val iLeft = cX - (fitWidth * s) / 2f
+                        val iTop = cY - (fitHeight * s) / 2f
+                        val dScale = baseScale * s
+                        return Offset(iLeft + pt.x * dScale, iTop + pt.y * dScale)
                     }
 
                     if (currentIsEyedropperActive) {
@@ -250,51 +274,60 @@ fun RenderEditorCanvas(
 
                     val startPos = firstDown.position
                     val startImgPt = screenToImage(startPos, scale, offset)
+                    val startImgPtUnclamped = screenToImageUnclamped(startPos, scale, offset)
                     val currentDisplayScale = baseScale * scale
-                    val hitRadiusImg = (26.dp.toPx()) / currentDisplayScale
+                    val stemDistancePx = 32.dp.toPx()
 
                     var dragMode = CanvasDragMode.NONE
-                    var activeBlock = currentBlocks.find { it.id == currentSelectedBlockId }
-                    var initialBounds = activeBlock?.bounds
+                    var initialBlock = currentBlocks.find { it.id == currentSelectedBlockId }
+                    var rotatePivotScreen = Offset.Zero
+                    var rotateStartAngleRad = 0.0
 
-                    if (activeBlock != null) {
-                        val b = activeBlock.bounds
-                        val corners = listOf(
-                            PointF(b.left, b.top),
-                            PointF(b.right, b.top),
-                            PointF(b.right, b.bottom),
-                            PointF(b.left, b.bottom)
-                        )
-                        for (i in corners.indices) {
-                            val c = corners[i]
-                            if (hypot(startImgPt.x - c.x, startImgPt.y - c.y) <= hitRadiusImg) {
-                                dragMode = when (i) {
-                                    0 -> CanvasDragMode.RESIZE_CORNER_0
-                                    1 -> CanvasDragMode.RESIZE_CORNER_1
-                                    2 -> CanvasDragMode.RESIZE_CORNER_2
-                                    else -> CanvasDragMode.RESIZE_CORNER_3
+                    if (initialBlock != null) {
+                        val stemImg = stemDistancePx / currentDisplayScale
+                        val rotHandleScreen = imageToScreenPtr(initialBlock.rotationHandlePoint(stemImg), scale, offset)
+                        if ((startPos - rotHandleScreen).getDistance() <= 28.dp.toPx()) {
+                            dragMode = CanvasDragMode.ROTATE_BOX
+                            rotatePivotScreen = imageToScreenPtr(initialBlock.center(), scale, offset)
+                            rotateStartAngleRad = atan2(
+                                (startPos.y - rotatePivotScreen.y).toDouble(),
+                                (startPos.x - rotatePivotScreen.x).toDouble()
+                            )
+                            rotatingBlockId = initialBlock.id
+                        } else {
+                            val cornerHitPx = 26.dp.toPx()
+                            val corners = initialBlock.worldCorners()
+                            for (i in corners.indices) {
+                                val cornerScreen = imageToScreenPtr(corners[i], scale, offset)
+                                if ((startPos - cornerScreen).getDistance() <= cornerHitPx) {
+                                    dragMode = when (i) {
+                                        0 -> CanvasDragMode.RESIZE_CORNER_0
+                                        1 -> CanvasDragMode.RESIZE_CORNER_1
+                                        2 -> CanvasDragMode.RESIZE_CORNER_2
+                                        else -> CanvasDragMode.RESIZE_CORNER_3
+                                    }
+                                    break
                                 }
-                                break
                             }
                         }
 
-                        if (dragMode == CanvasDragMode.NONE && b.contains(startImgPt.x, startImgPt.y)) {
+                        if (dragMode == CanvasDragMode.NONE && initialBlock.containsPoint(startImgPtUnclamped.x, startImgPtUnclamped.y)) {
                             dragMode = CanvasDragMode.MOVE_BOX
                         }
                     }
 
                     if (dragMode == CanvasDragMode.NONE) {
-                        val clickedBlock = currentBlocks.findLast { it.bounds.contains(startImgPt.x, startImgPt.y) }
+                        val clickedBlock = currentBlocks.findLast { it.containsPoint(startImgPtUnclamped.x, startImgPtUnclamped.y) }
                         if (clickedBlock != null) {
                             currentOnSelectBlock(clickedBlock.id)
-                            activeBlock = clickedBlock
-                            initialBounds = clickedBlock.bounds
+                            initialBlock = clickedBlock
                             dragMode = CanvasDragMode.MOVE_BOX
                         } else {
                             dragMode = CanvasDragMode.PAN
                         }
                     }
 
+                    activeDragModeUi = dragMode
                     var hasDragged = false
 
                     while (true) {
@@ -320,6 +353,8 @@ fun RenderEditorCanvas(
 
                             event.changes.forEach { it.consume() }
                             dragMode = CanvasDragMode.NONE
+                            activeDragModeUi = CanvasDragMode.NONE
+                            rotatingBlockId = null
                             hasDragged = true
                         } else if (downPointers.size == 1) {
                             val change = downPointers.first()
@@ -332,6 +367,8 @@ fun RenderEditorCanvas(
                             if (hasDragged) {
                                 change.consume()
                                 val curImgPt = screenToImage(change.position, scale, offset)
+                                val curImgPtUnclamped = screenToImageUnclamped(change.position, scale, offset)
+                                val capturedInit = initialBlock
 
                                 when (dragMode) {
                                     CanvasDragMode.PAN -> {
@@ -340,33 +377,42 @@ fun RenderEditorCanvas(
                                             offset = clampOffset(unClamped, scale, canvasW, canvasH, fitWidth, fitHeight)
                                         }
                                     }
+                                    CanvasDragMode.ROTATE_BOX -> {
+                                        if (capturedInit != null) {
+                                            val curAngleRad = atan2(
+                                                (change.position.y - rotatePivotScreen.y).toDouble(),
+                                                (change.position.x - rotatePivotScreen.x).toDouble()
+                                            )
+                                            val deltaDeg = ((curAngleRad - rotateStartAngleRad) * 180.0 / PI).toFloat()
+                                            currentOnUpdateBlock(capturedInit.rotatedBy(deltaDeg))
+                                        }
+                                    }
                                     CanvasDragMode.MOVE_BOX -> {
-                                        if (activeBlock != null && initialBounds != null) {
+                                        if (capturedInit != null) {
                                             val totalDx = curImgPt.x - startImgPt.x
                                             val totalDy = curImgPt.y - startImgPt.y
-                                            val w = initialBounds.width()
-                                            val h = initialBounds.height()
-                                            val newLeft = (initialBounds.left + totalDx).coerceIn(0f, imageWidth - w)
-                                            val newTop = (initialBounds.top + totalDy).coerceIn(0f, imageHeight - h)
-                                            val updated = activeBlock.copy(bounds = RectF(newLeft, newTop, newLeft + w, newTop + h))
-                                            activeBlock = updated
-                                            currentOnUpdateBlock(updated)
+                                            currentOnUpdateBlock(capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight))
                                         }
                                     }
                                     CanvasDragMode.RESIZE_CORNER_0,
                                     CanvasDragMode.RESIZE_CORNER_1,
                                     CanvasDragMode.RESIZE_CORNER_2,
                                     CanvasDragMode.RESIZE_CORNER_3 -> {
-                                        if (activeBlock != null) {
+                                        if (capturedInit != null) {
                                             val cornerIdx = when (dragMode) {
                                                 CanvasDragMode.RESIZE_CORNER_0 -> 0
                                                 CanvasDragMode.RESIZE_CORNER_1 -> 1
                                                 CanvasDragMode.RESIZE_CORNER_2 -> 2
                                                 else -> 3
                                             }
-                                            val updated = activeBlock.resizeCornerAnchor(cornerIdx, curImgPt, imageWidth, imageHeight)
-                                            activeBlock = updated
-                                            currentOnUpdateBlock(updated)
+                                            currentOnUpdateBlock(
+                                                capturedInit.resizeCornerOriented(
+                                                    cornerIndex = cornerIdx,
+                                                    newWorldPt = curImgPtUnclamped,
+                                                    boundW = imageWidth,
+                                                    boundH = imageHeight
+                                                )
+                                            )
                                         }
                                     }
                                     CanvasDragMode.NONE -> {}
@@ -375,9 +421,18 @@ fun RenderEditorCanvas(
                         }
                     }
 
+                    activeDragModeUi = CanvasDragMode.NONE
+                    rotatingBlockId = null
+
+                    val tappedHandleWithoutDrag = dragMode == CanvasDragMode.ROTATE_BOX ||
+                        dragMode == CanvasDragMode.RESIZE_CORNER_0 ||
+                        dragMode == CanvasDragMode.RESIZE_CORNER_1 ||
+                        dragMode == CanvasDragMode.RESIZE_CORNER_2 ||
+                        dragMode == CanvasDragMode.RESIZE_CORNER_3
+
                     // Tap / Click handling (single vs double tap)
-                    if (!hasDragged) {
-                        val hitBlock = currentBlocks.findLast { it.bounds.contains(startImgPt.x, startImgPt.y) }
+                    if (!hasDragged && !tappedHandleWithoutDrag) {
+                        val hitBlock = currentBlocks.findLast { it.containsPoint(startImgPtUnclamped.x, startImgPtUnclamped.y) }
                         val now = System.currentTimeMillis()
                         if (hitBlock == null && (now - lastTapTime) < 300L && (firstDown.position - lastTapPos).getDistance() < 40f) {
                             // Double tap: toggle zoom 2.5x to focal point or reset to 1.0x
@@ -525,6 +580,11 @@ fun RenderEditorCanvas(
                     strokePaint.textSize = fontSize
                     strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
 
+                    if (abs(block.angle) > 0.01f) {
+                        nativeCanvas.save()
+                        nativeCanvas.rotate(block.angle, b.centerX(), b.centerY())
+                    }
+
                     if (isEffectiveVertical) {
                         drawVerticalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint)
                     } else {
@@ -554,11 +614,131 @@ fun RenderEditorCanvas(
                             nativeCanvas.drawCircle(c.x, c.y, handleRadius, handleFillPaint)
                             nativeCanvas.drawCircle(c.x, c.y, handleRadius, handleBorderPaint)
                         }
+
+                        // Rotation stem & top handle (drawn in block's local rotated frame above top edge)
+                        val stemImg = 32.dp.toPx() / currentDisplayScale
+                        val knobRadiusImg = 12.dp.toPx() / currentDisplayScale
+                        val topMidX = b.centerX()
+                        val topY = b.top
+                        val knobY = topY - stemImg
+                        val isRotatingThis = activeDragModeUi == CanvasDragMode.ROTATE_BOX && block.id == rotatingBlockId
+
+                        val stemShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.argb(140, 0, 0, 0)
+                            strokeWidth = 4.dp.toPx() / currentDisplayScale
+                        }
+                        val stemLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = if (isRotatingThis) android.graphics.Color.rgb(255, 171, 0) else android.graphics.Color.rgb(255, 152, 0)
+                            strokeWidth = 2.dp.toPx() / currentDisplayScale
+                        }
+                        nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemShadowPaint)
+                        nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemLinePaint)
+
+                        if (isRotatingThis) {
+                            val centerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.rgb(255, 109, 0)
+                                style = Paint.Style.FILL
+                            }
+                            val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.argb(160, 255, 171, 0)
+                                strokeWidth = 1.5.dp.toPx() / currentDisplayScale
+                                pathEffect = android.graphics.DashPathEffect(
+                                    floatArrayOf(8f / currentDisplayScale, 6f / currentDisplayScale),
+                                    0f
+                                )
+                            }
+                            nativeCanvas.drawCircle(b.centerX(), b.centerY(), 4.dp.toPx() / currentDisplayScale, centerDotPaint)
+                            nativeCanvas.drawLine(b.centerX(), b.centerY(), topMidX, topY, guidePaint)
+                        }
+
+                        nativeCanvas.drawCircle(topMidX, knobY + 1.5f / currentDisplayScale, knobRadiusImg + 1.5f / currentDisplayScale, shadowPaint)
+                        val activeKnobFillPaint = if (isRotatingThis) {
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                style = Paint.Style.FILL
+                                color = android.graphics.Color.rgb(255, 109, 0)
+                            }
+                        } else handleFillPaint
+                        nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, activeKnobFillPaint)
+                        nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, handleBorderPaint)
+
+                        // Circular rotate glyph inside knob
+                        val glyphR = 5.5.dp.toPx() / currentDisplayScale
+                        val glyphColorInt = if (isRotatingThis) android.graphics.Color.WHITE else android.graphics.Color.rgb(230, 81, 0)
+                        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.STROKE
+                            color = glyphColorInt
+                            strokeWidth = 1.8.dp.toPx() / currentDisplayScale
+                            strokeCap = Paint.Cap.ROUND
+                        }
+                        nativeCanvas.drawArc(
+                            RectF(topMidX - glyphR, knobY - glyphR, topMidX + glyphR, knobY + glyphR),
+                            -55f,
+                            265f,
+                            false,
+                            arcPaint
+                        )
+                        val tipRad = (-55.0) * PI / 180.0
+                        val tipX = topMidX + (glyphR * cos(tipRad)).toFloat()
+                        val tipY = knobY + (glyphR * sin(tipRad)).toFloat()
+                        val pxUnit = 1f / currentDisplayScale
+                        val tipArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.FILL
+                            color = glyphColorInt
+                        }
+                        val dp = context.resources.displayMetrics.density * pxUnit
+                        val arrowPath = android.graphics.Path().apply {
+                            moveTo(tipX + 2.5f * dp, tipY + 1f * dp)
+                            lineTo(tipX - 2.5f * dp, tipY + 2f * dp)
+                            lineTo(tipX + 0.5f * dp, tipY - 3f * dp)
+                            close()
+                        }
+                        nativeCanvas.drawPath(arrowPath, tipArrowPaint)
+                    }
+
+                    if (abs(block.angle) > 0.01f) {
+                        nativeCanvas.restore()
                     }
                 }
                 }
 
                 nativeCanvas.restore()
+
+                // Upright screen-space degree pill above rotation knob while dragging ROTATE_BOX
+                if (activeDragModeUi == CanvasDragMode.ROTATE_BOX && rotatingBlockId != null) {
+                    val rotatingBlk = blocks.find { it.id == rotatingBlockId }
+                    if (rotatingBlk != null) {
+                        val stemImg = 32.dp.toPx() / currentDisplayScale
+                        val knobImg = rotatingBlk.rotationHandlePoint(stemImg)
+                        val knobScrX = imgLeft + knobImg.x * currentDisplayScale
+                        val knobScrY = imgTop + knobImg.y * currentDisplayScale
+                        val label = "${rotatingBlk.angle.roundToInt()}°"
+                        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.WHITE
+                            textSize = 12.dp.toPx()
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            textAlign = Paint.Align.CENTER
+                        }
+                        val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = 0xCC111111.toInt()
+                        }
+                        val padX = 8.dp.toPx()
+                        val padY = 4.dp.toPx()
+                        val textW = pillTextPaint.measureText(label)
+                        val fm = pillTextPaint.fontMetrics
+                        val textH = fm.descent - fm.ascent
+                        val knobRadPx = 12.dp.toPx()
+                        val pillCy = (knobScrY - knobRadPx - 18.dp.toPx()).coerceAtLeast(textH)
+                        val pillRect = RectF(
+                            knobScrX - textW / 2f - padX,
+                            pillCy - textH / 2f - padY,
+                            knobScrX + textW / 2f + padX,
+                            pillCy + textH / 2f + padY
+                        )
+                        nativeCanvas.drawRoundRect(pillRect, 8.dp.toPx(), 8.dp.toPx(), pillBgPaint)
+                        val baseline = pillCy - (fm.ascent + fm.descent) / 2f
+                        nativeCanvas.drawText(label, knobScrX, baseline, pillTextPaint)
+                    }
+                }
 
                 // 4. Magnifier Loupe when Eyedropper mode is active
                 if (currentIsEyedropperActive && eyedropperScreenPos != null && eyedropperImgPt != null && sampledColorInt != null) {

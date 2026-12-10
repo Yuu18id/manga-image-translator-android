@@ -7,11 +7,13 @@ import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.asImageBitmap
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
+import com.yuu18id.mangatranslator.data.storage.SafImageFolderScanner
 import com.yuu18id.mangatranslator.domain.model.*
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import com.yuu18id.mangatranslator.domain.usecase.TranslateImageUseCase
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,8 @@ class BatchTranslationManager @Inject constructor(
 
     private var currentEditingInpaintedBitmap: Bitmap? = null
     private var currentEditingOriginalBitmap: Bitmap? = null
+    @Volatile
+    private var clearCompletedOnExitOrReentry: Boolean = false
 
     init {
         managerScope.launch {
@@ -66,11 +70,9 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun addImages(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || _uiState.value.isProcessing) return
         managerScope.launch(Dispatchers.IO) {
-            val currentPages = _uiState.value.pages.toMutableList()
-            val startIndex = currentPages.size
-            uris.forEachIndexed { i, uri ->
+            val resolvedEntries = uris.mapIndexed { i, uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
                         uri,
@@ -80,20 +82,84 @@ class BatchTranslationManager @Inject constructor(
                     // Some providers do not support persistable permissions
                 } catch (_: Throwable) {}
 
-                val fileName = queryFileName(uri) ?: "Page_${startIndex + i + 1}.jpg"
-                val item = BatchPageItem(
-                    id = UUID.randomUUID().toString(),
-                    uriString = uri.toString(),
-                    fileName = fileName,
-                    orderIndex = startIndex + i + 1
-                )
-                currentPages.add(item)
+                val resolvedName = queryFileName(uri) ?: "Page_${i + 1}.jpg"
+                uri.toString() to resolvedName
             }
-            _uiState.update { it.copy(pages = currentPages) }
+            _uiState.update { current ->
+                val result = appendUniquePages(
+                    existingPages = current.pages,
+                    entries = resolvedEntries,
+                    existingBatchName = current.currentBatchName
+                )
+                current.copy(
+                    pages = result.pages,
+                    currentBatchName = result.batchName
+                )
+            }
         }
     }
 
+    fun addFolder(treeUri: Uri) {
+        if (_uiState.value.isProcessing) return
+        _uiState.update { it.copy(isScanningFolder = true, folderNotice = null) }
+        managerScope.launch(Dispatchers.IO) {
+            try {
+                val scanResult = SafImageFolderScanner.scanFolder(context, treeUri)
+                if (scanResult.images.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isScanningFolder = false,
+                            folderNotice = BatchFolderNotice(
+                                type = BatchFolderNoticeType.FOLDER_EMPTY,
+                                folderName = scanResult.folderName
+                            )
+                        )
+                    }
+                    return@launch
+                }
+
+                val entries = scanResult.images.map { it.uriString to it.fileName }
+                _uiState.update { current ->
+                    val appendResult = appendUniquePages(
+                        existingPages = current.pages,
+                        entries = entries,
+                        existingBatchName = current.currentBatchName,
+                        folderName = scanResult.folderName
+                    )
+                    val noticeType = if (appendResult.addedCount > 0) {
+                        BatchFolderNoticeType.ADDED_FROM_FOLDER
+                    } else {
+                        BatchFolderNoticeType.FOLDER_ALL_DUPLICATES
+                    }
+                    current.copy(
+                        pages = appendResult.pages,
+                        currentBatchName = appendResult.batchName,
+                        isScanningFolder = false,
+                        folderNotice = BatchFolderNotice(
+                            type = noticeType,
+                            count = appendResult.addedCount,
+                            folderName = scanResult.folderName
+                        )
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update {
+                    it.copy(
+                        isScanningFolder = false,
+                        folderNotice = BatchFolderNotice(type = BatchFolderNoticeType.FOLDER_SCAN_FAILED)
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearFolderNotice() {
+        _uiState.update { it.copy(folderNotice = null) }
+    }
+
     fun movePageUp(index: Int) {
+        if (_uiState.value.isProcessing) return
         if (index <= 0 || index >= _uiState.value.pages.size) return
         val pages = _uiState.value.pages.toMutableList()
         val item = pages.removeAt(index)
@@ -102,6 +168,7 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun movePageDown(index: Int) {
+        if (_uiState.value.isProcessing) return
         if (index < 0 || index >= _uiState.value.pages.size - 1) return
         val pages = _uiState.value.pages.toMutableList()
         val item = pages.removeAt(index)
@@ -110,11 +177,17 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun removePage(pageId: String) {
-        val pages = _uiState.value.pages.filter { it.id != pageId }.toMutableList()
-        updateOrderIndices(pages)
+        if (_uiState.value.isProcessing) return
+        _uiState.update { current ->
+            val remaining = current.pages
+                .filter { it.id != pageId }
+                .mapIndexed { i, p -> p.copy(orderIndex = i + 1) }
+            removePageStateUpdate(current, remaining)
+        }
     }
 
     fun sortByFileName() {
+        if (_uiState.value.isProcessing) return
         val pages = _uiState.value.pages.sortedWith(NaturalOrderComparator { it.fileName }).toMutableList()
         updateOrderIndices(pages)
     }
@@ -125,6 +198,7 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun clearAll() {
+        clearCompletedOnExitOrReentry = false
         if (_uiState.value.isProcessing) {
             cancelBatchTranslation()
         }
@@ -133,14 +207,41 @@ class BatchTranslationManager @Inject constructor(
             it.copy(
                 pages = emptyList(),
                 isProcessing = false,
+                isScanningFolder = false,
+                folderNotice = null,
                 currentProcessingIndex = -1,
                 overallProgress = 0f,
                 completedCount = 0,
                 failedCount = 0,
+                lastRunSucceeded = null,
                 error = null,
                 currentBatchId = null,
                 currentBatchName = ""
             )
+        }
+    }
+
+    /**
+     * Marks a 100%-completed session to be cleared once the user finishes exiting [BatchScreen]
+     * back to Home, or immediately on re-entry if navigation happens before disposal completes.
+     * In-progress or incomplete/failed queues are always preserved.
+     */
+    fun markCompletedSessionClosing() {
+        if (shouldAutoClearOnExit(_uiState.value)) {
+            clearCompletedOnExitOrReentry = true
+        }
+    }
+
+    /**
+     * Executes a pending auto-clear scheduled by [markCompletedSessionClosing] iff the current
+     * session is still 100% completed (idempotent and safe across exit animation overlap).
+     */
+    fun consumePendingCompletedReset() {
+        if (clearCompletedOnExitOrReentry) {
+            clearCompletedOnExitOrReentry = false
+            if (shouldAutoClearOnExit(_uiState.value)) {
+                clearAll()
+            }
         }
     }
 
@@ -210,7 +311,7 @@ class BatchTranslationManager @Inject constructor(
         val historyId = page.historyId ?: return
 
         managerScope.launch(Dispatchers.IO) {
-            val record = historyRepository.getFullHistoryRecord(historyId)
+            val record = historyRepository.getFullHistoryRecord(historyId, includeTranslatedBitmap = false)
             if (record != null && record.inpaintedBitmap != null) {
                 currentEditingInpaintedBitmap = record.inpaintedBitmap
                 currentEditingOriginalBitmap = record.originalBitmap ?: record.inpaintedBitmap
@@ -244,20 +345,24 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun applyEditedRender(updatedBlocks: List<TextBlock>) {
+        // Snapshot both editing bitmaps BEFORE dismissRenderEditor() clears their references.
         val inpainted = currentEditingInpaintedBitmap ?: return
+        val original = currentEditingOriginalBitmap ?: inpainted
         val historyId = _uiState.value.editingHistoryId ?: return
         val pageIndex = _uiState.value.editingPageIndex
 
         dismissRenderEditor()
 
         managerScope.launch {
+            var newFinalImage: Bitmap? = null
             try {
                 val savedConfig = settingsRepository.getTranslationConfig().first()
-                val (newFinalImage, finalizedBlocks) = withContext(Dispatchers.Default) {
+                val renderedPair = withContext(Dispatchers.Default) {
                     textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, savedConfig.render)
                 }
+                newFinalImage = renderedPair.first
+                val finalizedBlocks = renderedPair.second
 
-                val original = currentEditingOriginalBitmap ?: inpainted
                 val updatedResult = TranslationResult(
                     originalImage = original,
                     translatedImage = newFinalImage,
@@ -280,7 +385,18 @@ class BatchTranslationManager @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _uiState.update { it.copy(error = "Typeset update error: ${e.message}") }
+            } finally {
+                if (newFinalImage != null && newFinalImage !== inpainted && !newFinalImage.isRecycled) {
+                    runCatching { newFinalImage.recycle() }
+                }
+                if (original !== inpainted && !original.isRecycled) {
+                    runCatching { original.recycle() }
+                }
+                if (!inpainted.isRecycled) {
+                    runCatching { inpainted.recycle() }
+                }
             }
         }
     }
@@ -317,6 +433,7 @@ class BatchTranslationManager @Inject constructor(
                     pages = preparedPages,
                     completedCount = initialCompletedCount,
                     failedCount = remainingFailed,
+                    lastRunSucceeded = null,
                     overallProgress = initialProgress,
                     error = null
                 )
@@ -550,23 +667,21 @@ class BatchTranslationManager @Inject constructor(
                     singlePageIndex = singlePageIndex,
                     singlePageStatus = singlePageIndex?.let { finalState.pages.getOrNull(it)?.status }
                 )
+                _uiState.update { current ->
+                    current.copy(
+                        isProcessing = false,
+                        currentProcessingIndex = -1,
+                        completedCount = finalCompleted,
+                        failedCount = finalFailed,
+                        lastRunSucceeded = isSuccess,
+                        overallProgress = if (total > 0) (finalCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                    )
+                }
                 BatchTranslationService.stop(
                     context,
                     isSuccess = isSuccess,
                     completed = finalCompleted,
                     total = total
-                )
-            }
-
-            _uiState.update { current ->
-                val finalCompleted = current.pages.count { it.status == BatchPageStatus.COMPLETED }
-                val finalFailed = current.pages.count { it.status == BatchPageStatus.FAILED }
-                current.copy(
-                    isProcessing = false,
-                    currentProcessingIndex = -1,
-                    completedCount = finalCompleted,
-                    failedCount = finalFailed,
-                    overallProgress = if (total > 0) (finalCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
                 )
             }
         }
@@ -576,7 +691,6 @@ class BatchTranslationManager @Inject constructor(
         batchJob?.cancel()
         dismissDetectionEditor()
         onnxModelManager.releaseHeavySessions()
-        BatchTranslationService.stop(context, isSuccess = false, completed = 0, total = 0)
         _uiState.update { current ->
             val updatedList = current.pages.map { page ->
                 if (page.status == BatchPageStatus.PROCESSING || page.status == BatchPageStatus.QUEUED) {
@@ -586,9 +700,11 @@ class BatchTranslationManager @Inject constructor(
             current.copy(
                 isProcessing = false,
                 currentProcessingIndex = -1,
+                lastRunSucceeded = false,
                 pages = updatedList
             )
         }
+        BatchTranslationService.stop(context, isSuccess = false, completed = 0, total = 0)
     }
 
     private fun queryFileName(uri: Uri): String? {
@@ -628,6 +744,71 @@ class BatchTranslationManager @Inject constructor(
     }
 
     companion object {
+        internal data class AppendPagesResult(
+            val pages: List<BatchPageItem>,
+            val addedCount: Int,
+            val batchName: String
+        )
+
+        internal fun appendUniquePages(
+            existingPages: List<BatchPageItem>,
+            entries: List<Pair<String, String>>,
+            existingBatchName: String,
+            folderName: String? = null,
+            idGenerator: () -> String = { UUID.randomUUID().toString() }
+        ): AppendPagesResult {
+            val seenUris = existingPages.mapTo(HashSet()) { it.uriString }
+            val updatedPages = existingPages.toMutableList()
+            var addedCount = 0
+
+            for ((uriString, fileName) in entries) {
+                if (seenUris.add(uriString)) {
+                    updatedPages.add(
+                        BatchPageItem(
+                            id = idGenerator(),
+                            uriString = uriString,
+                            fileName = fileName,
+                            orderIndex = updatedPages.size + 1
+                        )
+                    )
+                    addedCount++
+                }
+            }
+
+            val resolvedBatchName = if (existingBatchName.isBlank() && !folderName.isNullOrBlank()) {
+                folderName.trim()
+            } else {
+                existingBatchName
+            }
+
+            return AppendPagesResult(
+                pages = updatedPages,
+                addedCount = addedCount,
+                batchName = resolvedBatchName
+            )
+        }
+
+        internal fun removePageStateUpdate(
+            current: BatchUiState,
+            remaining: List<BatchPageItem>
+        ): BatchUiState {
+            return if (remaining.isEmpty()) {
+                current.copy(
+                    pages = emptyList(),
+                    currentBatchId = null,
+                    currentBatchName = "",
+                    completedCount = 0,
+                    failedCount = 0,
+                    overallProgress = 0f,
+                    lastRunSucceeded = null
+                )
+            } else {
+                current.copy(pages = remaining)
+            }
+        }
+
+        internal fun shouldAutoClearOnExit(state: BatchUiState): Boolean = state.isAllCompleted
+
         internal fun computeBatchSuccess(
             finalCompleted: Int,
             finalFailed: Int,

@@ -101,6 +101,9 @@ object LlmResponseParser {
             for (i in validMarkers.indices) {
                 val current = validMarkers[i]
                 val targetIndex = current.number - 1
+                if (targetCount > 0 && targetIndex !in 0 until targetCount) {
+                    continue
+                }
 
                 val startPos = current.endIndex
                 val endPos = if (i + 1 < validMarkers.size) {
@@ -155,12 +158,14 @@ object LlmResponseParser {
 
         for (match in matches) {
             val num = match.number
-            // If targetCount is known, ignore numbers excessively large
-            if (targetCount > 0 && num > targetCount + 5) continue
+            // If targetCount is known, ignore numbers outside valid block range (+ small slack only for multi-block)
+            if (targetCount == 1 && num != 1) continue
+            if (targetCount > 1 && num > targetCount + 5) continue
 
             if (filtered.isEmpty()) {
-                // First marker should ideally be 1, but allow 0 or 2 if model started slightly off
-                if (num in 0..2) {
+                // First marker should ideally be 1, allow 0 or 2 only when expecting multiple blocks
+                val validStartRange = if (targetCount == 1) 1..1 else 0..2
+                if (num in validStartRange) {
                     filtered.add(match)
                     lastNum = num
                 }
@@ -173,12 +178,13 @@ object LlmResponseParser {
             }
         }
 
-        // If the filtered list captured at least 2 markers or 1 when targetCount == 1
-        if (filtered.isNotEmpty() && (filtered.size >= 2 || targetCount == 1 || matches.size == 1)) {
-            return filtered
+        // Only return plausible monotonic markers; never fall back to raw unfiltered numbers
+        // (such as timestamps like "10:30" inside plain dialogue) which would skip fallback parsing.
+        return if (filtered.isNotEmpty() && (filtered.size >= 2 || targetCount == 1 || matches.size == 1)) {
+            filtered
+        } else {
+            emptyList()
         }
-
-        return matches
     }
 
     /**
@@ -209,19 +215,43 @@ object LlmResponseParser {
             }
         }
 
-        // Strip enclosing square brackets `[ ... ]`
-        if (s.startsWith('[') && s.endsWith(']') && s.length >= 2) {
+        // Strip enclosing square brackets `[ ... ]` only when the outer pair wraps the whole slice
+        if (isWrappedByBalancedPair(s, '[', ']')) {
             s = s.substring(1, s.length - 1).trim()
         }
 
-        // Strip enclosing double quotes `" ... "` or `“ ... ”`
-        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith('“') && s.endsWith('”'))) {
-            if (s.length >= 2) {
-                s = s.substring(1, s.length - 1).trim()
-            }
+        // Strip enclosing double quotes `" ... "` or `“ ... ”` only when not enclosing separate quoted segments
+        if (isWrappedBySingleOuterQuotes(s, '"', '"') || isWrappedByBalancedPair(s, '“', '”')) {
+            s = s.substring(1, s.length - 1).trim()
         }
 
         return s.trim()
+    }
+
+    private fun isWrappedByBalancedPair(text: String, open: Char, close: Char): Boolean {
+        if (text.length < 2 || text.first() != open || text.last() != close) return false
+        var depth = 0
+        for (i in text.indices) {
+            when (text[i]) {
+                open -> depth++
+                close -> {
+                    depth--
+                    if (depth == 0 && i < text.lastIndex) {
+                        return false
+                    }
+                    if (depth < 0) return false
+                }
+            }
+        }
+        return depth == 0
+    }
+
+    private fun isWrappedBySingleOuterQuotes(text: String, open: Char, close: Char): Boolean {
+        if (text.length < 2 || text.first() != open || text.last() != close) return false
+        for (i in 1 until text.lastIndex) {
+            if (text[i] == open || text[i] == close) return false
+        }
+        return true
     }
 
     /**

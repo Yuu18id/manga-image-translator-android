@@ -17,6 +17,7 @@ class TextPostProcessor @Inject constructor() {
 
         // 2. Invisible control characters, variation selectors, zero-width spaces
         private val INVISIBLE_CHARS_REGEX = Regex("[\\uFE0E\\uFE0F\\u200B-\\u200D\\uFEFF\\u00AD]")
+        private val MULTI_SPACE_REGEX = Regex("[ \\t]+")
 
         /**
          * Returns true if text is empty OR contains only vertical-dots / ellipsis fillers
@@ -65,39 +66,41 @@ class TextPostProcessor @Inject constructor() {
             // Step 1: Replace all heart emojis/symbols via Unicode regex
             result = HEART_EMOJI_REGEX.replace(result, MANGA_HEART)
 
-            // Step 2: Explicit literal replacements for all known Unicode heart glyphs and common emojis as guaranteed fallback
-            result = result
-                .replace("♡", MANGA_HEART)
-                .replace("❤", MANGA_HEART)
-                .replace("❥", MANGA_HEART)
-                .replace("❣", MANGA_HEART)
-                .replace("❦", MANGA_HEART)
-                .replace("❧", MANGA_HEART)
-                .replace("💖", MANGA_HEART)
-                .replace("💕", MANGA_HEART)
-                .replace("💓", MANGA_HEART)
-                .replace("💗", MANGA_HEART)
-                .replace("💘", MANGA_HEART)
-                .replace("💙", MANGA_HEART)
-                .replace("💚", MANGA_HEART)
-                .replace("💛", MANGA_HEART)
-                .replace("💜", MANGA_HEART)
-                .replace("🖤", MANGA_HEART)
-                .replace("🤍", MANGA_HEART)
-                .replace("🤎", MANGA_HEART)
-                .replace("🧡", MANGA_HEART)
-                .replace("🩷", MANGA_HEART)
-                .replace("🩵", MANGA_HEART)
-                .replace("🩶", MANGA_HEART)
-                .replace("💝", MANGA_HEART)
-                .replace("💞", MANGA_HEART)
-                .replace("💟", MANGA_HEART)
+            // Step 2: Explicit literal replacements only when non-ASCII symbols remain
+            if (result.any { it.code > 0x7F }) {
+                result = result
+                    .replace("♡", MANGA_HEART)
+                    .replace("❤", MANGA_HEART)
+                    .replace("❥", MANGA_HEART)
+                    .replace("❣", MANGA_HEART)
+                    .replace("❦", MANGA_HEART)
+                    .replace("❧", MANGA_HEART)
+                    .replace("💖", MANGA_HEART)
+                    .replace("💕", MANGA_HEART)
+                    .replace("💓", MANGA_HEART)
+                    .replace("💗", MANGA_HEART)
+                    .replace("💘", MANGA_HEART)
+                    .replace("💙", MANGA_HEART)
+                    .replace("💚", MANGA_HEART)
+                    .replace("💛", MANGA_HEART)
+                    .replace("💜", MANGA_HEART)
+                    .replace("🖤", MANGA_HEART)
+                    .replace("🤍", MANGA_HEART)
+                    .replace("🤎", MANGA_HEART)
+                    .replace("🧡", MANGA_HEART)
+                    .replace("🩷", MANGA_HEART)
+                    .replace("🩵", MANGA_HEART)
+                    .replace("🩶", MANGA_HEART)
+                    .replace("💝", MANGA_HEART)
+                    .replace("💞", MANGA_HEART)
+                    .replace("💟", MANGA_HEART)
 
-            // Step 3: Strip stray invisible variation selectors
-            result = INVISIBLE_CHARS_REGEX.replace(result, "")
+                // Step 3: Strip stray invisible variation selectors
+                result = INVISIBLE_CHARS_REGEX.replace(result, "")
+            }
 
             // Step 4: Normalize spaces
-            result = result.replace(Regex("[ \\t]+"), " ").trim()
+            result = MULTI_SPACE_REGEX.replace(result, " ").trim()
 
             return result
         }
