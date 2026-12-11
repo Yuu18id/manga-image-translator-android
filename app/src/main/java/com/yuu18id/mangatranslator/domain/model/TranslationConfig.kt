@@ -21,7 +21,7 @@ data class DetectorConfig(
 )
 
 data class OcrConfig(
-    val ocrType: OcrType = OcrType.OCR_48PX_CTC,
+    val ocrType: OcrType = OcrType.HAYAI_OCR,
     val minTextLength: Int = 0
 )
 

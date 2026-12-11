@@ -126,17 +126,6 @@ fun SettingsScreen(
                     onOptionSelected = viewModel::updateTranslator,
                     optionLabel = { it.displayName }
                 )
-
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                SettingsDropdownItem(
-                    label = stringResource(R.string.settings_default_ocr_engine),
-                    icon = Icons.Default.TextFields,
-                    options = remember { com.yuu18id.mangatranslator.domain.model.OcrType.values().toList() },
-                    selectedOption = uiState.config.ocr.ocrType,
-                    onOptionSelected = viewModel::updateOcrType,
-                    optionLabel = { context.getString(it.titleResId) }
-                )
             }
 
             // 2. AI Translation Engines & Dynamic API Models

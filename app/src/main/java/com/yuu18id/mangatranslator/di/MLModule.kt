@@ -9,7 +9,7 @@ import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.ml.detection.CtdDetector
 import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
-import com.yuu18id.mangatranslator.data.ml.ocr.CtcOcrEngine
+import com.yuu18id.mangatranslator.data.ml.ocr.HayaiOcrEngine
 import com.yuu18id.mangatranslator.data.rendering.CanvasTextRenderer
 import dagger.Binds
 import dagger.Module
@@ -29,7 +29,7 @@ abstract class MLModule {
 
     @Binds
     @Singleton
-    abstract fun bindOcrEngine(impl: com.yuu18id.mangatranslator.data.ml.ocr.CompositeOcrEngine): OcrEngine
+    abstract fun bindOcrEngine(impl: HayaiOcrEngine): OcrEngine
 
     @Binds
     @Singleton

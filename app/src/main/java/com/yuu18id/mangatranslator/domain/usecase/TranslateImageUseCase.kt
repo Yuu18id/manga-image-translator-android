@@ -8,11 +8,13 @@ import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.BracketBalancer
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.ReadingOrderSorter
 import com.yuu18id.mangatranslator.data.textline.TextlineMerger
 import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
 import kotlinx.coroutines.CancellationException
+import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.PipelineState
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
@@ -44,6 +46,25 @@ class TranslateImageUseCase @Inject constructor(
 ) {
     companion object {
         private const val TAG = "MangaTranslator"
+        private val RTL_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT)
+        private val languageDetector = LanguageDetector()
+
+        internal fun resolveReadingOrderRtl(sourceLang: Language?, blocks: List<TextBlock>): Boolean {
+            if (sourceLang != null) {
+                return sourceLang in RTL_LANGUAGES
+            }
+            if (blocks.any { it.isVertical }) {
+                return true
+            }
+            val combinedText = blocks.joinToString(" ") { it.text }.trim()
+            if (combinedText.isEmpty()) {
+                return true
+            }
+            return when (languageDetector.detectScript(combinedText)) {
+                Language.JPN, Language.CHS, Language.CHT, null -> true
+                else -> false
+            }
+        }
     }
 
     suspend fun detectOnly(image: Bitmap, config: com.yuu18id.mangatranslator.domain.model.DetectorConfig): TextDetector.DetectionResult {
@@ -120,50 +141,21 @@ class TranslateImageUseCase @Inject constructor(
         startTime: Long
     ): Flow<PipelineState> = flow {
         coroutineScope {
-            val isMangaOcr = config.ocr.ocrType == com.yuu18id.mangatranslator.domain.model.OcrType.MANGA_OCR
+            // Cluster textlines into speech bubbles before block-level Hayai OCR
+            var currentStage = PipelineStage.TEXTLINE_MERGE
+            emit(PipelineState.Progress(currentStage, 0.25f, "Clustering text bubbles..."))
+            val initialBlocks = textlineMerger.merge(textlines)
+            Log.i(TAG, "✓ [PRE-OCR MERGE] Clustered ${textlines.size} textlines into ${initialBlocks.size} speech bubbles")
 
-            // Concurrently start Inpainting in background only for lightweight CTC OCR
-            val inpaintingDeferred = if (!isMangaOcr) {
-                async(Dispatchers.Default) {
-                    performInpainting(image, textlines, rawMask, config.inpainter, isAsync = true)
-                }
-            } else null
+            // Recognize whole bubbles directly with Hayai OCR v2.7 (INT8)
+            currentStage = PipelineStage.OCR
+            emit(PipelineState.Progress(currentStage, 0.35f, "Reading speech bubbles (${config.ocr.ocrType.displayName})..."))
+            val ocrStart = System.currentTimeMillis()
+            var mergedBlocks = ocrEngine.recognizeBlocks(image, initialBlocks, config.ocr)
+            Log.i(TAG, "✓ [2/7 OCR] ${config.ocr.ocrType.displayName} recognized ${mergedBlocks.size} speech bubbles in ${System.currentTimeMillis() - ocrStart}ms")
 
-            // 2. OCR & Merge Stages
-            var currentStage: PipelineStage
-            var mergedBlocks: List<TextBlock>
-
-            if (isMangaOcr) {
-                // Dedicated Manga-OCR Bubble Pipeline:
-                // Cluster textlines into speech bubbles FIRST
-                currentStage = PipelineStage.TEXTLINE_MERGE
-                emit(PipelineState.Progress(currentStage, 0.25f, "Clustering text bubbles..."))
-                val initialBlocks = textlineMerger.merge(textlines)
-                Log.i(TAG, "✓ [PRE-OCR MERGE] Clustered ${textlines.size} textlines into ${initialBlocks.size} speech bubbles")
-
-                // Recognize whole bubbles directly with Manga-OCR
-                currentStage = PipelineStage.OCR
-                emit(PipelineState.Progress(currentStage, 0.35f, "Reading speech bubbles (Manga-OCR)..."))
-                val ocrStart = System.currentTimeMillis()
-                mergedBlocks = ocrEngine.recognizeBlocks(image, initialBlocks, config.ocr)
-                Log.i(TAG, "✓ [2/7 OCR] Manga-OCR recognized ${mergedBlocks.size} speech bubbles in ${System.currentTimeMillis() - ocrStart}ms")
-            } else {
-                // Standard Fast CTC OCR Pipeline:
-                currentStage = PipelineStage.OCR
-                emit(PipelineState.Progress(currentStage, 0.3f, "Reading text (CTC OCR)..."))
-                val ocrStart = System.currentTimeMillis()
-                val ocrResults = ocrEngine.recognize(image, textlines, config.ocr)
-                Log.i(TAG, "✓ [2/7 OCR] Recognized ${ocrResults.size} textlines in ${System.currentTimeMillis() - ocrStart}ms")
-                ocrResults.forEachIndexed { i, q ->
-                    Log.i(TAG, "   OCR Line $i: \"${q.text}\" (prob=${q.prob})")
-                }
-
-                currentStage = PipelineStage.TEXTLINE_MERGE
-                emit(PipelineState.Progress(currentStage, 0.45f, "Merging and ordering text..."))
-                mergedBlocks = textlineMerger.merge(ocrResults)
-            }
-
-            mergedBlocks = readingOrderSorter.sort(mergedBlocks, isRtl = true)
+            val isRtl = resolveReadingOrderRtl(config.translator.sourceLang, mergedBlocks)
+            mergedBlocks = readingOrderSorter.sort(mergedBlocks, isRtl = isRtl)
             val balancedBlocks = mergedBlocks.map { block ->
                 val balancedText = bracketBalancer.balance(block.text)
                 block.copy(text = balancedText)
@@ -173,10 +165,10 @@ class TranslateImageUseCase @Inject constructor(
                 Log.i(TAG, "   Block $i [${b.lines.size} lines]: \"${b.text}\" bounds=${b.mergedBoundingBox()}")
             }
 
-            // 4. Translation (Runs concurrently with inpainting — including Manga-OCR mode now that Manga-OCR finished)
+            // 4. Translation & Inpainting concurrently now that Hayai OCR finished
             currentStage = PipelineStage.TRANSLATION
             emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${config.translator.translatorType.displayName}..."))
-            val activeInpaintingDeferred = inpaintingDeferred ?: async(Dispatchers.Default) {
+            val activeInpaintingDeferred = async(Dispatchers.Default) {
                 performInpainting(image, textlines, rawMask, config.inpainter, isAsync = true)
             }
             val transStart = System.currentTimeMillis()

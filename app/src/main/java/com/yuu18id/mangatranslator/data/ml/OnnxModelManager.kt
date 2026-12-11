@@ -19,22 +19,29 @@ class OnnxModelManager @Inject constructor(
 
     companion object {
         private const val TAG = "MangaTranslator"
+        private val LEGACY_OCR_FILES = listOf(
+            "ocr_ctc_48px.onnx",
+            "ocr_ctc_48px_int8.onnx",
+            "manga_ocr_encoder.onnx",
+            "manga_ocr_decoder.onnx",
+            "manga_ocr_vocab.txt"
+        )
     }
 
     enum class ModelType(val filename: String) {
         CTD_DETECTOR("ctd_detector.onnx"),
         CTD_DETECTOR_INT8("ctd_detector_int8.onnx"),
-        OCR_CTC_48PX("ocr_ctc_48px.onnx"),
-        OCR_CTC_48PX_INT8("ocr_ctc_48px_int8.onnx"),
         AOT_INPAINTER("aot_inpainter.onnx"),
         AOT_INPAINTER_INT8("aot_inpainter_int8.onnx"),
-        MANGA_OCR_ENCODER("manga_ocr_encoder.onnx"),
-        MANGA_OCR_DECODER("manga_ocr_decoder.onnx")
+        HAYAI_OCR_PREFILL("hayai_prefill_int8.onnx"),
+        HAYAI_OCR_DECODER("hayai_decode_int8.onnx")
     }
 
     private val modelDir = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
     private val sessionCache = ConcurrentHashMap<ModelType, OrtSession>()
     private val modelFileLock = Any()
+    @Volatile
+    private var legacyCleanupDone = false
 
     init {
         context.registerComponentCallbacks(this)
@@ -49,6 +56,7 @@ class OnnxModelManager @Inject constructor(
     }
 
     fun getModelFile(type: ModelType): File? = synchronized(modelFileLock) {
+        cleanupLegacyOcrFilesOnce()
         val file = File(modelDir, type.filename)
 
         // 1. Check if bundled in app assets and extract if missing or size mismatch
@@ -144,12 +152,12 @@ class OnnxModelManager @Inject constructor(
 
     fun releaseHeavySessions() {
         synchronized(sessionCache) {
-            val encoder = sessionCache.remove(ModelType.MANGA_OCR_ENCODER)
-            val decoder = sessionCache.remove(ModelType.MANGA_OCR_DECODER)
-            encoder?.close()
-            decoder?.close()
-            if (encoder != null || decoder != null) {
-                android.util.Log.i(TAG, "Released heavy Manga-OCR ONNX sessions to reclaim native memory")
+            val hayaiPrefill = sessionCache.remove(ModelType.HAYAI_OCR_PREFILL)
+            val hayaiDecoder = sessionCache.remove(ModelType.HAYAI_OCR_DECODER)
+            hayaiPrefill?.close()
+            hayaiDecoder?.close()
+            if (hayaiPrefill != null || hayaiDecoder != null) {
+                android.util.Log.i(TAG, "Released heavy Hayai OCR ONNX sessions to reclaim native memory")
             }
         }
     }
@@ -167,7 +175,7 @@ class OnnxModelManager @Inject constructor(
         val numThreads = availableCores.coerceIn(2, 4)
         options.setIntraOpNumThreads(numThreads)
         options.setInterOpNumThreads(1)
-        if (type == ModelType.MANGA_OCR_DECODER) {
+        if (type == ModelType.HAYAI_OCR_DECODER) {
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
             options.setMemoryPatternOptimization(false)
         } else {
@@ -181,6 +189,21 @@ class OnnxModelManager @Inject constructor(
             }
         }
         return options
+    }
+
+    private fun cleanupLegacyOcrFilesOnce() {
+        if (legacyCleanupDone) return
+        legacyCleanupDone = true
+        for (name in LEGACY_OCR_FILES) {
+            runCatching {
+                val f = File(modelDir, name)
+                if (f.exists() && f.delete()) {
+                    android.util.Log.i(TAG, "Removed obsolete legacy OCR model file: $name")
+                }
+                val tmp = File(modelDir, "$name.tmp")
+                if (tmp.exists()) tmp.delete()
+            }
+        }
     }
 
     override fun onTrimMemory(level: Int) {

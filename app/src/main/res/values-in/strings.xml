@@ -177,9 +177,7 @@
     <string name="settings_language_engine">Bahasa &amp; Model AI</string>
     <string name="settings_default_target_lang">Bahasa Tujuan Utama</string>
     <string name="settings_default_translator">Penerjemah Utama</string>
-    <string name="settings_default_ocr_engine">Model Pembaca Teks (OCR)</string>
-    <string name="ocr_engine_ctc">48px CTC OCR (Cepat &amp; Ringan)</string>
-    <string name="ocr_engine_manga_ocr">Manga-OCR (Akurasi Tinggi - Teks Vertikal &amp; SFX)</string>
+    <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (Multibahasa CJK+EN, INT8)</string>
     <string name="settings_api_keys">Kunci API (API Keys)</string>
     <string name="settings_api_keys_subtitle">Atur API key penyedia terjemahan. Kunci disimpan aman di penyimpanan lokal perangkat.</string>
     <string name="settings_key_active">AKTIF</string>
