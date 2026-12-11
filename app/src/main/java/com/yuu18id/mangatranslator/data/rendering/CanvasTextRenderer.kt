@@ -329,6 +329,7 @@ class CanvasTextRenderer @Inject constructor(
         }
 
         // Render all harmonized candidates to canvas
+        val bgFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         for (c in candidates) {
             val block = c.block
             val layoutResult = c.layoutResult
@@ -373,6 +374,10 @@ class CanvasTextRenderer @Inject constructor(
 
             if (block.angle != 0f) {
                 canvas.rotate(block.angle, bounds.centerX(), bounds.centerY())
+            }
+
+            if (block.customBgColor != null) {
+                MangaTextDrawHelper.drawBlockBackgroundFill(canvas, bounds, block.customBgColor, bgFillPaint)
             }
 
             val effectiveAlignment = block.customAlignment ?: config.alignment

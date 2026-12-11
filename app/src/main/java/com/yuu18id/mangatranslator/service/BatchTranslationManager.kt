@@ -312,14 +312,15 @@ class BatchTranslationManager @Inject constructor(
 
         managerScope.launch(Dispatchers.IO) {
             val record = historyRepository.getFullHistoryRecord(historyId, includeTranslatedBitmap = false)
-            if (record != null && record.inpaintedBitmap != null) {
-                currentEditingInpaintedBitmap = record.inpaintedBitmap
-                currentEditingOriginalBitmap = record.originalBitmap ?: record.inpaintedBitmap
+            val baseInpainted = record?.inpaintedBitmap ?: record?.originalBitmap
+            if (record != null && baseInpainted != null) {
+                currentEditingInpaintedBitmap = baseInpainted
+                currentEditingOriginalBitmap = record.originalBitmap ?: baseInpainted
                 _uiState.update {
                     it.copy(
                         isShowingRenderEditor = true,
-                        renderEditorOriginalBitmap = record.originalBitmap?.asImageBitmap() ?: record.inpaintedBitmap.asImageBitmap(),
-                        renderEditorInpaintedBitmap = record.inpaintedBitmap.asImageBitmap(),
+                        renderEditorOriginalBitmap = currentEditingOriginalBitmap?.asImageBitmap(),
+                        renderEditorInpaintedBitmap = baseInpainted.asImageBitmap(),
                         renderEditorBlocks = record.textBlocks,
                         editingHistoryId = historyId,
                         editingPageIndex = pageIndex

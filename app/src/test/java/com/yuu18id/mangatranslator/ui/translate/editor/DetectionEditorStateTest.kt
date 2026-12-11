@@ -124,4 +124,115 @@ class DetectionEditorStateTest {
         assertEquals(topMid180.x, h180.x, 0.05f)
         assertEquals(topMid180.y + 30f, h180.y, 0.05f)
     }
+
+    @Test
+    fun fromPoints_infersAngleAboveThresholdAndHandlesBorderClippedEdges() {
+        // 2-degree jitter stays 0f under default 5-degree detector threshold
+        val vertical = EditableBox.fromRect(1, RectF(100f, 100f, 140f, 280f)) // 40x180
+        val jitterPts = vertical.pts.map { Quadrilateral.rotatePoint(it, vertical.center(), 2.0f) }
+        val jitterQuad = Quadrilateral.fromPoints(jitterPts)
+        assertEquals(0f, jitterQuad.angle, 0.01f)
+
+        // 18-degree tilted vertical bubble and -32-degree tilted horizontal box are inferred
+        val tiltedVertPts = vertical.pts.map { Quadrilateral.rotatePoint(it, vertical.center(), 18f) }
+        val tiltedVertQuad = Quadrilateral.fromPoints(tiltedVertPts)
+        assertEquals(18f, tiltedVertQuad.angle, 0.1f)
+        assertTrue(tiltedVertQuad.isVertical)
+
+        val horiz = EditableBox.fromRect(2, RectF(100f, 200f, 320f, 240f)) // 220x40
+        val tiltedHorizPts = horiz.pts.map { Quadrilateral.rotatePoint(it, horiz.center(), -32f) }
+        val tiltedHorizQuad = Quadrilateral.fromPoints(tiltedHorizPts)
+        assertEquals(-32f, tiltedHorizQuad.angle, 0.1f)
+        assertFalse(tiltedHorizQuad.isVertical)
+
+        // Narrow vertical 20x200 box tilted +25 deg whose top edge got flattened to y=0 at image border
+        val borderBox = EditableBox.fromRect(3, RectF(190f, 0f, 210f, 200f))
+        val rotatedBorder = borderBox.pts.map { Quadrilateral.rotatePoint(it, PointF(200f, 100f), 25f) }
+        val clippedTopPts = rotatedBorder.map { pt -> PointF(pt.x, kotlin.math.max(0f, pt.y)) }
+        // Force both top vertices onto y=0 so top edge reads 0 deg while long side edges keep ~25 deg
+        val flatTopPts = listOf(
+            PointF(clippedTopPts[0].x, 0f),
+            PointF(clippedTopPts[1].x, 0f),
+            clippedTopPts[2],
+            clippedTopPts[3]
+        )
+        val borderQuad = Quadrilateral.fromPoints(flatTopPts)
+        assertEquals(25f, borderQuad.angle, 2.0f)
+    }
+
+    @Test
+    fun resizeCornerOriented_preservesTiltWithoutPriorManualRotation() {
+        // 1. Detected 30-degree tilted quad resized directly without touching rotation handle first
+        val baseRect = EditableBox.fromRect(1, RectF(200f, 270f, 400f, 330f))
+        val tilted30Pts = baseRect.pts.map { Quadrilateral.rotatePoint(it, baseRect.center(), 30f) }
+        val detectedBox = EditableBox.fromQuadrilateral(
+            id = 1,
+            quad = Quadrilateral.fromPoints(tilted30Pts, prob = 0.95f)
+        )
+        assertEquals(30f, detectedBox.angle, 0.1f)
+
+        val anchor30 = PointF(detectedBox.pts[0].x, detectedBox.pts[0].y)
+        val (u30, v30) = Quadrilateral.localAxes(30f)
+        val resized30 = detectedBox.resizeCornerOriented(
+            cornerIndex = 2,
+            newPt = PointF(anchor30.x + 260f * u30.x + 80f * v30.x, anchor30.y + 260f * u30.y + 80f * v30.y),
+            boundW = 900f,
+            boundH = 900f
+        )
+        assertEquals(30f, resized30.angle, 0.1f)
+        assertEquals(anchor30.x, resized30.pts[0].x, 0.1f)
+        assertEquals(anchor30.y, resized30.pts[0].y, 0.1f)
+        assertEquals(30f, resized30.toQuadrilateral().angle, 0.1f)
+
+        // 2. Subtle 3.5-degree quad explicitly constructed with quad.angle == 0f (below 5 deg detector cutoff)
+        val verticalBase = EditableBox.fromRect(2, RectF(300f, 100f, 340f, 300f))
+        val tiltedSubtlePts = verticalBase.pts.map { Quadrilateral.rotatePoint(it, verticalBase.center(), 3.5f) }
+        val subtleBox = EditableBox.fromQuadrilateral(
+            id = 2,
+            quad = Quadrilateral(pts = tiltedSubtlePts, angle = 0f, isVertical = true, prob = 0.9f)
+        )
+        assertEquals(3.5f, subtleBox.effectiveAngleDegrees(), 0.1f)
+
+        val anchorSubtle = PointF(subtleBox.pts[0].x, subtleBox.pts[0].y)
+        val (uSub, vSub) = Quadrilateral.localAxes(3.5f)
+        val resizedSubtle = subtleBox.resizeCornerOriented(
+            cornerIndex = 2,
+            newPt = PointF(anchorSubtle.x + 55f * uSub.x + 240f * vSub.x, anchorSubtle.y + 55f * uSub.y + 240f * vSub.y),
+            boundW = 900f,
+            boundH = 900f
+        )
+        assertEquals(3.5f, resizedSubtle.angle, 0.1f)
+        assertTrue(resizedSubtle.isManuallyOriented)
+        assertEquals(anchorSubtle.x, resizedSubtle.pts[0].x, 0.1f)
+        assertEquals(anchorSubtle.y, resizedSubtle.pts[0].y, 0.1f)
+        assertEquals(3.5f, resizedSubtle.toQuadrilateral().angle, 0.1f)
+    }
+
+    @Test
+    fun resetRotation_restoresUprightRectanglePreservingLocalDimensions() {
+        // 30x200 vertical bubble rotated 35 deg (inflated AABB would be ~139x181)
+        val rotated = EditableBox.fromRect(1, RectF(185f, 100f, 215f, 300f)).rotatedBy(35f)
+        assertEquals(35f, rotated.angle, 0.01f)
+
+        val reset = rotated.resetRotation(boundW = 800f, boundH = 800f)
+        assertEquals(0f, reset.angle, 0.01f)
+        assertFalse(reset.isManuallyOriented)
+        assertTrue(reset.isVertical)
+        assertEquals(200f, reset.center().x, 0.2f)
+        assertEquals(200f, reset.center().y, 0.2f)
+        assertEquals(30f, reset.pts[1].x - reset.pts[0].x, 0.2f)
+        assertEquals(200f, reset.pts[3].y - reset.pts[0].y, 0.2f)
+
+        // Subtle 3.5-deg tilted box with angle=0f resets cleanly back to 0-deg upright
+        val vertical = EditableBox.fromRect(2, RectF(100f, 100f, 130f, 280f))
+        val subtlePts = vertical.pts.map { Quadrilateral.rotatePoint(it, vertical.center(), 3.5f) }
+        val subtleBox = EditableBox.fromQuadrilateral(
+            id = 2,
+            quad = Quadrilateral(pts = subtlePts, angle = 0f, isVertical = true)
+        )
+        val resetSubtle = subtleBox.resetRotation(boundW = 800f, boundH = 800f)
+        assertEquals(0f, resetSubtle.effectiveAngleDegrees(), 0.01f)
+        assertEquals(30f, resetSubtle.pts[1].x - resetSubtle.pts[0].x, 0.2f)
+        assertEquals(180f, resetSubtle.pts[3].y - resetSubtle.pts[0].y, 0.2f)
+    }
 }

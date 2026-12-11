@@ -7,8 +7,22 @@ import android.graphics.Rect
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import kotlin.math.max
+import kotlin.math.min
 
 object MangaTextDrawHelper {
+
+    fun drawBlockBackgroundFill(
+        canvas: Canvas,
+        bounds: RectF,
+        bgColor: Int,
+        paint: Paint
+    ) {
+        paint.style = Paint.Style.FILL
+        paint.color = bgColor
+        val minDim = min(bounds.width(), bounds.height())
+        val cornerRadius = (minDim * 0.14f).coerceIn(6f, 24f)
+        canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, paint)
+    }
 
     /**
      * Generates a smooth, symmetrical, beautifully proportioned Manga Heart Path.

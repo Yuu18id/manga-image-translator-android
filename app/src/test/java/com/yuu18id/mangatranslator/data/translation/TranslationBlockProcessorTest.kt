@@ -186,4 +186,41 @@ class TranslationBlockProcessorTest {
             // Expected
         }
     }
+
+    @Test
+    fun translateAndVerify_preservesManualOnlyTextboxesWithoutSendingToTranslator() = runBlocking {
+        val sentTexts = mutableListOf<String>()
+        val fakeTranslator = object : CloudTranslator {
+            override suspend fun translate(
+                textBlocks: List<TextBlock>,
+                config: TranslatorConfig
+            ): List<TextBlock> {
+                sentTexts.addAll(textBlocks.map { it.text })
+                return textBlocks.map { it.copy(translatedText = "Translated") }
+            }
+
+            override fun isAvailable(): Boolean = true
+        }
+
+        val manualBlock = TextBlock(
+            lines = emptyList(),
+            text = "",
+            translatedText = "Manual caption",
+            language = null,
+            boundingBox = RectF(10f, 10f, 120f, 60f),
+            isManualBounds = true
+        )
+        val input = listOf(block("こんにちは"), manualBlock)
+        val config = TranslatorConfig(
+            translatorType = TranslatorType.OPENAI,
+            targetLang = Language.ENG,
+            sourceLang = Language.JPN
+        )
+
+        val result = createProcessor().translateAndVerify(input, fakeTranslator, config)
+        assertEquals(listOf("こんにちは"), sentTexts)
+        assertEquals("Translated", result[0].translatedText)
+        assertEquals("Manual caption", result[1].translatedText)
+        assertTrue(result[1].isManualBounds)
+    }
 }

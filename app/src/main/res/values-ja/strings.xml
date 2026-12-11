@@ -38,7 +38,6 @@
     <string name="home_batch_subtitle">フォルダー/チャプターを一括翻訳</string>
     <string name="home_batch_in_progress">翻訳中 %1$d/%2$d</string>
     <string name="home_recent_title">最近の翻訳</string>
-    <string name="home_open_gallery">ギャラリーを開く</string>
     <string name="home_empty_title">翻訳履歴がありません</string>
     <string name="home_empty_subtitle">画像を選択して自動AI翻訳を開始してください。</string>
     <string name="home_select_image">画像を選択</string>
@@ -82,12 +81,10 @@
     <string name="editor_selected_bubble">選択中の吹き出し</string>
     <string name="editor_delete_sfx">削除 / 効果音を無視</string>
     <string name="editor_continue_translate">翻訳を続行 (%1$d 個)</string>
-    <string name="editor_hint_add">追加モード: マンガの吹き出しを囲んでドラッグ</string>
-    <string name="editor_hint_selected">吹き出し #%1$d: 移動・角でサイズ変更・上ハンドルで回転</string>
-    <string name="editor_hint_idle">タップして選択/削除 • 2本指でズーム</string>
     <string name="editor_action_add_box">枠を追加</string>
     <string name="editor_action_delete_box">枠を削除</string>
     <string name="editor_action_reset">リセット</string>
+    <string name="editor_reset_rotation">回転をリセット</string>
 
     <!-- Render Typeset Editor Dialog -->
     <string name="typeset_title">写植とレンダリング編集</string>
@@ -135,6 +132,12 @@
     <string name="typeset_dialog_edit_title">吹き出し #%1$d のテキスト編集</string>
     <string name="typeset_ocr_label">原文 (OCR):</string>
     <string name="typeset_translated_label">翻訳テキスト</string>
+    <string name="typeset_action_add_box">テキストボックス追加</string>
+    <string name="typeset_hint_add">画像上をドラッグまたはタップしてテキストボックスを追加します。</string>
+    <string name="typeset_color_text_short">文字</string>
+    <string name="typeset_bg_fill_short">背景</string>
+    <string name="typeset_bg_picker_title">背景色</string>
+    <string name="typeset_bg_transparent">なし（透明）</string>
 
     <!-- Gallery Screen -->
     <string name="gallery_title">ギャラリー</string>
@@ -209,14 +212,11 @@
     <string name="batch_start_btn">一括翻訳開始 (%1$d ページ)</string>
     <string name="batch_processing_progress">%2$d ページ中 %1$d ページを処理中 (%3$d%%)</string>
     <string name="batch_empty_title">ページが選択されていません</string>
-    <string name="batch_empty_subtitle">ファイルマネージャーからフォルダを選択するか、ギャラリーから複数の画像を選択してください。</string>
+    <string name="batch_empty_subtitle">フォルダまたはギャラリーから画像を選択してください。</string>
     <string name="batch_select_pages">画像を選択</string>
-    <string name="batch_upload_source_title">アップロード元を選択</string>
-    <string name="batch_source_folder_title">フォルダ（ファイルマネージャー）</string>
-    <string name="batch_source_folder_desc">フォルダ内の画像を自動で読み込んでページ順に並べ替えます</string>
-    <string name="batch_source_folder_hint">選択したフォルダ直下のみ対象 • Download直下ではなくサブフォルダを選択</string>
+    <string name="batch_upload_source_title">ソースを選択</string>
+    <string name="batch_source_folder_title">フォルダ</string>
     <string name="batch_source_gallery_title">ギャラリー</string>
-    <string name="batch_source_gallery_desc">端末のアルバムから画像を手動で複数選択します</string>
     <string name="batch_source_folder_fallback_name">フォルダ</string>
     <string name="batch_scanning_folder">フォルダをスキャン中...</string>
     <string name="batch_folder_added_msg">「%2$s」から %1$d ページ追加しました</string>

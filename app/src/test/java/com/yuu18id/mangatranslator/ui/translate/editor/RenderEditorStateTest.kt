@@ -1,7 +1,10 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
+import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
+import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
+import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,5 +140,88 @@ class RenderEditorStateTest {
         assertEquals(35f, textBlock.lines.first().angle, 0.01f)
         assertEquals(200f, textBlock.lines.first().localWidth(), 0.2f)
         assertEquals(60f, textBlock.lines.first().localHeight(), 0.2f)
+    }
+
+    @Test
+    fun createManualBlock_andBgColorSerializationRoundTrip() {
+        val manual = EditableRenderBlock.createManualBlock(
+            id = 5,
+            bounds = RectF(40f, 80f, 220f, 180f),
+            customBgColor = Color.BLACK,
+            customTextColor = Color.WHITE
+        ).copy(translatedText = "Added dialogue")
+
+        assertEquals("", manual.originalText)
+        assertEquals(Color.BLACK, manual.customBgColor)
+        assertEquals(Color.WHITE, manual.customTextColor)
+        assertFalse(manual.isVertical)
+
+        val domain = manual.toTextBlock()
+        assertEquals(Color.BLACK, domain.customBgColor)
+        assertEquals(Color.WHITE, domain.customTextColor)
+        assertTrue(domain.isManualBounds)
+
+        val dto = TextBlockDto.fromDomain(domain)
+        assertEquals(Color.BLACK, dto.customBgColor)
+        val restored = EditableRenderBlock.fromTextBlock(5, dto.toDomain())
+        assertEquals(Color.BLACK, restored.customBgColor)
+        assertEquals(Color.WHITE, restored.customTextColor)
+        assertEquals("Added dialogue", restored.translatedText)
+    }
+
+    @Test
+    fun sampleMedianRgb_andIsDarkColor_handleLightDarkAndNoisySamples() {
+        fun argb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+
+        val mostlyWhiteWithInk = intArrayOf(
+            argb(252, 252, 252), Color.WHITE, Color.BLACK, Color.WHITE,
+            argb(250, 250, 250), Color.WHITE, Color.BLACK, Color.WHITE
+        )
+        assertEquals(Color.WHITE, EditableRenderBlock.sampleMedianRgb(mostlyWhiteWithInk))
+        assertFalse(EditableRenderBlock.isDarkColor(Color.WHITE))
+
+        val darkBalloon = intArrayOf(
+            argb(10, 10, 12), Color.BLACK, Color.WHITE, argb(12, 12, 12),
+            Color.BLACK, argb(8, 8, 8), Color.BLACK
+        )
+        assertEquals(Color.BLACK, EditableRenderBlock.sampleMedianRgb(darkBalloon))
+        assertTrue(EditableRenderBlock.isDarkColor(Color.BLACK))
+
+        val midGrey = intArrayOf(
+            argb(140, 145, 150), argb(140, 145, 150), argb(140, 145, 150), Color.BLACK
+        )
+        assertEquals(argb(140, 145, 150), EditableRenderBlock.sampleMedianRgb(midGrey))
+        assertFalse(EditableRenderBlock.isDarkColor(argb(140, 145, 150)))
+    }
+
+    @Test
+    fun resetRotation_clearsAngleAndClampsBoundsWithinImage() {
+        val tilted = EditableRenderBlock(
+            id = 1,
+            originalText = "おはよう",
+            translatedText = "Good morning",
+            bounds = RectF(130f, 110f, 170f, 290f), // 40x180 centered at (150, 200)
+            angle = -28f
+        )
+        val reset = tilted.resetRotation(boundW = 800f, boundH = 800f)
+        assertEquals(0f, reset.angle, 0.01f)
+        assertEquals(40f, reset.bounds.width(), 0.01f)
+        assertEquals(180f, reset.bounds.height(), 0.01f)
+        assertEquals(150f, reset.center().x, 0.01f)
+        assertEquals(200f, reset.center().y, 0.01f)
+
+        val edgeTilted = EditableRenderBlock(
+            id = 2,
+            originalText = "a",
+            translatedText = "a",
+            bounds = RectF(-10f, -5f, 40f, 75f), // 50x80 slightly past top-left edge
+            angle = 45f
+        )
+        val clampedReset = edgeTilted.resetRotation(boundW = 400f, boundH = 400f)
+        assertEquals(0f, clampedReset.angle, 0.01f)
+        assertEquals(0f, clampedReset.bounds.left, 0.01f)
+        assertEquals(0f, clampedReset.bounds.top, 0.01f)
+        assertEquals(50f, clampedReset.bounds.width(), 0.01f)
+        assertEquals(80f, clampedReset.bounds.height(), 0.01f)
     }
 }

@@ -24,6 +24,7 @@ data class TextBlockDto(
     val customFontStyle: String? = null,
     val customFontFamily: String? = null,
     val customTextColor: Int? = null,
+    val customBgColor: Int? = null,
     val fgColor: List<Int> = listOf(0, 0, 0),
     val bgColor: List<Int> = listOf(255, 255, 255),
     val isManualBounds: Boolean = false
@@ -43,6 +44,7 @@ data class TextBlockDto(
         customFontStyle = customFontStyle?.let { runCatching { CustomFontStyle.valueOf(it) }.getOrNull() },
         customFontFamily = customFontFamily?.let { runCatching { CustomFontFamily.valueOf(it) }.getOrNull() },
         customTextColor = customTextColor,
+        customBgColor = customBgColor,
         isManualBounds = isManualBounds
     )
 
@@ -62,6 +64,7 @@ data class TextBlockDto(
             customFontStyle = block.customFontStyle?.name,
             customFontFamily = block.customFontFamily?.name,
             customTextColor = block.customTextColor,
+            customBgColor = block.customBgColor,
             fgColor = block.fgColor.toList(),
             bgColor = block.bgColor.toList(),
             isManualBounds = block.isManualBounds

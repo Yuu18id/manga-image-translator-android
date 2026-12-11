@@ -25,12 +25,79 @@ data class Quadrilateral(
     }
 
     companion object {
-        fun fromPoints(rawPts: List<PointF>, text: String = "", prob: Float = 0f): Quadrilateral {
+        const val DEFAULT_DETECTION_ANGLE_THRESHOLD_DEGREES = 5.0f
+
+        /**
+         * Infers the clockwise rotation angle in degrees of a sorted `[TL, TR, BR, BL]` quad
+         * via length-weighted edge consensus, staying resilient to border-clipped edges and short-edge quantization.
+         */
+        fun inferAngleFromPoints(pts: List<PointF>, minThresholdDegrees: Float = 1.0f): Float {
+            if (pts.size != 4) return 0f
+            val ex = floatArrayOf(
+                pts[1].x - pts[0].x,
+                pts[2].x - pts[3].x,
+                pts[3].y - pts[0].y,
+                pts[2].y - pts[1].y
+            )
+            val ey = floatArrayOf(
+                pts[1].y - pts[0].y,
+                pts[2].y - pts[3].y,
+                -(pts[3].x - pts[0].x),
+                -(pts[2].x - pts[1].x)
+            )
+            val len = FloatArray(4) { i -> hypot(ex[i].toDouble(), ey[i].toDouble()).toFloat() }
+
+            var bestScore = -1f
+            var bestRefIdx = -1
+            for (i in 0 until 4) {
+                if (len[i] <= 1e-3f) continue
+                val ux = ex[i] / len[i]
+                val uy = ey[i] / len[i]
+                var score = 0f
+                for (j in 0 until 4) {
+                    if (len[j] <= 1e-3f) continue
+                    val cosSim = (ex[j] * ux + ey[j] * uy) / len[j]
+                    if (cosSim >= 0.985f) {
+                        score += len[j]
+                    }
+                }
+                if (score > bestScore || (score == bestScore && bestRefIdx >= 0 && len[i] > len[bestRefIdx])) {
+                    bestScore = score
+                    bestRefIdx = i
+                }
+            }
+            if (bestRefIdx < 0) return 0f
+
+            val refUx = ex[bestRefIdx] / len[bestRefIdx]
+            val refUy = ey[bestRefIdx] / len[bestRefIdx]
+            var sumX = 0.0
+            var sumY = 0.0
+            for (j in 0 until 4) {
+                if (len[j] <= 1e-3f) continue
+                val cosSim = (ex[j] * refUx + ey[j] * refUy) / len[j]
+                if (cosSim >= 0.985f) {
+                    sumX += ex[j]
+                    sumY += ey[j]
+                }
+            }
+            if (hypot(sumX, sumY) <= 1e-3) return 0f
+            val deg = normalizeAngleDegrees((atan2(sumY, sumX) * 180.0 / PI).toFloat())
+            return if (abs(deg) < minThresholdDegrees) 0f else deg
+        }
+
+        fun fromPoints(
+            rawPts: List<PointF>,
+            text: String = "",
+            prob: Float = 0f,
+            minAngleThresholdDegrees: Float = DEFAULT_DETECTION_ANGLE_THRESHOLD_DEGREES
+        ): Quadrilateral {
             val (sortedPts, isVertical) = sortPnts(rawPts)
+            val inferredAngle = inferAngleFromPoints(sortedPts, minThresholdDegrees = minAngleThresholdDegrees)
             return Quadrilateral(
                 pts = sortedPts,
                 text = text,
                 prob = prob,
+                angle = inferredAngle,
                 isVertical = isVertical
             )
         }

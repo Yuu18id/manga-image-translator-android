@@ -21,6 +21,7 @@ data class TextBlock(
     val customFontStyle: CustomFontStyle? = null,
     val customFontFamily: CustomFontFamily? = null,
     val customTextColor: Int? = null,
+    val customBgColor: Int? = null,
     val isManualBounds: Boolean = false
 ) {
     fun mergedBoundingBox(): RectF {
@@ -88,6 +89,7 @@ data class TextBlock(
         if (customFontStyle != other.customFontStyle) return false
         if (customFontFamily != other.customFontFamily) return false
         if (customTextColor != other.customTextColor) return false
+        if (customBgColor != other.customBgColor) return false
         if (isManualBounds != other.isManualBounds) return false
 
         return true
@@ -109,6 +111,7 @@ data class TextBlock(
         result = 31 * result + (customFontStyle?.hashCode() ?: 0)
         result = 31 * result + (customFontFamily?.hashCode() ?: 0)
         result = 31 * result + (customTextColor?.hashCode() ?: 0)
+        result = 31 * result + (customBgColor?.hashCode() ?: 0)
         result = 31 * result + isManualBounds.hashCode()
         return result
     }

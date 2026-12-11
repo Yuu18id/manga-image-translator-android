@@ -217,10 +217,11 @@ fun TranslateScreen(
         }
 
         // Render / Typesetting Review and Manipulation Editor (Fullscreen overlay in the Activity window)
-        if (uiState.isShowingRenderEditor && uiState.inpaintedImage != null) {
+        val editorBaseImage = uiState.inpaintedImage ?: uiState.translatedImage ?: uiState.originalImage
+        if (uiState.isShowingRenderEditor && editorBaseImage != null) {
             com.yuu18id.mangatranslator.ui.translate.editor.RenderEditorDialog(
                 originalBitmap = uiState.originalImage,
-                inpaintedBitmap = uiState.inpaintedImage!!,
+                inpaintedBitmap = editorBaseImage,
                 initialBlocks = uiState.currentTextBlocks,
                 onDismiss = viewModel::dismissRenderEditor,
                 onConfirmBlocks = { updatedBlocks ->

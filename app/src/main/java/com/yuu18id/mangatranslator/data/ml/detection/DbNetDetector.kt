@@ -110,15 +110,8 @@ class DbNetDetector @Inject constructor(
                     imageWidth = originalW,
                     imageHeight = originalH
                 )
-                Quadrilateral(
-                    pts = listOf(
-                        PointF(clampedPts[0].x.toFloat(), clampedPts[0].y.toFloat()),
-                        PointF(clampedPts[1].x.toFloat(), clampedPts[1].y.toFloat()),
-                        PointF(clampedPts[2].x.toFloat(), clampedPts[2].y.toFloat()),
-                        PointF(clampedPts[3].x.toFloat(), clampedPts[3].y.toFloat())
-                    ),
-                    prob = pair.second
-                )
+                val pointFs = clampedPts.map { PointF(it.x.toFloat(), it.y.toFloat()) }
+                Quadrilateral.fromPoints(pointFs, text = "", prob = pair.second)
             }
 
             val finalMaskBitmap = Bitmap.createBitmap(originalW, originalH, Bitmap.Config.ARGB_8888)

@@ -45,12 +45,21 @@ class TranslationBlockProcessor @Inject constructor(
     ): List<TextBlock> {
         if (blocks.isEmpty()) return emptyList()
 
-        val preFilteredBlocks = blocks.map { block ->
-            block.copy(
-                text = dictionaryFilter.applyRules(block.text, emptyMap()),
-                translatedText = "",
-                customFontSize = if (clearCustomFontSize) null else block.customFontSize
-            )
+        val manualOnlyIndices = mutableSetOf<Int>()
+        val preFilteredBlocks = blocks.mapIndexed { idx, block ->
+            if (block.isManualBounds && block.text.isBlank() && block.translatedText.isNotBlank()) {
+                manualOnlyIndices.add(idx)
+                block.copy(
+                    translatedText = textPostProcessor.process(block.translatedText),
+                    customFontSize = if (clearCustomFontSize) null else block.customFontSize
+                )
+            } else {
+                block.copy(
+                    text = dictionaryFilter.applyRules(block.text, emptyMap()),
+                    translatedText = "",
+                    customFontSize = if (clearCustomFontSize) null else block.customFontSize
+                )
+            }
         }
 
         val dotsOnlyIndices = mutableSetOf<Int>()
@@ -58,7 +67,9 @@ class TranslationBlockProcessor @Inject constructor(
         val translatableOrigIndices = mutableListOf<Int>()
 
         preFilteredBlocks.forEachIndexed { idx, block ->
-            if (TextPostProcessor.isDotsOnlyOrEmpty(block.text)) {
+            if (idx in manualOnlyIndices) {
+                return@forEachIndexed
+            } else if (TextPostProcessor.isDotsOnlyOrEmpty(block.text)) {
                 safeLogWarn("   Block $idx SKIPPED dots-only (\"${block.text}\"), not sending to translator")
                 dotsOnlyIndices.add(idx)
             } else {
@@ -67,7 +78,7 @@ class TranslationBlockProcessor @Inject constructor(
             }
         }
 
-        safeLogInfo("   Sending ${translatableBlocks.size}/${preFilteredBlocks.size} blocks to ${config.translatorType}... (skipped dots-only=${dotsOnlyIndices.size})")
+        safeLogInfo("   Sending ${translatableBlocks.size}/${preFilteredBlocks.size} blocks to ${config.translatorType}... (skipped dots-only=${dotsOnlyIndices.size}, manual=${manualOnlyIndices.size})")
 
         val translatedTranslatable = if (translatableBlocks.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -85,14 +96,17 @@ class TranslationBlockProcessor @Inject constructor(
         }
 
         val mergedBlocks = preFilteredBlocks.mapIndexed { idx, orig ->
-            if (idx in dotsOnlyIndices) {
-                orig.copy(translatedText = "", language = config.sourceLang)
-            } else {
-                translatedByOrigIdx[idx] ?: orig.copy(translatedText = "", language = config.sourceLang)
+            when {
+                idx in manualOnlyIndices -> orig
+                idx in dotsOnlyIndices -> orig.copy(translatedText = "", language = config.sourceLang)
+                else -> translatedByOrigIdx[idx] ?: orig.copy(translatedText = "", language = config.sourceLang)
             }
         }
 
         return mergedBlocks.mapIndexed { index, block ->
+            if (index in manualOnlyIndices) {
+                return@mapIndexed block
+            }
             if (block.translatedText.isNotBlank()) {
                 val postProcessedText = textPostProcessor.process(block.translatedText, originalText = block.text)
                 val verification = postTranslationVerifier.verify(block.text, postProcessedText, config.targetLang)

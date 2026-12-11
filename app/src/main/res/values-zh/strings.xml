@@ -38,7 +38,6 @@
     <string name="home_batch_subtitle">批量翻译文件夹 / 章节</string>
     <string name="home_batch_in_progress">翻译中 %1$d/%2$d</string>
     <string name="home_recent_title">最近翻译</string>
-    <string name="home_open_gallery">打开图库</string>
     <string name="home_empty_title">暂无翻译记录</string>
     <string name="home_empty_subtitle">选择漫画图片即可开始 AI 自动翻译。</string>
     <string name="home_select_image">选择漫画图片</string>
@@ -82,12 +81,10 @@
     <string name="editor_selected_bubble">已选气泡</string>
     <string name="editor_delete_sfx">删除 / 忽略音效</string>
     <string name="editor_continue_translate">继续翻译 (%1$d 个气泡)</string>
-    <string name="editor_hint_add">添加模式：在漫画气泡上拖动框选</string>
-    <string name="editor_hint_selected">气泡 #%1$d：拖动移动、边角调大小、顶部手柄旋转</string>
-    <string name="editor_hint_idle">点击气泡进行编辑/删除 • 双指缩放画面</string>
     <string name="editor_action_add_box">添加框选</string>
     <string name="editor_action_delete_box">删除框选</string>
     <string name="editor_action_reset">恢复初始</string>
+    <string name="editor_reset_rotation">重置旋转</string>
 
     <!-- 排版渲染编辑器对话框 -->
     <string name="typeset_title">编辑排版与渲染</string>
@@ -135,6 +132,12 @@
     <string name="typeset_dialog_edit_title">编辑气泡文本 #%1$d</string>
     <string name="typeset_ocr_label">原文识别 (OCR)：</string>
     <string name="typeset_translated_label">翻译文本</string>
+    <string name="typeset_action_add_box">添加文本框</string>
+    <string name="typeset_hint_add">在图像上拖动或点击即可添加新的文本框。</string>
+    <string name="typeset_color_text_short">文字</string>
+    <string name="typeset_bg_fill_short">背景</string>
+    <string name="typeset_bg_picker_title">背景填充</string>
+    <string name="typeset_bg_transparent">无背景（透明）</string>
 
     <!-- 图库屏幕 -->
     <string name="gallery_title">图库</string>
@@ -209,14 +212,11 @@
     <string name="batch_start_btn">开始批量翻译 (%1$d 页)</string>
     <string name="batch_processing_progress">正在处理第 %1$d / %2$d 页 (%3$d%%)</string>
     <string name="batch_empty_title">未选择页面</string>
-    <string name="batch_empty_subtitle">从文件管理器选择章节文件夹，或从图库中多选漫画页面即可开始。</string>
+    <string name="batch_empty_subtitle">选择文件夹或从图库选择漫画页面。</string>
     <string name="batch_select_pages">选择漫画页面</string>
-    <string name="batch_upload_source_title">选择上传来源</string>
-    <string name="batch_source_folder_title">文件夹（文件管理器）</string>
-    <string name="batch_source_folder_desc">选择一个文件夹自动加载并排序其中的所有图片</string>
-    <string name="batch_source_folder_hint">仅扫描所选当前文件夹 • Download 目录请选择其子文件夹</string>
+    <string name="batch_upload_source_title">选择来源</string>
+    <string name="batch_source_folder_title">文件夹</string>
     <string name="batch_source_gallery_title">图库</string>
-    <string name="batch_source_gallery_desc">从设备相册中手动多选漫画页面</string>
     <string name="batch_source_folder_fallback_name">文件夹</string>
     <string name="batch_scanning_folder">正在扫描文件夹...</string>
     <string name="batch_folder_added_msg">已从「%2$s」添加 %1$d 页</string>

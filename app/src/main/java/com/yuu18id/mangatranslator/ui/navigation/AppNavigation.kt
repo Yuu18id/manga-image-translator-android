@@ -144,16 +144,7 @@ fun AppNavigation(initialImageUri: android.net.Uri? = null) {
                     onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
                     onNavigateToBatch = { navController.navigate(Screen.Batch.route) },
                     onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                    onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) },
-                    onNavigateToGallery = {
-                        navController.navigate(Screen.Gallery.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
+                    onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) }
                 )
             }
             composable(

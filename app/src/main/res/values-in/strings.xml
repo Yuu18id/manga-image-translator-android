@@ -38,7 +38,6 @@
     <string name="home_batch_subtitle">Terjemahkan folder / chapter manga</string>
     <string name="home_batch_in_progress">Proses %1$d/%2$d</string>
     <string name="home_recent_title">Terakhir Diterjemahkan</string>
-    <string name="home_open_gallery">Buka Galeri</string>
     <string name="home_empty_title">Belum Ada Riwayat Terjemahan</string>
     <string name="home_empty_subtitle">Pilih gambar manga untuk memulai terjemahan otomatis menggunakan AI.</string>
     <string name="home_select_image">Pilih Gambar Manga</string>
@@ -82,12 +81,10 @@
     <string name="editor_selected_bubble">Balon Terpilih</string>
     <string name="editor_delete_sfx">Hapus / Abaikan SFX</string>
     <string name="editor_continue_translate">Lanjutkan Terjemahan (%1$d Balon)</string>
-    <string name="editor_hint_add">Mode Tambah: Tarik kotak di atas balon manga</string>
-    <string name="editor_hint_selected">Balon #%1$d: Geser posisi, tarik sudut, atau putar gagang atas</string>
-    <string name="editor_hint_idle">Ketuk balon untuk edit/hapus • Dua jari untuk zoom</string>
     <string name="editor_action_add_box">Tambah Kotak</string>
     <string name="editor_action_delete_box">Hapus Kotak</string>
     <string name="editor_action_reset">Reset Awal</string>
+    <string name="editor_reset_rotation">Reset rotasi</string>
 
     <!-- Dialog Edit Typeset -->
     <string name="typeset_title">Atur Teks Komik</string>
@@ -135,6 +132,12 @@
     <string name="typeset_dialog_edit_title">Edit Teks Balon #%1$d</string>
     <string name="typeset_ocr_label">Teks Asli (OCR):</string>
     <string name="typeset_translated_label">Teks Terjemahan</string>
+    <string name="typeset_action_add_box">Tambah Textbox</string>
+    <string name="typeset_hint_add">Seret atau ketuk pada gambar untuk menambah textbox baru.</string>
+    <string name="typeset_color_text_short">Teks</string>
+    <string name="typeset_bg_fill_short">Latar</string>
+    <string name="typeset_bg_picker_title">Warna Latar Box</string>
+    <string name="typeset_bg_transparent">Tanpa Latar (Transparan)</string>
 
     <!-- Layar Galeri -->
     <string name="gallery_title">Galeri</string>
@@ -229,14 +232,11 @@
     <string name="batch_start_btn">Mulai Terjemahkan (%1$d Halaman)</string>
     <string name="batch_processing_progress">Memproses %1$d dari %2$d halaman (%3$d%%)</string>
     <string name="batch_empty_title">Belum Ada Halaman Dipilih</string>
-    <string name="batch_empty_subtitle">Pilih folder chapter dari File Explorer atau pilih beberapa halaman dari galeri untuk memulai batch terjemahan.</string>
+    <string name="batch_empty_subtitle">Pilih folder chapter atau gambar dari galeri.</string>
     <string name="batch_select_pages">Pilih Halaman Manga</string>
-    <string name="batch_upload_source_title">Pilih Sumber Gambar</string>
-    <string name="batch_source_folder_title">Folder (File Explorer)</string>
-    <string name="batch_source_folder_desc">Pilih 1 folder untuk memuat &amp; mengurutkan semua gambar di dalamnya otomatis</string>
-    <string name="batch_source_folder_hint">Hanya folder terpilih • Untuk Download, pilih subfolder di dalamnya</string>
+    <string name="batch_upload_source_title">Pilih Sumber</string>
+    <string name="batch_source_folder_title">Folder</string>
     <string name="batch_source_gallery_title">Galeri</string>
-    <string name="batch_source_gallery_desc">Pilih beberapa halaman manga secara manual dari album galeri</string>
     <string name="batch_source_folder_fallback_name">Folder</string>
     <string name="batch_scanning_folder">Memindai folder...</string>
     <string name="batch_folder_added_msg">Menambahkan %1$d halaman dari "%2$s"</string>

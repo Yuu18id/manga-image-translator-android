@@ -38,7 +38,6 @@
     <string name="home_batch_subtitle">Translate folder / chapter</string>
     <string name="home_batch_in_progress">Translating %1$d/%2$d</string>
     <string name="home_recent_title">Recent Translations</string>
-    <string name="home_open_gallery">Open Gallery</string>
     <string name="home_empty_title">No Translations Yet</string>
     <string name="home_empty_subtitle">Select a manga image to start automated AI translation.</string>
     <string name="home_select_image">Select Manga Image</string>
@@ -82,12 +81,10 @@
     <string name="editor_selected_bubble">Selected Bubble</string>
     <string name="editor_delete_sfx">Delete / Ignore SFX</string>
     <string name="editor_continue_translate">Continue Translation (%1$d Bubbles)</string>
-    <string name="editor_hint_add">Add Mode: Drag a box over the manga bubble</string>
-    <string name="editor_hint_selected">Bubble #%1$d: Drag to move, corners to resize, top handle to rotate</string>
-    <string name="editor_hint_idle">Tap a bubble to edit/delete • Two fingers to zoom</string>
     <string name="editor_action_add_box">Add Box</string>
     <string name="editor_action_delete_box">Delete Box</string>
     <string name="editor_action_reset">Reset Initial</string>
+    <string name="editor_reset_rotation">Reset rotation</string>
 
     <!-- Render Typeset Editor Dialog -->
     <string name="typeset_title">Customize Comic Text</string>
@@ -135,6 +132,12 @@
     <string name="typeset_dialog_edit_title">Edit Bubble Text #%1$d</string>
     <string name="typeset_ocr_label">Original Text (OCR):</string>
     <string name="typeset_translated_label">Translated Text</string>
+    <string name="typeset_action_add_box">Add Text Box</string>
+    <string name="typeset_hint_add">Drag or tap on the page to place a new text box.</string>
+    <string name="typeset_color_text_short">Text</string>
+    <string name="typeset_bg_fill_short">BG</string>
+    <string name="typeset_bg_picker_title">Background Fill</string>
+    <string name="typeset_bg_transparent">None (Transparent)</string>
 
     <!-- Gallery Screen -->
     <string name="gallery_title">Gallery</string>
@@ -229,14 +232,11 @@
     <string name="batch_start_btn">Start Batch (%1$d Pages)</string>
     <string name="batch_processing_progress">Processing %1$d of %2$d pages (%3$d%%)</string>
     <string name="batch_empty_title">No Pages Selected</string>
-    <string name="batch_empty_subtitle">Choose a chapter folder from File Explorer or pick multiple images from your gallery to get started.</string>
+    <string name="batch_empty_subtitle">Choose a folder or pick images from your gallery.</string>
     <string name="batch_select_pages">Select Manga Pages</string>
-    <string name="batch_upload_source_title">Choose Upload Source</string>
-    <string name="batch_source_folder_title">Folder (File Explorer)</string>
-    <string name="batch_source_folder_desc">Pick a folder to load and sort all images inside it automatically</string>
-    <string name="batch_source_folder_hint">Selected folder only • Subfolders inside Android Download/ work, not root Download/</string>
+    <string name="batch_upload_source_title">Choose Source</string>
+    <string name="batch_source_folder_title">Folder</string>
     <string name="batch_source_gallery_title">Gallery</string>
-    <string name="batch_source_gallery_desc">Pick multiple manga pages manually from device albums</string>
     <string name="batch_source_folder_fallback_name">Folder</string>
     <string name="batch_scanning_folder">Scanning folder...</string>
     <string name="batch_folder_added_msg">Added %1$d pages from "%2$s"</string>

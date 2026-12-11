@@ -174,7 +174,7 @@ class TranslateViewModel @Inject constructor(
                     recycleBitmaps()
                     _originalBitmap = record.originalBitmap
                     _translatedBitmap = record.translatedBitmap
-                    _inpaintedBitmap = record.inpaintedBitmap
+                    _inpaintedBitmap = record.inpaintedBitmap ?: record.originalBitmap ?: record.translatedBitmap
                     val sanitizedBlocks = record.textBlocks.map { b ->
                         b.copy(translatedText = textPostProcessor.process(b.translatedText, b.text))
                     }
@@ -187,7 +187,7 @@ class TranslateViewModel @Inject constructor(
                             selectedImageUri = Uri.parse("history:$historyId"),
                             originalImage = record.originalBitmap?.asImageBitmap(),
                             translatedImage = record.translatedBitmap?.asImageBitmap(),
-                            inpaintedImage = record.inpaintedBitmap?.asImageBitmap(),
+                            inpaintedImage = _inpaintedBitmap?.asImageBitmap(),
                             currentTextBlocks = sanitizedBlocks,
                             sourceLang = record.item.sourceLang,
                             targetLang = record.item.targetLang,
@@ -363,7 +363,7 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun openRenderEditor() {
-        if (_inpaintedBitmap != null && _currentTextBlocks.isNotEmpty()) {
+        if ((_inpaintedBitmap ?: _translatedBitmap ?: _originalBitmap) != null) {
             _uiState.update { it.copy(isShowingRenderEditor = true) }
         }
     }
@@ -373,7 +373,7 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun applyEditedRender(updatedBlocks: List<TextBlock>) {
-        val inpainted = _inpaintedBitmap ?: return
+        val inpainted = _inpaintedBitmap ?: _translatedBitmap ?: _originalBitmap ?: return
         _uiState.update { it.copy(isShowingRenderEditor = false) }
 
         viewModelScope.launch {

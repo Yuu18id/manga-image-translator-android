@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
@@ -10,6 +11,7 @@ import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class EditableRenderBlock(
     val id: Int,
@@ -21,6 +23,7 @@ data class EditableRenderBlock(
     val customFontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
     val customFontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS,
     val customTextColor: Int? = null,
+    val customBgColor: Int? = null,
     val isVertical: Boolean = false,
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
@@ -66,6 +69,23 @@ data class EditableRenderBlock(
 
     fun rotatedBy(deltaDegrees: Float): EditableRenderBlock {
         return copy(angle = Quadrilateral.applyRotationStep(angle, deltaDegrees))
+    }
+
+    fun resetRotation(
+        boundW: Float = Float.POSITIVE_INFINITY,
+        boundH: Float = Float.POSITIVE_INFINITY
+    ): EditableRenderBlock {
+        if (!boundW.isFinite() || !boundH.isFinite()) {
+            return copy(angle = 0f)
+        }
+        val w = bounds.width().coerceAtMost(boundW)
+        val h = bounds.height().coerceAtMost(boundH)
+        val clampedLeft = (bounds.centerX() - w * 0.5f).coerceIn(0f, (boundW - w).coerceAtLeast(0f))
+        val clampedTop = (bounds.centerY() - h * 0.5f).coerceIn(0f, (boundH - h).coerceAtLeast(0f))
+        return copy(
+            bounds = RectF(clampedLeft, clampedTop, clampedLeft + w, clampedTop + h),
+            angle = 0f
+        )
     }
 
     fun moveBy(dx: Float, dy: Float, boundW: Float, boundH: Float): EditableRenderBlock {
@@ -174,6 +194,7 @@ data class EditableRenderBlock(
             customFontStyle = customFontStyle,
             customFontFamily = customFontFamily,
             customTextColor = customTextColor,
+            customBgColor = customBgColor,
             isManualBounds = true
         )
     }
@@ -197,12 +218,87 @@ data class EditableRenderBlock(
                 customFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL,
                 customFontFamily = block.customFontFamily ?: CustomFontFamily.WILD_WORDS,
                 customTextColor = block.customTextColor,
+                customBgColor = block.customBgColor,
                 isVertical = block.isVertical,
                 language = block.language,
                 fgColor = block.fgColor,
                 bgColor = block.bgColor,
                 lines = block.lines,
                 angle = block.angle
+            )
+        }
+
+        fun isDarkColor(colorInt: Int): Boolean {
+            val r = (colorInt shr 16) and 0xFF
+            val g = (colorInt shr 8) and 0xFF
+            val b = colorInt and 0xFF
+            val lum = (r * 299 + g * 587 + b * 114) / 1000
+            return lum < 120
+        }
+
+        fun sampleMedianRgb(pixels: IntArray): Int {
+            if (pixels.isEmpty()) return Color.WHITE
+            val rs = IntArray(pixels.size) { (pixels[it] shr 16) and 0xFF }.apply { sort() }
+            val gs = IntArray(pixels.size) { (pixels[it] shr 8) and 0xFF }.apply { sort() }
+            val bs = IntArray(pixels.size) { pixels[it] and 0xFF }.apply { sort() }
+            val mid = pixels.size / 2
+            val r = rs[mid]
+            val g = gs[mid]
+            val b = bs[mid]
+            return when {
+                r >= 245 && g >= 245 && b >= 245 -> Color.WHITE
+                r <= 18 && g <= 18 && b <= 18 -> Color.BLACK
+                else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+
+        fun samplePerimeterBackgroundColor(bitmap: Bitmap, bounds: RectF): Int {
+            if (bitmap.width <= 0 || bitmap.height <= 0 || bounds.width() <= 0f || bounds.height() <= 0f) {
+                return Color.WHITE
+            }
+            val insetX = (bounds.width() * 0.08f).coerceAtMost(4f)
+            val insetY = (bounds.height() * 0.08f).coerceAtMost(4f)
+            val maxX = bitmap.width - 1
+            val maxY = bitmap.height - 1
+            val l = (bounds.left + insetX).roundToInt().coerceIn(0, maxX)
+            val r = (bounds.right - insetX).roundToInt().coerceIn(0, maxX)
+            val t = (bounds.top + insetY).roundToInt().coerceIn(0, maxY)
+            val b = (bounds.bottom - insetY).roundToInt().coerceIn(0, maxY)
+            val x1 = (l + (r - l) / 3f).roundToInt().coerceIn(0, maxX)
+            val x2 = (l + (r - l) * 2f / 3f).roundToInt().coerceIn(0, maxX)
+            val y1 = (t + (b - t) / 3f).roundToInt().coerceIn(0, maxY)
+            val y2 = (t + (b - t) * 2f / 3f).roundToInt().coerceIn(0, maxY)
+
+            val coords = intArrayOf(
+                l, t, x1, t, x2, t, r, t,
+                r, y1, r, y2,
+                r, b, x2, b, x1, b, l, b,
+                l, y2, l, y1
+            )
+            val pixels = IntArray(coords.size / 2) { idx ->
+                bitmap.getPixel(coords[idx * 2], coords[idx * 2 + 1])
+            }
+            return sampleMedianRgb(pixels)
+        }
+
+        fun createManualBlock(
+            id: Int,
+            bounds: RectF,
+            language: Language? = null,
+            customBgColor: Int? = Color.WHITE,
+            customTextColor: Int? = null
+        ): EditableRenderBlock {
+            val cjkLangs = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+            val isVert = bounds.height() > bounds.width() * 1.3f && language in cjkLangs
+            return EditableRenderBlock(
+                id = id,
+                originalText = "",
+                translatedText = "",
+                bounds = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                isVertical = isVert,
+                language = language,
+                customTextColor = customTextColor,
+                customBgColor = customBgColor
             )
         }
     }

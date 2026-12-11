@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
@@ -130,7 +131,8 @@ fun DetectionEditorDialog(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -146,17 +148,50 @@ fun DetectionEditorDialog(
                                         )
                                     }
                                     val selectedBox = boxes.find { it.id == selectedBoxId }
-                                    val selectedLabel = if (selectedBox != null && abs(selectedBox.angle) >= 0.5f) {
-                                        "${stringResource(R.string.editor_selected_bubble)} (${selectedBox.angle.roundToInt()}°)"
-                                    } else {
-                                        stringResource(R.string.editor_selected_bubble)
-                                    }
+                                    val displayAngle = selectedBox?.effectiveAngleDegrees() ?: 0f
                                     Text(
-                                        text = selectedLabel,
+                                        text = stringResource(R.string.editor_selected_bubble),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (selectedBox != null && abs(displayAngle) >= 0.5f) {
+                                        Surface(
+                                            onClick = {
+                                                val reset = selectedBox.resetRotation(
+                                                    boundW = imageBitmap.width.toFloat(),
+                                                    boundH = imageBitmap.height.toFloat()
+                                                )
+                                                boxes = boxes.map { if (it.id == reset.id) reset else it }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${displayAngle.roundToInt()}°",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.RotateLeft,
+                                                    contentDescription = stringResource(R.string.editor_reset_rotation),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+
+                                Spacer(modifier = Modifier.width(8.dp))
 
                                 OutlinedButton(
                                     onClick = {
@@ -230,55 +265,6 @@ fun DetectionEditorDialog(
                         isAddBoxMode = false
                     }
                 )
-
-                // Top Guidance Pill
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = when {
-                        isAddBoxMode -> MaterialTheme.colorScheme.primaryContainer
-                        selectedBoxId != null -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
-                    },
-                    shadowElevation = 4.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                isAddBoxMode -> Icons.Default.TouchApp
-                                selectedBoxId != null -> Icons.Default.OpenWith
-                                else -> Icons.Default.Info
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = when {
-                                isAddBoxMode -> MaterialTheme.colorScheme.onPrimaryContainer
-                                selectedBoxId != null -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                        Text(
-                            text = when {
-                                isAddBoxMode -> stringResource(R.string.editor_hint_add)
-                                selectedBoxId != null -> stringResource(R.string.editor_hint_selected, selectedBoxId!!)
-                                else -> stringResource(R.string.editor_hint_idle)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = when {
-                                isAddBoxMode -> MaterialTheme.colorScheme.onPrimaryContainer
-                                selectedBoxId != null -> MaterialTheme.colorScheme.onSecondaryContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
             }
         }
     }

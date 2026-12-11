@@ -387,7 +387,7 @@ fun BatchScreen(
             }
         }
 
-        // Upload Source Chooser Bottom Sheet (Folder via File Explorer vs Gallery)
+        // Upload Source Chooser Bottom Sheet (Folder vs Gallery)
         if (showSourcePickerSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
@@ -399,7 +399,7 @@ fun BatchScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.batch_upload_source_title),
@@ -407,28 +407,38 @@ fun BatchScreen(
                         fontWeight = FontWeight.Bold
                     )
 
-                    UploadSourceOptionCard(
-                        icon = Icons.Default.FolderOpen,
-                        title = stringResource(R.string.batch_source_folder_title),
-                        description = stringResource(R.string.batch_source_folder_desc),
-                        footnote = stringResource(R.string.batch_source_folder_hint),
-                        onClick = {
-                            showSourcePickerSheet = false
-                            folderPicker.launch(null)
-                        }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        UploadSourceOptionCard(
+                            icon = Icons.Default.FolderOpen,
+                            title = stringResource(R.string.batch_source_folder_title),
+                            onClick = {
+                                showSourcePickerSheet = false
+                                folderPicker.launch(null)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
 
-                    UploadSourceOptionCard(
-                        icon = Icons.Default.PhotoLibrary,
-                        title = stringResource(R.string.batch_source_gallery_title),
-                        description = stringResource(R.string.batch_source_gallery_desc),
-                        onClick = {
-                            showSourcePickerSheet = false
-                            multiImagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    )
+                        UploadSourceOptionCard(
+                            icon = Icons.Default.PhotoLibrary,
+                            title = stringResource(R.string.batch_source_gallery_title),
+                            onClick = {
+                                showSourcePickerSheet = false
+                                multiImagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
             }
         }
@@ -823,64 +833,44 @@ fun BatchPageCard(
 private fun UploadSourceOptionCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    description: String,
-    footnote: String? = null,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
         tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!footnote.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = footnote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
