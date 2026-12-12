@@ -100,6 +100,11 @@
     <string name="typeset_style_italic">斜体</string>
     <string name="typeset_font_wild_words">Wild Words (通常)</string>
     <string name="typeset_font_badaboom">Badabb (叫び / アクション)</string>
+    <string name="typeset_font_mango">Mango (SFX / 擬音)</string>
+    <string name="typeset_font_role_dialog">通常</string>
+    <string name="typeset_font_role_action">叫び / アクション</string>
+    <string name="typeset_font_role_sfx">SFX / 擬音</string>
+    <string name="typeset_font_select">フォントを選択</string>
     <string name="typeset_color_picker_title">文字の色</string>
     <string name="typeset_color_auto">デフォルト（黒）</string>
     <string name="typeset_color_preset">プリセット色</string>

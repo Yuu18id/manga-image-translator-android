@@ -29,16 +29,24 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import dagger.hilt.android.EntryPointAccessors
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -94,6 +102,16 @@ fun RenderEditorDialog(
     var eyedropperTarget by remember { mutableStateOf(ColorEditTarget.TEXT) }
     var eyedropperSampledColor by remember { mutableStateOf<Int?>(null) }
     var showOriginalImage by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val fontManager = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                EditorDependenciesEntryPoint::class.java
+            ).fontManager()
+        }.getOrNull()
+    }
 
     val selectedBlock = blocks.find { it.id == selectedBlockId }
 
@@ -317,7 +335,7 @@ fun RenderEditorDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     // Row 1: Header (ID Badge + Text Preview + Edit Text CTA)
                                     Row(
@@ -405,103 +423,37 @@ fun RenderEditorDialog(
 
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                                    // Row 2: Typography & Styling (Font Family, Style, Size)
+                                    // Row 2: Font Family Dropdown & Font Style (Bold, Italic)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FontFamilyDropdown(
+                                            selectedFontFamily = selectedBlock.customFontFamily,
+                                            fontManager = fontManager,
+                                            onFontSelected = { family ->
+                                                val updated = selectedBlock.copy(customFontFamily = family)
+                                                blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+
+                                        FontStyleTogglePill(
+                                            fontStyle = selectedBlock.customFontStyle,
+                                            onStyleChanged = { newStyle ->
+                                                val updated = selectedBlock.copy(customFontStyle = newStyle)
+                                                blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                            }
+                                        )
+                                    }
+
+                                    // Row 3: Font Size Stepper & Text Alignment
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        // Font Family (Wild Words vs Badaboom)
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(2.dp)
-                                            ) {
-                                                val isBadaboom = selectedBlock.customFontFamily == CustomFontFamily.BADABOOM
-
-                                                IconButton(
-                                                    onClick = {
-                                                        val updated = selectedBlock.copy(customFontFamily = CustomFontFamily.WILD_WORDS)
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.TextFields,
-                                                        contentDescription = stringResource(R.string.typeset_font_wild_words),
-                                                        tint = if (!isBadaboom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-
-                                                IconButton(
-                                                    onClick = {
-                                                        val updated = selectedBlock.copy(customFontFamily = CustomFontFamily.BADABOOM)
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Campaign,
-                                                        contentDescription = stringResource(R.string.typeset_font_badaboom),
-                                                        tint = if (isBadaboom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // Font Style Controls (Bold, Italic)
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(2.dp)
-                                            ) {
-                                                val isBold = selectedBlock.customFontStyle.isBold
-                                                val isItalic = selectedBlock.customFontStyle.isItalic
-
-                                                IconButton(
-                                                    onClick = {
-                                                        val newStyle = selectedBlock.customFontStyle.withBold(!isBold)
-                                                        val updated = selectedBlock.copy(customFontStyle = newStyle)
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.FormatBold,
-                                                        contentDescription = stringResource(R.string.typeset_style_bold),
-                                                        tint = if (isBold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-
-                                                IconButton(
-                                                    onClick = {
-                                                        val newStyle = selectedBlock.customFontStyle.withItalic(!isItalic)
-                                                        val updated = selectedBlock.copy(customFontStyle = newStyle)
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.FormatItalic,
-                                                        contentDescription = stringResource(R.string.typeset_style_italic),
-                                                        tint = if (isItalic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
                                         // Font Size Stepper Pill
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
@@ -543,14 +495,7 @@ fun RenderEditorDialog(
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Row 3: Layout & Color (Alignment, Swatch/Palette, Eyedropper)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
                                         // Text Alignment Controls
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
@@ -606,115 +551,129 @@ fun RenderEditorDialog(
                                                 }
                                             }
                                         }
+                                    }
 
-                                        // Text Color, Background Fill & Eyedropper Controls
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    // Row 4: Text Color, Eyedropper & Background Fill
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.weight(1.2f)
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                            ) {
-                                                val effectiveColorInt = selectedBlock.getEffectiveTextColor()
-                                                val isCustomColor = selectedBlock.customTextColor != null
+                                            val effectiveColorInt = selectedBlock.getEffectiveTextColor()
+                                            val isCustomColor = selectedBlock.customTextColor != null
 
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(8.dp))
-                                                            .clickable {
-                                                                colorEditTarget = ColorEditTarget.TEXT
-                                                                showColorPicker = true
-                                                            }
-                                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(14.dp)
-                                                                .background(Color(effectiveColorInt), CircleShape)
-                                                                .border(
-                                                                    width = 1.dp,
-                                                                    color = MaterialTheme.colorScheme.outline,
-                                                                    shape = CircleShape
-                                                                )
-                                                        )
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text(
-                                                            text = stringResource(R.string.typeset_color_text_short),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-
-                                                    IconButton(
-                                                        onClick = {
-                                                            eyedropperTarget = ColorEditTarget.TEXT
-                                                            eyedropperSampledColor = null
-                                                            isEyedropperActive = true
-                                                            showColorPicker = false
-                                                        },
-                                                        modifier = Modifier.size(30.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Colorize,
-                                                            contentDescription = stringResource(R.string.typeset_color_pick_from_image),
-                                                            tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                            ) {
-                                                val bgColorInt = selectedBlock.customBgColor
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center,
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(8.dp))
                                                         .clickable {
-                                                            colorEditTarget = ColorEditTarget.BACKGROUND
+                                                            colorEditTarget = ColorEditTarget.TEXT
                                                             showColorPicker = true
                                                         }
-                                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
                                                 ) {
-                                                    if (bgColorInt != null) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(14.dp)
-                                                                .background(Color(bgColorInt), CircleShape)
-                                                                .border(
-                                                                    width = 1.dp,
-                                                                    color = MaterialTheme.colorScheme.outline,
-                                                                    shape = CircleShape
-                                                                )
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = Icons.Default.FormatColorReset,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .background(Color(effectiveColorInt), CircleShape)
+                                                            .border(
+                                                                width = 1.dp,
+                                                                color = MaterialTheme.colorScheme.outline,
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = stringResource(R.string.typeset_bg_fill_short),
+                                                        text = stringResource(R.string.typeset_color_text_short),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
+
+                                                VerticalDivider(
+                                                    modifier = Modifier.height(18.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                )
+
+                                                IconButton(
+                                                    onClick = {
+                                                        eyedropperTarget = ColorEditTarget.TEXT
+                                                        eyedropperSampledColor = null
+                                                        isEyedropperActive = true
+                                                        showColorPicker = false
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Colorize,
+                                                        contentDescription = stringResource(R.string.typeset_color_pick_from_image),
+                                                        tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            val bgColorInt = selectedBlock.customBgColor
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        colorEditTarget = ColorEditTarget.BACKGROUND
+                                                        showColorPicker = true
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                            ) {
+                                                if (bgColorInt != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .background(Color(bgColorInt), CircleShape)
+                                                            .border(
+                                                                width = 1.dp,
+                                                                color = MaterialTheme.colorScheme.outline,
+                                                                shape = CircleShape
+                                                            )
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.FormatColorReset,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = stringResource(R.string.typeset_bg_fill_short),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         }
                                     }
@@ -1318,4 +1277,188 @@ fun TypesetColorPickerDialog(
             }
         }
     )
+}
+
+private fun fontRoleLabelResId(family: CustomFontFamily): Int = when (family) {
+    CustomFontFamily.WILD_WORDS -> R.string.typeset_font_role_dialog
+    CustomFontFamily.BADABOOM -> R.string.typeset_font_role_action
+    CustomFontFamily.MANGO -> R.string.typeset_font_role_sfx
+}
+
+@Composable
+private fun FontFamilyDropdown(
+    selectedFontFamily: CustomFontFamily,
+    fontManager: FontManager?,
+    onFontSelected: (CustomFontFamily) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { expanded = true }
+                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.TextFields,
+                        contentDescription = stringResource(R.string.typeset_font_select),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val roleLabel = stringResource(fontRoleLabelResId(selectedFontFamily))
+                    val subtleRoleColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(
+                        text = buildAnnotatedString {
+                            append(selectedFontFamily.displayName)
+                            withStyle(
+                                SpanStyle(
+                                    color = subtleRoleColor,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 11.sp
+                                )
+                            ) {
+                                append(" · $roleLabel")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(min = 210.dp)
+        ) {
+            CustomFontFamily.entries.forEach { family ->
+                val isSelected = family == selectedFontFamily
+                val previewComposeFamily = remember(family, fontManager) {
+                    fontManager?.getTypefaceForFamily(family)
+                        ?.let { ComposeFontFamily(it) }
+                        ?: ComposeFontFamily.Default
+                }
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Aa",
+                                    fontFamily = previewComposeFamily,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = family.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(fontRoleLabelResId(family)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        onFontSelected(family)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontStyleTogglePill(
+    fontStyle: CustomFontStyle,
+    onStyleChanged: (CustomFontStyle) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(2.dp)
+        ) {
+            val isBold = fontStyle.isBold
+            val isItalic = fontStyle.isItalic
+
+            IconButton(
+                onClick = { onStyleChanged(fontStyle.withBold(!isBold)) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FormatBold,
+                    contentDescription = stringResource(R.string.typeset_style_bold),
+                    tint = if (isBold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            IconButton(
+                onClick = { onStyleChanged(fontStyle.withItalic(!isItalic)) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FormatItalic,
+                    contentDescription = stringResource(R.string.typeset_style_italic),
+                    tint = if (isItalic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
 }

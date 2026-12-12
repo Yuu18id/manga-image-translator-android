@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
+import com.yuu18id.mangatranslator.data.rendering.FontManager
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import org.junit.Assert.assertEquals
@@ -223,5 +225,43 @@ class RenderEditorStateTest {
         assertEquals(0f, clampedReset.bounds.top, 0.01f)
         assertEquals(50f, clampedReset.bounds.width(), 0.01f)
         assertEquals(80f, clampedReset.bounds.height(), 0.01f)
+    }
+
+    @Test
+    fun allFontFamilies_resolveExistingUniqueAssetsAndRoundTripThroughDto() {
+        assertEquals(3, CustomFontFamily.entries.size)
+        assertEquals("Mango", CustomFontFamily.MANGO.displayName)
+        assertEquals("fonts/Mango.otf", FontManager.assetPathFor(CustomFontFamily.MANGO))
+        assertEquals("fonts/cc-wild-words-roman.ttf", FontManager.assetPathFor(CustomFontFamily.WILD_WORDS))
+        assertEquals("fonts/BADABB__.TTF", FontManager.assetPathFor(CustomFontFamily.BADABOOM))
+
+        val assetPaths = CustomFontFamily.entries.map { FontManager.assetPathFor(it) }
+        assertEquals("Each font family must map to a unique asset file", assetPaths.size, assetPaths.distinct().size)
+
+        val assetsRoot = listOf(
+            java.io.File("src/main/assets"),
+            java.io.File("app/src/main/assets")
+        ).firstOrNull { it.isDirectory }
+            ?: error("Could not locate main assets directory from ${java.io.File(".").absolutePath}")
+
+        for (path in assetPaths) {
+            val fontFile = java.io.File(assetsRoot, path)
+            assertTrue("Missing font asset file: ${fontFile.path}", fontFile.isFile && fontFile.length() > 0L)
+        }
+
+        for (family in CustomFontFamily.entries) {
+            val block = EditableRenderBlock(
+                id = 7,
+                originalText = "ドゴォ",
+                translatedText = "KABOOM!",
+                bounds = RectF(50f, 60f, 250f, 140f),
+                customFontFamily = family
+            )
+            val restored = EditableRenderBlock.fromTextBlock(
+                7,
+                TextBlockDto.fromDomain(block.toTextBlock()).toDomain()
+            )
+            assertEquals(family, restored.customFontFamily)
+        }
     }
 }

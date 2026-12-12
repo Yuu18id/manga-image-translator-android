@@ -100,6 +100,11 @@
     <string name="typeset_style_italic">Miring (Italic)</string>
     <string name="typeset_font_wild_words">Wild Words (Dialog Normal)</string>
     <string name="typeset_font_badaboom">Badabb (Teriakan / Aksi)</string>
+    <string name="typeset_font_mango">Mango (SFX)</string>
+    <string name="typeset_font_role_dialog">Dialog Normal</string>
+    <string name="typeset_font_role_action">Teriakan / Aksi</string>
+    <string name="typeset_font_role_sfx">SFX</string>
+    <string name="typeset_font_select">Pilih Font</string>
     <string name="typeset_color_picker_title">Warna Teks</string>
     <string name="typeset_color_auto">Default (Hitam)</string>
     <string name="typeset_color_preset">Preset Warna</string>

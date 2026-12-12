@@ -17,30 +17,35 @@ class FontManager @Inject constructor(
 ) {
     companion object {
         private const val TAG = "FontManager"
+
+        internal fun assetPathFor(fontFamily: CustomFontFamily): String = when (fontFamily) {
+            CustomFontFamily.WILD_WORDS -> "fonts/cc-wild-words-roman.ttf"
+            CustomFontFamily.BADABOOM -> "fonts/BADABB__.TTF"
+            CustomFontFamily.MANGO -> "fonts/Mango.otf"
+        }
     }
 
     private var customFont: Typeface? = null
 
-    val wildWordsTypeface: Typeface? by lazy {
-        try {
-            Typeface.createFromAsset(context.assets, "fonts/cc-wild-words-roman.ttf").also {
-                Log.i(TAG, "Loaded Wild Words font from assets/fonts/cc-wild-words-roman.ttf")
+    private val assetTypefaces: Map<CustomFontFamily, Lazy<Typeface?>> =
+        CustomFontFamily.entries.associateWith { family ->
+            lazy { loadAssetTypeface(family) }
+        }
+
+    private fun loadAssetTypeface(fontFamily: CustomFontFamily): Typeface? {
+        val path = assetPathFor(fontFamily)
+        return try {
+            Typeface.createFromAsset(context.assets, path).also {
+                Log.i(TAG, "Loaded ${fontFamily.displayName} font from assets/$path")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load Wild Words font: ${e.message}", e)
+            Log.e(TAG, "Failed to load ${fontFamily.displayName} font from assets/$path: ${e.message}", e)
             null
         }
     }
 
-    val badaboomTypeface: Typeface? by lazy {
-        try {
-            Typeface.createFromAsset(context.assets, "fonts/BADABB__.TTF").also {
-                Log.i(TAG, "Loaded Badabb font from assets/fonts/BADABB__.TTF")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load Badabb font: ${e.message}", e)
-            null
-        }
+    fun getTypefaceForFamily(fontFamily: CustomFontFamily): Typeface? {
+        return assetTypefaces[fontFamily]?.value
     }
 
     fun setCustomFont(file: File) {
@@ -63,10 +68,9 @@ class FontManager @Inject constructor(
                 Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             else -> {
-                when (fontFamily) {
-                    CustomFontFamily.BADABOOM -> badaboomTypeface ?: wildWordsTypeface ?: Typeface.DEFAULT_BOLD
-                    CustomFontFamily.WILD_WORDS -> wildWordsTypeface ?: Typeface.DEFAULT_BOLD
-                }
+                getTypefaceForFamily(fontFamily)
+                    ?: getTypefaceForFamily(CustomFontFamily.WILD_WORDS)
+                    ?: Typeface.DEFAULT_BOLD
             }
         }
 

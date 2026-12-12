@@ -2,5 +2,6 @@
 
 enum class CustomFontFamily(val displayName: String) {
     WILD_WORDS("Wild Words"),
-    BADABOOM("Badabb");
+    BADABOOM("Badabb"),
+    MANGO("Mango");
 }
