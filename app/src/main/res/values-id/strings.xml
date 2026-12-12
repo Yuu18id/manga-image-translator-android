@@ -98,6 +98,8 @@
     <string name="typeset_align_right">Rata Kanan</string>
     <string name="typeset_style_bold">Tebal (Bold)</string>
     <string name="typeset_style_italic">Miring (Italic)</string>
+    <string name="typeset_case_uppercase">Huruf Besar</string>
+    <string name="typeset_case_lowercase">Huruf Kecil</string>
     <string name="typeset_font_wild_words">Wild Words (Dialog Normal)</string>
     <string name="typeset_font_badaboom">Badabb (Teriakan / Aksi)</string>
     <string name="typeset_font_mango">Mango (SFX)</string>

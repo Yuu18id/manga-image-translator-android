@@ -336,10 +336,17 @@ class CanvasTextRenderer @Inject constructor(
             val bounds = c.bounds
             val isVertical = c.isVertical
 
+            val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
+            val blockFontFamily = block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
             val targetTypeface = fontManager.getTypefaceForLanguage(
                 c.effectiveLanguage,
-                block.customFontStyle ?: CustomFontStyle.NORMAL,
-                block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+                blockFontStyle,
+                blockFontFamily
+            )
+            val fontFallback = fontManager.getFallbackSpec(
+                c.effectiveLanguage,
+                blockFontStyle,
+                blockFontFamily
             )
 
             Log.i(TAG, "   Block ${c.index} RENDERING: text=\"${c.textToRender}\"")
@@ -382,9 +389,9 @@ class CanvasTextRenderer @Inject constructor(
 
             val effectiveAlignment = block.customAlignment ?: config.alignment
             if (isVertical) {
-                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, config)
+                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, config, fontFallback)
             } else {
-                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, config.disableFontBorder)
+                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, config.disableFontBorder, fontFallback)
             }
 
             canvas.restore()
@@ -568,7 +575,8 @@ class CanvasTextRenderer @Inject constructor(
         textPaint: Paint,
         strokePaint: Paint,
         alignment: TextAlignment,
-        disableFontBorder: Boolean = false
+        disableFontBorder: Boolean = false,
+        fontFallback: TextFontFallback? = null
     ) {
         MangaTextDrawHelper.drawHorizontalText(
             canvas = canvas,
@@ -577,7 +585,8 @@ class CanvasTextRenderer @Inject constructor(
             textPaint = textPaint,
             strokePaint = strokePaint,
             alignment = alignment,
-            disableFontBorder = disableFontBorder
+            disableFontBorder = disableFontBorder,
+            fontFallback = fontFallback
         )
     }
 
@@ -587,7 +596,8 @@ class CanvasTextRenderer @Inject constructor(
         bounds: RectF,
         textPaint: Paint,
         strokePaint: Paint,
-        config: RenderConfig
+        config: RenderConfig,
+        fontFallback: TextFontFallback? = null
     ) {
         MangaTextDrawHelper.drawVerticalText(
             canvas = canvas,
@@ -595,7 +605,8 @@ class CanvasTextRenderer @Inject constructor(
             bounds = bounds,
             textPaint = textPaint,
             strokePaint = strokePaint,
-            disableFontBorder = config.disableFontBorder
+            disableFontBorder = config.disableFontBorder,
+            fontFallback = fontFallback
         )
     }
 }

@@ -10,6 +10,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -161,6 +162,24 @@ data class EditableRenderBlock(
 
     fun getEffectiveStrokeColor(textColor: Int = getEffectiveTextColor()): Int {
         return TextBlock.computeContrastingStrokeColor(textColor)
+    }
+
+    fun isAllUppercase(locale: Locale = Locale.getDefault()): Boolean {
+        return translatedText.any { it.isUpperCase() || it.isLowerCase() } &&
+            translatedText == translatedText.uppercase(locale)
+    }
+
+    fun isAllLowercase(locale: Locale = Locale.getDefault()): Boolean {
+        return translatedText.any { it.isUpperCase() || it.isLowerCase() } &&
+            translatedText == translatedText.lowercase(locale)
+    }
+
+    fun withUppercase(locale: Locale = Locale.getDefault()): EditableRenderBlock {
+        return copy(translatedText = translatedText.uppercase(locale))
+    }
+
+    fun withLowercase(locale: Locale = Locale.getDefault()): EditableRenderBlock {
+        return copy(translatedText = translatedText.lowercase(locale))
     }
 
     fun toTextBlock(): TextBlock {

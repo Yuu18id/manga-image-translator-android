@@ -40,9 +40,11 @@ class TextLayoutEngine @Inject constructor(
             return LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
         }
 
+        val resolvedLang = language ?: Language.ENG
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(language ?: Language.ENG, fontStyle, fontFamily)
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily)
         }
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily)
 
         val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         val isVerticalLayout = when (config.direction) {
@@ -75,9 +77,9 @@ class TextLayoutEngine @Inject constructor(
         val maxSize = (maxAllowedFontSize + offset).coerceAtLeast(minSize + 2f)
 
         return if (isVerticalLayout) {
-            layoutVertical(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight)
+            layoutVertical(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight, fontFallback)
         } else {
-            layoutHorizontalBinarySearch(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight)
+            layoutHorizontalBinarySearch(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight, fontFallback)
         }
     }
 
@@ -97,10 +99,12 @@ class TextLayoutEngine @Inject constructor(
             return LayoutResult(emptyList(), fontSize, 0f, 0f, emptyList())
         }
 
+        val resolvedLang = language ?: Language.ENG
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(language ?: Language.ENG, fontStyle, fontFamily)
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily)
             textSize = fontSize
         }
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily)
 
         val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         val isVerticalLayout = when (config.direction) {
@@ -118,22 +122,18 @@ class TextLayoutEngine @Inject constructor(
             var totalW = 0f
             var totalH = 0f
             for (line in lines) {
-                var lineWidth = 0f
-                var lineHeight = 0f
-                for (char in line) {
-                    lineWidth = max(lineWidth, paint.measureText(char.toString()))
-                    lineHeight += fontSize * 1.15f
-                }
+                val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
+                val lineHeight = line.codePointCount(0, line.length) * fontSize * 1.15f
                 totalW += lineWidth * 1.25f
                 totalH = max(totalH, lineHeight)
             }
             val lineHeights = List(lines.size) { fontSize * 1.15f }
             LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
         } else {
-            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth)
+            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback)
             val lineSpacing = fontSize * 1.18f
             val totalH = lines.size * lineSpacing
-            val totalW = lines.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint) } ?: 0f
+            val totalW = lines.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint, fontFallback) } ?: 0f
             val lineHeights = List(lines.size) { lineSpacing }
             LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
         }
@@ -145,7 +145,8 @@ class TextLayoutEngine @Inject constructor(
         minSize: Float,
         maxSize: Float,
         maxWidth: Float,
-        maxHeight: Float
+        maxHeight: Float,
+        fontFallback: TextFontFallback? = null
     ): LayoutResult {
         return searchOptimalHorizontalLayout(
             text = text,
@@ -156,13 +157,18 @@ class TextLayoutEngine @Inject constructor(
             maxHeight = maxHeight
         ) { line, fontSize ->
             paint.textSize = fontSize
-            MangaTextDrawHelper.measureLineWidth(line, paint)
+            MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
         }
     }
 
-    private fun wrapHorizontalBalanced(text: String, paint: Paint, maxSpan: Float): List<String> {
+    private fun wrapHorizontalBalanced(
+        text: String,
+        paint: Paint,
+        maxSpan: Float,
+        fontFallback: TextFontFallback? = null
+    ): List<String> {
         return wrapHorizontalLines(text, maxSpan) { line ->
-            MangaTextDrawHelper.measureLineWidth(line, paint)
+            MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
         }
     }
 
@@ -172,7 +178,8 @@ class TextLayoutEngine @Inject constructor(
         minSize: Float,
         maxSize: Float,
         maxWidth: Float,
-        maxHeight: Float
+        maxHeight: Float,
+        fontFallback: TextFontFallback? = null
     ): LayoutResult {
         var currentSize = maxSize
         var bestSize = minSize
@@ -187,12 +194,8 @@ class TextLayoutEngine @Inject constructor(
             var totalW = 0f
             var totalH = 0f
             for (line in lines) {
-                var lineWidth = 0f
-                var lineHeight = 0f
-                for (char in line) {
-                    lineWidth = max(lineWidth, paint.measureText(char.toString()))
-                    lineHeight += currentSize * 1.15f
-                }
+                val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
+                val lineHeight = line.codePointCount(0, line.length) * currentSize * 1.15f
                 totalW += lineWidth * 1.25f
                 totalH = max(totalH, lineHeight)
             }

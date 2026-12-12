@@ -98,6 +98,8 @@
     <string name="typeset_align_right">右对齐</string>
     <string name="typeset_style_bold">粗体</string>
     <string name="typeset_style_italic">斜体</string>
+    <string name="typeset_case_uppercase">全部大写</string>
+    <string name="typeset_case_lowercase">全部小写</string>
     <string name="typeset_font_wild_words">Wild Words (常规)</string>
     <string name="typeset_font_badaboom">Badabb (呐喊 / 动作)</string>
     <string name="typeset_font_mango">Mango (SFX / 拟声词)</string>

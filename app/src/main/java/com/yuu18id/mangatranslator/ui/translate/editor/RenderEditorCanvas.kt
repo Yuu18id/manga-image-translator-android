@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.rendering.LayoutResult
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper
+import com.yuu18id.mangatranslator.data.rendering.TextFontFallback
 import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
@@ -578,6 +579,11 @@ fun RenderEditorCanvas(
                                 fontStyle = block.customFontStyle,
                                 fontFamily = block.customFontFamily
                             )
+                            val blockFallback = fontManager.getFallbackSpec(
+                                language = effectiveLang,
+                                fontStyle = block.customFontStyle,
+                                fontFamily = block.customFontFamily
+                            )
                             fillPaint.typeface = blockTypeface
                             strokePaint.typeface = blockTypeface
 
@@ -656,9 +662,9 @@ fun RenderEditorCanvas(
                                 strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
 
                                 if (isEffectiveVertical) {
-                                    drawVerticalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint)
+                                    drawVerticalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint, blockFallback)
                                 } else {
-                                    drawHorizontalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint, block.customAlignment)
+                                    drawHorizontalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint, block.customAlignment, blockFallback)
                                 }
                             }
                         }
@@ -927,16 +933,18 @@ private fun drawHorizontalTextOnCanvas(
     bounds: RectF,
     textPaint: Paint,
     strokePaint: Paint,
-    alignment: TextAlignment
+    alignment: TextAlignment,
+    fontFallback: TextFontFallback? = null
 ) {
-    com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.drawHorizontalText(
+    MangaTextDrawHelper.drawHorizontalText(
         canvas = canvas,
         layoutResult = layoutResult,
         bounds = bounds,
         textPaint = textPaint,
         strokePaint = strokePaint,
         alignment = alignment,
-        disableFontBorder = false
+        disableFontBorder = false,
+        fontFallback = fontFallback
     )
 }
 
@@ -945,14 +953,16 @@ private fun drawVerticalTextOnCanvas(
     layoutResult: LayoutResult,
     bounds: RectF,
     textPaint: Paint,
-    strokePaint: Paint
+    strokePaint: Paint,
+    fontFallback: TextFontFallback? = null
 ) {
-    com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.drawVerticalText(
+    MangaTextDrawHelper.drawVerticalText(
         canvas = canvas,
         layoutResult = layoutResult,
         bounds = bounds,
         textPaint = textPaint,
         strokePaint = strokePaint,
-        disableFontBorder = false
+        disableFontBorder = false,
+        fontFallback = fontFallback
     )
 }

@@ -264,4 +264,37 @@ class RenderEditorStateTest {
             assertEquals(family, restored.customFontFamily)
         }
     }
+
+    @Test
+    fun withUppercaseAndLowercase_transformTextAndDetectCaseStates() {
+        val mixed = EditableRenderBlock(
+            id = 10,
+            originalText = "ドン！",
+            translatedText = "Boom! Hello ♡ 123",
+            bounds = RectF(0f, 0f, 200f, 80f),
+            customFontSize = 24f
+        )
+        assertFalse(mixed.isAllUppercase())
+        assertFalse(mixed.isAllLowercase())
+
+        val upper = mixed.withUppercase()
+        assertEquals("BOOM! HELLO ♡ 123", upper.translatedText)
+        assertEquals(24f, upper.customFontSize)
+        assertTrue(upper.isAllUppercase())
+        assertFalse(upper.isAllLowercase())
+
+        val lower = upper.withLowercase()
+        assertEquals("boom! hello ♡ 123", lower.translatedText)
+        assertEquals(24f, lower.customFontSize)
+        assertFalse(lower.isAllUppercase())
+        assertTrue(lower.isAllLowercase())
+
+        val symbolsOnly = mixed.copy(translatedText = "!! ♡ 123")
+        assertFalse(symbolsOnly.isAllUppercase())
+        assertFalse(symbolsOnly.isAllLowercase())
+
+        val uncasedJapanese = mixed.copy(translatedText = "ドン！")
+        assertFalse(uncasedJapanese.isAllUppercase())
+        assertFalse(uncasedJapanese.isAllLowercase())
+    }
 }

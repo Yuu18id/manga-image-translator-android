@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +32,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
@@ -448,107 +452,83 @@ fun RenderEditorDialog(
                                         )
                                     }
 
-                                    // Row 3: Font Size Stepper & Text Alignment
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        // Font Size Stepper Pill
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    // Row 3: Font Size Stepper, Text Case (Uppercase/Lowercase) & Text Alignment
+                                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .horizontalScroll(rememberScrollState())
+                                                .widthIn(min = maxWidth),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            // Font Size Stepper Pill
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                             ) {
-                                                IconButton(
-                                                    onClick = {
-                                                        val cur = computeEffectiveFontSize(selectedBlock)
-                                                        val updated = selectedBlock.copy(customFontSize = (cur - 2f).coerceAtLeast(8f))
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
-                                                }
+                                                    IconButton(
+                                                        onClick = {
+                                                            val cur = computeEffectiveFontSize(selectedBlock)
+                                                            val updated = selectedBlock.copy(customFontSize = (cur - 2f).coerceAtLeast(8f))
+                                                            blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                                        },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
+                                                    }
 
-                                                Text(
-                                                    text = "${computeEffectiveFontSize(selectedBlock).toInt()} pt",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                                )
+                                                    Text(
+                                                        text = "${computeEffectiveFontSize(selectedBlock).toInt()} pt",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                                    )
 
-                                                IconButton(
-                                                    onClick = {
-                                                        val cur = computeEffectiveFontSize(selectedBlock)
-                                                        val updated = selectedBlock.copy(customFontSize = (cur + 2f).coerceAtMost(60f))
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
+                                                    IconButton(
+                                                        onClick = {
+                                                            val cur = computeEffectiveFontSize(selectedBlock)
+                                                            val updated = selectedBlock.copy(customFontSize = (cur + 2f).coerceAtMost(60f))
+                                                            blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                                        },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             }
-                                        }
 
-                                        // Text Alignment Controls
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(2.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(start = 6.dp)
                                             ) {
-                                                val currentAlign = selectedBlock.customAlignment ?: TextAlignment.CENTER
-                                                IconButton(
-                                                    onClick = {
-                                                        val updated = selectedBlock.copy(customAlignment = TextAlignment.LEFT)
+                                                TextCaseTogglePill(
+                                                    isUppercase = selectedBlock.isAllUppercase(),
+                                                    isLowercase = selectedBlock.isAllLowercase(),
+                                                    enabled = selectedBlock.translatedText.isNotBlank(),
+                                                    onUppercase = {
+                                                        val updated = selectedBlock.withUppercase()
                                                         blocks = blocks.map { if (it.id == updated.id) updated else it }
                                                     },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Filled.FormatAlignLeft,
-                                                        contentDescription = stringResource(R.string.typeset_align_left),
-                                                        tint = if (currentAlign == TextAlignment.LEFT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        val updated = selectedBlock.copy(customAlignment = TextAlignment.CENTER)
+                                                    onLowercase = {
+                                                        val updated = selectedBlock.withLowercase()
                                                         blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.FormatAlignCenter,
-                                                        contentDescription = stringResource(R.string.typeset_align_center),
-                                                        tint = if (currentAlign == TextAlignment.CENTER || currentAlign == TextAlignment.AUTO) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        val updated = selectedBlock.copy(customAlignment = TextAlignment.RIGHT)
+                                                    }
+                                                )
+
+                                                TextAlignmentTogglePill(
+                                                    alignment = selectedBlock.customAlignment ?: TextAlignment.CENTER,
+                                                    onAlignmentChanged = { align ->
+                                                        val updated = selectedBlock.copy(customAlignment = align)
                                                         blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Filled.FormatAlignRight,
-                                                        contentDescription = stringResource(R.string.typeset_align_right),
-                                                        tint = if (currentAlign == TextAlignment.RIGHT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
+                                                    }
+                                                )
                                             }
                                         }
                                     }
@@ -836,50 +816,12 @@ fun RenderEditorDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(2.dp)
-                                ) {
-                                    IconButton(
-                                        onClick = { textEditingAlignment = TextAlignment.LEFT },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.FormatAlignLeft,
-                                            contentDescription = stringResource(R.string.typeset_align_left),
-                                            tint = if (textEditingAlignment == TextAlignment.LEFT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { textEditingAlignment = TextAlignment.CENTER },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.FormatAlignCenter,
-                                            contentDescription = stringResource(R.string.typeset_align_center),
-                                            tint = if (textEditingAlignment == TextAlignment.CENTER || textEditingAlignment == TextAlignment.AUTO) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { textEditingAlignment = TextAlignment.RIGHT },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.FormatAlignRight,
-                                            contentDescription = stringResource(R.string.typeset_align_right),
-                                            tint = if (textEditingAlignment == TextAlignment.RIGHT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            TextAlignmentTogglePill(
+                                alignment = textEditingAlignment,
+                                onAlignmentChanged = { textEditingAlignment = it },
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                cornerRadius = 10.dp
+                            )
                         }
                     }
                 },
@@ -1456,6 +1398,125 @@ private fun FontStyleTogglePill(
                     imageVector = Icons.Default.FormatItalic,
                     contentDescription = stringResource(R.string.typeset_style_italic),
                     tint = if (isItalic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextCaseTogglePill(
+    isUppercase: Boolean,
+    isLowercase: Boolean,
+    enabled: Boolean,
+    onUppercase: () -> Unit,
+    onLowercase: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(2.dp)
+        ) {
+            TextCaseButton(
+                label = "AA",
+                description = stringResource(R.string.typeset_case_uppercase),
+                selected = isUppercase,
+                enabled = enabled,
+                onClick = onUppercase
+            )
+            TextCaseButton(
+                label = "aa",
+                description = stringResource(R.string.typeset_case_lowercase),
+                selected = isLowercase,
+                enabled = enabled,
+                onClick = onLowercase
+            )
+        }
+    }
+}
+
+@Composable
+private fun TextCaseButton(
+    label: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(32.dp)
+            .semantics { contentDescription = description }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.sp,
+            maxLines = 1,
+            softWrap = false,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                selected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+    }
+}
+
+@Composable
+private fun TextAlignmentTogglePill(
+    alignment: TextAlignment,
+    onAlignmentChanged: (TextAlignment) -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    cornerRadius: Dp = 12.dp
+) {
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(2.dp)
+        ) {
+            IconButton(
+                onClick = { onAlignmentChanged(TextAlignment.LEFT) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.FormatAlignLeft,
+                    contentDescription = stringResource(R.string.typeset_align_left),
+                    tint = if (alignment == TextAlignment.LEFT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = { onAlignmentChanged(TextAlignment.CENTER) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FormatAlignCenter,
+                    contentDescription = stringResource(R.string.typeset_align_center),
+                    tint = if (alignment == TextAlignment.CENTER || alignment == TextAlignment.AUTO) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = { onAlignmentChanged(TextAlignment.RIGHT) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.FormatAlignRight,
+                    contentDescription = stringResource(R.string.typeset_align_right),
+                    tint = if (alignment == TextAlignment.RIGHT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }
