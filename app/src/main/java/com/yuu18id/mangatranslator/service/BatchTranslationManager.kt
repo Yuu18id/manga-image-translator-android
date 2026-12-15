@@ -692,11 +692,7 @@ class BatchTranslationManager @Inject constructor(
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
                         if (t is OutOfMemoryError) System.gc()
-                        val errMsg = if (t is OutOfMemoryError) {
-                            "Out of Memory (resolusi gambar terlalu tinggi)"
-                        } else {
-                            t.message ?: "Translation error"
-                        }
+                        val errMsg = com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter.formatThrowable(t)
                         _uiState.update { current ->
                             val updatedList = current.pages.toMutableList()
                             updatedList[i] = updatedList[i].copy(

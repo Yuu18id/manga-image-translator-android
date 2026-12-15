@@ -26,7 +26,7 @@ class DeepSeekTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.DEEPSEEK).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("DeepSeek API Key is missing. Please configure it in Settings.")
+            throw Exception("DeepSeek: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"

@@ -25,7 +25,7 @@ class OpenAiTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.OPENAI).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("OpenAI API Key is missing. Please configure it in Settings.")
+            throw Exception("OpenAI: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"

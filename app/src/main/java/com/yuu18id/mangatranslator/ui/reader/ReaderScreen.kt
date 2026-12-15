@@ -1,6 +1,10 @@
 package com.yuu18id.mangatranslator.ui.reader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -14,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.Alignment
@@ -32,16 +39,19 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import java.io.File
 import kotlin.math.abs
 
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.filled.Translate
 import com.yuu18id.mangatranslator.R
 import kotlinx.coroutines.launch
 
@@ -80,6 +90,60 @@ fun ReaderScreen(
     var showOriginal by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
+
+    val view = LocalView.current
+    val window = remember(view, context) { context.findActivity()?.window ?: (view.context as? Activity)?.window }
+
+    DisposableEffect(window) {
+        if (window == null) {
+            onDispose {}
+        } else {
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            @Suppress("DEPRECATION")
+            val prevStatusColor = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) window.statusBarColor else 0
+            @Suppress("DEPRECATION")
+            val prevNavColor = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) window.navigationBarColor else 0
+            val prevLightStatus = insetsController.isAppearanceLightStatusBars
+            val prevLightNav = insetsController.isAppearanceLightNavigationBars
+            val prevBehavior = insetsController.systemBarsBehavior
+
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            insetsController.isAppearanceLightStatusBars = false
+            insetsController.isAppearanceLightNavigationBars = false
+            insetsController.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+            onDispose {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                insetsController.systemBarsBehavior = prevBehavior
+                insetsController.isAppearanceLightStatusBars = prevLightStatus
+                insetsController.isAppearanceLightNavigationBars = prevLightNav
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = prevStatusColor
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = prevNavColor
+                    WindowCompat.setDecorFitsSystemWindows(window, true)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(showUi, window) {
+        val win = window ?: return@LaunchedEffect
+        val insetsController = WindowCompat.getInsetsController(win, view)
+        if (showUi) {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     if (showSaveDialog) {
         AlertDialog(
@@ -279,28 +343,6 @@ fun ReaderScreen(
                             )
                         }
                     }
-                    // Translate Ulang (Re-translate)
-                    IconButton(onClick = {
-                        val currentItem = uiState.pages.getOrNull(uiState.currentPageIndex)
-                        if (currentItem != null) {
-                            onNavigateToTranslate("history:${currentItem.id}")
-                        } else {
-                            val path = uiState.originalImagePath
-                            if (path != null) {
-                                val file = File(path)
-                                if (file.exists()) {
-                                    val uri = android.net.Uri.fromFile(file).toString()
-                                    onNavigateToTranslate(uri)
-                                }
-                            }
-                        }
-                    }) {
-                        Icon(
-                            Icons.Default.Translate,
-                            contentDescription = stringResource(R.string.gallery_retranslate_btn),
-                            tint = Color.White
-                        )
-                    }
                     IconButton(onClick = {
                         uiState.translatedImagePath?.let { path ->
                             val file = File(path)
@@ -328,104 +370,150 @@ fun ReaderScreen(
             )
         }
 
-        // Bottom UI with Page Navigation & Original Switch
-        AnimatedVisibility(
-            visible = showUi,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier.align(Alignment.BottomCenter)
+        // Bottom HUD: coordinated Snackbar + Standard Edit & Re-Translate FAB + BottomAppBar
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.End
         ) {
-            BottomAppBar(
-                containerColor = Color.Black.copy(alpha = 0.65f),
-                contentColor = Color.White
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!showUi) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(bottom = 8.dp)
+            )
+
+            AnimatedVisibility(
+                visible = showUi && !uiState.isLoading && uiState.error == null && uiState.pages.isNotEmpty(),
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                FloatingActionButton(
+                    onClick = {
+                        val currentItem = uiState.pages.getOrNull(uiState.currentPageIndex)
+                        if (currentItem != null) {
+                            onNavigateToTranslate("history:${currentItem.id}")
+                        } else {
+                            val path = uiState.originalImagePath
+                            if (path != null) {
+                                val file = File(path)
+                                if (file.exists()) {
+                                    val uri = android.net.Uri.fromFile(file).toString()
+                                    onNavigateToTranslate(uri)
+                                }
+                            }
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
-                    // Previous Page Button (animated via HorizontalPager)
-                    if (uiState.totalPages > 1) {
-                        IconButton(
-                            onClick = {
-                                val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(prev)
-                                }
-                            },
-                            enabled = uiState.currentPageIndex > 0
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.reader_prev_page),
-                                tint = if (uiState.currentPageIndex > 0) Color.White else Color.Gray,
-                                modifier = Modifier.size(26.dp)
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.translate_edit_title)
+                    )
+                }
+            }
+
+            // Bottom UI with Page Navigation & Original Switch
+            AnimatedVisibility(
+                visible = showUi,
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it }
+            ) {
+                BottomAppBar(
+                    containerColor = Color.Black.copy(alpha = 0.65f),
+                    contentColor = Color.White
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Previous Page Button (animated via HorizontalPager)
+                        if (uiState.totalPages > 1) {
+                            IconButton(
+                                onClick = {
+                                    val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(prev)
+                                    }
+                                },
+                                enabled = uiState.currentPageIndex > 0
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.reader_prev_page),
+                                    tint = if (uiState.currentPageIndex > 0) Color.White else Color.Gray,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(32.dp))
+                        }
+
+                        // Original Toggle Switch
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.reader_show_translated),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = showOriginal,
+                                onCheckedChange = { showOriginal = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                    uncheckedThumbColor = MaterialTheme.colorScheme.primary,
+                                    checkedTrackColor = Color.Gray,
+                                    uncheckedTrackColor = Color.Gray
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.reader_show_original),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.White
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(32.dp))
-                    }
 
-                    // Original Toggle Switch
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.reader_show_translated),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.White
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Switch(
-                            checked = showOriginal,
-                            onCheckedChange = { showOriginal = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.primary,
-                                checkedTrackColor = Color.Gray,
-                                uncheckedTrackColor = Color.Gray
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.reader_show_original),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.White
-                        )
-                    }
-
-                    // Next Page Button (animated via HorizontalPager)
-                    if (uiState.totalPages > 1) {
-                        IconButton(
-                            onClick = {
-                                val next = (pagerState.currentPage + 1).coerceAtMost((uiState.pages.size - 1).coerceAtLeast(0))
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(next)
-                                }
-                            },
-                            enabled = uiState.currentPageIndex < uiState.totalPages - 1
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.reader_next_page),
-                                tint = if (uiState.currentPageIndex < uiState.totalPages - 1) Color.White else Color.Gray,
-                                modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = 180f }
-                            )
+                        // Next Page Button (animated via HorizontalPager)
+                        if (uiState.totalPages > 1) {
+                            IconButton(
+                                onClick = {
+                                    val next = (pagerState.currentPage + 1).coerceAtMost((uiState.pages.size - 1).coerceAtLeast(0))
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(next)
+                                    }
+                                },
+                                enabled = uiState.currentPageIndex < uiState.totalPages - 1
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.reader_next_page),
+                                    tint = if (uiState.currentPageIndex < uiState.totalPages - 1) Color.White else Color.Gray,
+                                    modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = 180f }
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(32.dp))
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(32.dp))
                     }
                 }
             }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (showUi) 80.dp else 16.dp)
-        )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /**

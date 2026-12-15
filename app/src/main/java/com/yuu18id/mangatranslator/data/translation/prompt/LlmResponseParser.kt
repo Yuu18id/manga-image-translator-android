@@ -324,7 +324,7 @@ object LlmResponseParser {
 
         if (hasOnlyThinkContent(content)) {
             safeLogWarn("$providerName returned reasoning tokens only without translation output (len=${content.length}, blocks=${textBlocks.size})")
-            throw Exception("$providerName returned reasoning output only without translations. Try switching model or retrying.")
+            throw Exception("$providerName: Reasoning output only")
         }
 
         val resultBlocks = applyToBlocks(content, textBlocks)
@@ -333,12 +333,12 @@ object LlmResponseParser {
         if (translatedCount == 0 || (textBlocks.size == 1 && isRefusalResponse(resultBlocks[0].translatedText))) {
             if (isRefusalResponse(content)) {
                 safeLogWarn("$providerName refused translation request (blocks=${textBlocks.size}, respLen=${content.length})")
-                throw Exception("$providerName refused to translate this content (content/NSFW safety filter). Try another model or provider in Settings.")
+                throw Exception("$providerName: Blocked (NSFW/safety filter)")
             }
             if (translatedCount == 0) {
                 val lineCount = content.lines().count { it.isNotBlank() }
                 safeLogWarn("$providerName response failed to parse for ${textBlocks.size} blocks (respLines=$lineCount, respLen=${content.length})")
-                throw Exception("$providerName response could not be matched to ${textBlocks.size} text blocks. Try switching model or retrying.")
+                throw Exception("$providerName: Could not match ${textBlocks.size} blocks")
             }
         }
 

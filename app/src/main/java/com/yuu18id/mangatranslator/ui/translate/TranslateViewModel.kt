@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
 import kotlinx.coroutines.CancellationException
@@ -271,7 +272,12 @@ class TranslateViewModel @Inject constructor(
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     _progressState.update { it.copy(isTranslating = false, stageMessage = "Error detection") }
-                    _uiState.update { it.copy(error = e.message ?: "Detection failed", errorEventId = System.nanoTime()) }
+                    _uiState.update {
+                        it.copy(
+                            error = LlmErrorFormatter.formatThrowable(e),
+                            errorEventId = System.nanoTime()
+                        )
+                    }
                 }
                 return@launch
             }
@@ -291,7 +297,7 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = e.message ?: "Translation failed",
+                        error = LlmErrorFormatter.formatThrowable(e),
                         errorEventId = System.nanoTime()
                     )
                 }
@@ -368,7 +374,7 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = e.message ?: "Translation failed",
+                        error = LlmErrorFormatter.formatThrowable(e),
                         errorEventId = System.nanoTime()
                     )
                 }

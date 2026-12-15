@@ -269,117 +269,115 @@ fun RenderEditorDialog(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.typeset_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = stringResource(
+                                    if (isInpaintMode) R.string.typeset_action_inpaint_mode
+                                    else R.string.typeset_title
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    },
-                    actions = {
-                        if (originalBitmap != null) {
+                        },
+                        navigationIcon = {
                             IconButton(
-                                onClick = { showOriginalImage = !showOriginalImage }
-                            ) {
-                                Icon(
-                                    imageVector = if (showOriginalImage) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (showOriginalImage) stringResource(R.string.typeset_show_translated) else stringResource(R.string.typeset_show_original),
-                                    tint = if (showOriginalImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        if (canEnterInpaintMode) {
-                            FilledIconToggleButton(
-                                checked = isInpaintMode,
                                 enabled = !isApplyingInpaint,
-                                onCheckedChange = { enabled ->
-                                    isInpaintMode = enabled
-                                    inpaintErrorMessage = null
-                                    if (enabled) {
-                                        selectedBlockId = null
-                                        isAddBoxMode = false
-                                        isEyedropperActive = false
-                                        eyedropperSampledColor = null
-                                        showColorPicker = false
-                                        if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
-                                            inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
-                                        }
+                                onClick = {
+                                    if (isInpaintMode) {
+                                        isInpaintMode = false
+                                    } else {
+                                        onDismiss()
                                     }
                                 }
                             ) {
                                 Icon(
-                                    imageVector = if (isInpaintMode) Icons.Default.Check else Icons.Default.Brush,
-                                    contentDescription = stringResource(R.string.typeset_action_inpaint_mode)
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back)
                                 )
                             }
-                        }
+                        },
+                        actions = {
+                            if (originalBitmap != null) {
+                                IconButton(
+                                    onClick = { showOriginalImage = !showOriginalImage }
+                                ) {
+                                    Icon(
+                                        imageVector = if (showOriginalImage) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (showOriginalImage) stringResource(R.string.typeset_show_translated) else stringResource(R.string.typeset_show_original),
+                                        tint = if (showOriginalImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
 
-                        FilledIconToggleButton(
-                            checked = isAddBoxMode,
+                            if (!isInpaintMode) {
+                                IconButton(
+                                    onClick = {
+                                        blocks = mapInitialBlocks()
+                                        nextBlockId = initialBlocks.size + 1
+                                        selectedBlockId = null
+                                        pendingNewBlockId = null
+                                        isAddBoxMode = false
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.action_reset)
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+
+                    AnimatedVisibility(
+                        visible = !isInpaintMode && !isEyedropperActive,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        EditorToolStrip(
+                            isAddBoxMode = isAddBoxMode,
+                            canEnterInpaintMode = canEnterInpaintMode,
+                            hasSelection = selectedBlock != null,
                             enabled = !isApplyingInpaint,
-                            onCheckedChange = { enabled ->
-                                isAddBoxMode = enabled
-                                if (enabled) {
+                            onToggleAddBox = {
+                                val next = !isAddBoxMode
+                                isAddBoxMode = next
+                                if (next) {
                                     isInpaintMode = false
                                     selectedBlockId = null
                                     isEyedropperActive = false
                                     eyedropperSampledColor = null
                                     showColorPicker = false
                                 }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (isAddBoxMode) Icons.Default.Check else Icons.Default.AddBox,
-                                contentDescription = stringResource(R.string.typeset_action_add_box)
-                            )
-                        }
-
-                        if (selectedBlock != null && !isInpaintMode) {
-                            IconButton(
-                                onClick = {
-                                    blocks = blocks.filter { it.id != selectedBlockId }
-                                    selectedBlockId = null
-                                    pendingNewBlockId = null
-                                    isAddBoxMode = false
+                            },
+                            onEnterInpaint = {
+                                isInpaintMode = true
+                                inpaintErrorMessage = null
+                                selectedBlockId = null
+                                isAddBoxMode = false
+                                isEyedropperActive = false
+                                eyedropperSampledColor = null
+                                showColorPicker = false
+                                if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
+                                    inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.action_delete),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = {
-                                blocks = mapInitialBlocks()
-                                nextBlockId = initialBlocks.size + 1
+                            },
+                            onDeleteSelected = {
+                                blocks = blocks.filter { it.id != selectedBlockId }
                                 selectedBlockId = null
                                 pendingNewBlockId = null
                                 isAddBoxMode = false
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.action_reset)
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
+                        )
+                    }
+                }
             },
             bottomBar = {
                 if (isEyedropperActive) {
@@ -2334,6 +2332,141 @@ private fun InpaintModeBottomPanel(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EditorToolStrip(
+    isAddBoxMode: Boolean,
+    canEnterInpaintMode: Boolean,
+    hasSelection: Boolean,
+    enabled: Boolean,
+    onToggleAddBox: () -> Unit,
+    onEnterInpaint: () -> Unit,
+    onDeleteSelected: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EditorToolPill(
+                    icon = if (isAddBoxMode) Icons.Default.Check else Icons.Default.AddBox,
+                    label = stringResource(R.string.typeset_tool_add_box_short),
+                    selected = isAddBoxMode,
+                    enabled = enabled,
+                    onClick = onToggleAddBox
+                )
+
+                if (canEnterInpaintMode) {
+                    EditorToolPill(
+                        icon = Icons.Default.Brush,
+                        label = stringResource(R.string.typeset_tool_inpaint_short),
+                        selected = false,
+                        enabled = enabled,
+                        onClick = onEnterInpaint
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                AnimatedVisibility(
+                    visible = hasSelection,
+                    enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.92f)
+                ) {
+                    Surface(
+                        onClick = onDeleteSelected,
+                        enabled = enabled,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.action_delete),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        }
+    }
+}
+
+@Composable
+private fun EditorToolPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        },
+        border = BorderStroke(
+            1.dp,
+            if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

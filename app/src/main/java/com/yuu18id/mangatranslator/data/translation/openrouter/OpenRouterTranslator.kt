@@ -26,7 +26,7 @@ class OpenRouterTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.OPENROUTER).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("OpenRouter API Key is missing. Please set it in Settings.")
+            throw Exception("OpenRouter: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"

@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.gemini
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -56,7 +57,7 @@ class GeminiTranslator @Inject constructor(
         internal fun parseGeminiResponse(responseBody: String, json: Json = DEFAULT_JSON): String {
             val geminiResponse = json.decodeFromString<GeminiResponse>(responseBody)
             geminiResponse.promptFeedback?.blockReason?.takeIf { it.isNotBlank() }?.let { blockReason ->
-                throw Exception("Gemini blocked translation (blockReason=$blockReason)")
+                throw Exception("Gemini: Blocked ($blockReason)")
             }
             val candidate = geminiResponse.candidates?.firstOrNull()
             val text = candidate?.content?.parts.orEmpty()
@@ -65,7 +66,7 @@ class GeminiTranslator @Inject constructor(
             if (text.isBlank()) {
                 val reason = candidate?.finishReason
                 if (!reason.isNullOrBlank() && reason != "STOP") {
-                    throw Exception("Gemini blocked or stopped translation (finishReason=$reason)")
+                    throw Exception("Gemini: Stopped ($reason)")
                 }
             }
             return text
@@ -80,7 +81,7 @@ class GeminiTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.GEMINI).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("Gemini API Key is missing. Please configure it in Settings.")
+            throw Exception("Gemini: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
@@ -117,10 +118,10 @@ class GeminiTranslator @Inject constructor(
         val content = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body?.string() ?: ""
-                throw Exception("Gemini translation failed (${response.code}): $errBody")
+                throw Exception(LlmErrorFormatter.formatHttpError("Gemini", response.code, errBody))
             }
 
-            val responseBody = response.body?.string() ?: throw Exception("Empty response body from Gemini")
+            val responseBody = response.body?.string() ?: throw Exception("Gemini: Empty response")
             parseGeminiResponse(responseBody, json)
         }
 

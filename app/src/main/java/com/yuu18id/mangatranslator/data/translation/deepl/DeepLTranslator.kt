@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.deepl
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
@@ -52,7 +53,7 @@ class DeepLTranslator @Inject constructor(
 
         val rawApiKey = settingsRepository.getApiKey(TranslatorType.DEEPL).firstOrNull()?.trim()
         if (rawApiKey.isNullOrBlank()) {
-            throw Exception("DeepL API Key belum diisi. Buka Pengaturan untuk memasukkan API Key DeepL Anda.")
+            throw Exception("DeepL: API key not set")
         }
 
         val baseUrl = if (rawApiKey.endsWith(":fx", ignoreCase = true)) {
@@ -97,13 +98,7 @@ class DeepLTranslator @Inject constructor(
             val responseBody = response.body?.string() ?: ""
 
             if (!response.isSuccessful) {
-                val errorMsg = try {
-                    val errorObj = json.decodeFromString<DeepLResponse>(responseBody)
-                    errorObj.message ?: responseBody
-                } catch (e: Exception) {
-                    responseBody
-                }
-                throw Exception("DeepL Error (${response.code}): $errorMsg")
+                throw Exception(LlmErrorFormatter.formatHttpError("DeepL", response.code, responseBody))
             }
 
             json.decodeFromString<DeepLResponse>(responseBody)

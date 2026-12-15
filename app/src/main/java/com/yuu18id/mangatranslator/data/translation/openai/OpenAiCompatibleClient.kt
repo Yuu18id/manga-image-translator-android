@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.data.translation.openai
 
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -83,10 +84,10 @@ class OpenAiCompatibleClient @Inject constructor(
         return client.newCall(requestBuilder.build()).execute().use { response ->
             val responseBody = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                throw Exception("$providerName translation failed (${response.code}): $responseBody")
+                throw Exception(LlmErrorFormatter.formatHttpError(providerName, response.code, responseBody))
             }
             if (responseBody.isBlank()) {
-                throw Exception("Empty response body from $providerName")
+                throw Exception("$providerName: Empty response")
             }
             parseChatCompletionResponse(responseBody, providerName, DEFAULT_JSON)
         }
@@ -103,14 +104,17 @@ class OpenAiCompatibleClient @Inject constructor(
         ): String {
             val chatResponse = json.decodeFromString<ChatResponse>(responseBody)
             chatResponse.error?.message?.takeIf { it.isNotBlank() }?.let { errMsg ->
-                throw Exception("$providerName API error: $errMsg")
+                throw Exception(LlmErrorFormatter.formatProviderMessage(providerName, errMsg))
             }
             val firstChoice = chatResponse.choices.firstOrNull()
-                ?: throw Exception("$providerName returned no choices")
+                ?: throw Exception("$providerName: Empty response")
             val content = firstChoice.message?.content
             if (content.isNullOrBlank()) {
                 val reason = firstChoice.finish_reason ?: "unknown"
-                throw Exception("$providerName returned empty content (finish_reason=$reason)")
+                if (reason.contains("filter", ignoreCase = true) || reason.contains("safety", ignoreCase = true)) {
+                    throw Exception("$providerName: Blocked ($reason)")
+                }
+                throw Exception("$providerName: Empty response ($reason)")
             }
             return content
         }

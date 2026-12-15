@@ -65,7 +65,7 @@
     <string name="translate_edit_typeset">Edit Text &amp; Bubbles</string>
     <string name="translate_retranslate_text">Re-Translate</string>
     <string name="translate_retry_translation">Retry Translation</string>
-    <string name="translate_retry_checkpoint_hint">OCR &amp; cleanup saved — switch provider or retry translation without rescanning.</string>
+    <string name="translate_retry_checkpoint_hint">Scan saved. Switch provider or retry.</string>
     <string name="translate_rescan">Rescan</string>
     <string name="translate_full_rescan">Full Rescan</string>
     <string name="translate_initializing">Initializing AI models...</string>
@@ -142,6 +142,8 @@
     <string name="typeset_ocr_label">Original Text (OCR):</string>
     <string name="typeset_translated_label">Translated Text</string>
     <string name="typeset_action_add_box">Add Text Box</string>
+    <string name="typeset_tool_add_box_short">Add Box</string>
+    <string name="typeset_tool_inpaint_short">Inpaint</string>
     <string name="typeset_hint_add">Drag or tap on the page to place a new text box.</string>
     <string name="typeset_color_text_short">Text</string>
     <string name="typeset_bg_fill_short">BG</string>

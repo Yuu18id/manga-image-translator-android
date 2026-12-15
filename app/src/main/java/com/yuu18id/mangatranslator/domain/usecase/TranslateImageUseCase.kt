@@ -422,12 +422,10 @@ class TranslateImageUseCase @Inject constructor(
     }
 
     private fun formatPipelineError(t: Throwable): Pair<String, Exception> {
-        val errorMessage = if (t is OutOfMemoryError) {
+        if (t is OutOfMemoryError) {
             System.gc()
-            "Memori tidak mencukupi untuk memproses gambar (Out of Memory). Coba gunakan gambar dengan resolusi lebih kecil."
-        } else {
-            t.message ?: "Unknown error"
         }
+        val errorMessage = com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter.formatThrowable(t)
         val causeException = if (t is Exception) t else Exception(errorMessage, t)
         return errorMessage to causeException
     }

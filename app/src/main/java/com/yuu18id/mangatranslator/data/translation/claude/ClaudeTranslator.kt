@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.claude
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -63,7 +64,7 @@ class ClaudeTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.CLAUDE).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("Anthropic Claude API Key is missing. Please configure it in Settings.")
+            throw Exception("Claude: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
@@ -94,10 +95,10 @@ class ClaudeTranslator @Inject constructor(
         val content = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body?.string() ?: ""
-                throw Exception("Claude translation failed (${response.code}): $errBody")
+                throw Exception(LlmErrorFormatter.formatHttpError("Claude", response.code, errBody))
             }
 
-            val responseBody = response.body?.string() ?: throw Exception("Empty response from Claude")
+            val responseBody = response.body?.string() ?: throw Exception("Claude: Empty response")
             parseClaudeResponse(responseBody, json)
         }
 

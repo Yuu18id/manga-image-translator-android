@@ -26,7 +26,7 @@ class GlmTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.GLM).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("Zhipu AI (GLM) API Key is missing. Please configure it in Settings.")
+            throw Exception("GLM: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"

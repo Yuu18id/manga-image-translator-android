@@ -65,7 +65,7 @@
     <string name="translate_edit_typeset">写植を編集</string>
     <string name="translate_retranslate_text">テキスト再翻訳</string>
     <string name="translate_retry_translation">翻訳のみ再試行</string>
-    <string name="translate_retry_checkpoint_hint">OCRと背景修復は保存済みです。スキャンせず翻訳のみ再試行できます。</string>
+    <string name="translate_retry_checkpoint_hint">スキャン保存済み。設定変更や再試行ができます。</string>
     <string name="translate_rescan">再スキャン</string>
     <string name="translate_full_rescan">完全再スキャン</string>
     <string name="translate_initializing">準備中...</string>
@@ -142,6 +142,8 @@
     <string name="typeset_ocr_label">原文 (OCR):</string>
     <string name="typeset_translated_label">翻訳テキスト</string>
     <string name="typeset_action_add_box">テキストボックス追加</string>
+    <string name="typeset_tool_add_box_short">枠を追加</string>
+    <string name="typeset_tool_inpaint_short">消去修正</string>
     <string name="typeset_hint_add">画像上をドラッグまたはタップしてテキストボックスを追加します。</string>
     <string name="typeset_color_text_short">文字</string>
     <string name="typeset_bg_fill_short">背景</string>

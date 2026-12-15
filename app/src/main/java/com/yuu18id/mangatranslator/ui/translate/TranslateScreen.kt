@@ -1,7 +1,5 @@
 package com.yuu18id.mangatranslator.ui.translate
 
-import android.content.Intent
-import android.graphics.Bitmap
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -29,70 +27,31 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.io.File
-import java.io.FileOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TranslateScreen(
     imageUri: String? = null,
     viewModel: TranslateViewModel = hiltViewModel(),
-    onNavigateBack: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {}
+    onNavigateBack: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
-    val coroutineScope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
 
     LaunchedEffect(imageUri) {
         if (!imageUri.isNullOrBlank()) {
             viewModel.setImageUri(android.net.Uri.parse(imageUri))
-        }
-    }
-
-    LaunchedEffect(uiState.error, uiState.errorEventId) {
-        uiState.error?.let {
-            snackbarHostState.showSnackbar(it)
-        }
-    }
-
-    fun shareTranslatedImage() {
-        coroutineScope.launch(Dispatchers.IO) {
-            val bitmap = viewModel.getTranslatedBitmap() ?: return@launch
-            val shareDir = File(context.cacheDir, "share").apply { if (!exists()) mkdirs() }
-            try {
-                // Clean up previous temporary share files to prevent cache accumulation
-                shareDir.listFiles { _, name -> name.startsWith("share_translated_") }?.forEach { it.delete() }
-            } catch (_: Throwable) {}
-            val file = File(shareDir, "share_translated_${System.currentTimeMillis()}.png")
-            FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newRawUri(null, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            kotlinx.coroutines.withContext(Dispatchers.Main) {
-                context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.action_share)))
-            }
         }
     }
 
@@ -108,7 +67,9 @@ fun TranslateScreen(
                                 stringResource(R.string.translate_title)
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
@@ -120,37 +81,22 @@ fun TranslateScreen(
                         }
                     },
                     actions = {
-                        if (!progressState.isTranslating) {
-                            if (uiState.translatedImage != null) {
-                                IconButton(onClick = { shareTranslatedImage() }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = stringResource(R.string.action_share)
-                                    )
-                                }
+                        if (!progressState.isTranslating &&
+                            (uiState.translatedImage != null || uiState.canFastRetranslate)
+                        ) {
+                            IconButton(onClick = viewModel::startTranslation) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = stringResource(R.string.translate_full_rescan)
+                                )
                             }
-                            if (uiState.translatedImage != null || uiState.canFastRetranslate) {
-                                IconButton(onClick = viewModel::startTranslation) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = stringResource(R.string.translate_full_rescan)
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(onClick = onNavigateToSettings) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = stringResource(R.string.nav_settings)
-                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface
                     )
                 )
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) }
+            }
         ) { paddingValues ->
             Column(
                 modifier = Modifier
@@ -184,16 +130,17 @@ fun TranslateScreen(
                     onToggleReviewMode = viewModel::toggleReviewMode
                 )
 
-                // 3. Progress Card or Retry-Checkpoint Info Banner
+                // 3. Progress Card or Single In-App Error Banner
                 if (progressState.isTranslating) {
                     TranslationProgressCard(
                         stage = progressState.currentStage,
                         progress = progressState.progress,
                         message = progressState.stageMessage
                     )
-                } else if (uiState.hasRetryCheckpoint && uiState.error != null) {
-                    TranslationRetryCheckpointBanner(
+                } else if (uiState.error != null) {
+                    TranslationErrorBanner(
                         errorMessage = uiState.error!!,
+                        showCheckpointHint = uiState.hasRetryCheckpoint,
                         onDismiss = viewModel::clearError
                     )
                 }
@@ -763,13 +710,14 @@ fun TranslationProgressCard(
 }
 
 @Composable
-fun TranslationRetryCheckpointBanner(
+fun TranslationErrorBanner(
     errorMessage: String,
+    showCheckpointHint: Boolean,
     onDismiss: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -798,11 +746,15 @@ fun TranslationRetryCheckpointBanner(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = stringResource(R.string.translate_retry_checkpoint_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                )
+                if (showCheckpointHint) {
+                    Text(
+                        text = stringResource(R.string.translate_retry_checkpoint_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             IconButton(
                 onClick = onDismiss,

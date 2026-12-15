@@ -161,8 +161,7 @@ fun AppNavigation(initialImageUri: android.net.Uri? = null) {
                 } else null
                 TranslateScreen(
                     imageUri = imageUri,
-                    onNavigateBack = { navController.popBackStack() },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
             composable(Screen.Batch.route) {

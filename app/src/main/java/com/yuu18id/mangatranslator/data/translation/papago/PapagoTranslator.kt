@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.papago
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -51,7 +52,7 @@ class PapagoTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.PAPAGO).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("Papago API Key/Credentials are missing")
+            throw Exception("Papago: API key not set")
         }
 
         // Assume key format is "clientId:clientSecret"
@@ -85,9 +86,9 @@ class PapagoTranslator @Inject constructor(
                         val translatedText = client.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
                                 val errBody = response.body?.string() ?: ""
-                                throw Exception("Papago translation failed (${response.code}): $errBody")
+                                throw Exception(LlmErrorFormatter.formatHttpError("Papago", response.code, errBody))
                             }
-                            val responseBody = response.body?.string() ?: throw Exception("Empty response body from Papago")
+                            val responseBody = response.body?.string() ?: throw Exception("Papago: Empty response")
                             val papagoResponse = json.decodeFromString<PapagoResponse>(responseBody)
                             papagoResponse.message?.result?.translatedText ?: ""
                         }

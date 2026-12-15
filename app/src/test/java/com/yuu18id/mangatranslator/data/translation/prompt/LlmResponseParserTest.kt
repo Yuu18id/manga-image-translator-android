@@ -288,7 +288,7 @@ class LlmResponseParserTest {
             )
             fail("Expected unparseable format exception")
         } catch (e: Exception) {
-            assertTrue(e.message?.contains("could not be matched") == true)
+            assertTrue(e.message?.contains("Could not match", ignoreCase = true) == true)
         }
     }
 }

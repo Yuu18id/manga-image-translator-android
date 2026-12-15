@@ -65,7 +65,7 @@
     <string name="translate_edit_typeset">编辑排版</string>
     <string name="translate_retranslate_text">重新翻译文本</string>
     <string name="translate_retry_translation">仅重试翻译</string>
-    <string name="translate_retry_checkpoint_hint">OCR 与背景修复已保存，可直接切换引擎或重试翻译，无需重新扫描。</string>
+    <string name="translate_retry_checkpoint_hint">已保存扫描结果，可直接更换引擎或重试。</string>
     <string name="translate_rescan">重新扫描</string>
     <string name="translate_full_rescan">完全重新扫描</string>
     <string name="translate_initializing">正在初始化 AI 模型...</string>
@@ -142,6 +142,8 @@
     <string name="typeset_ocr_label">原文识别 (OCR)：</string>
     <string name="typeset_translated_label">翻译文本</string>
     <string name="typeset_action_add_box">添加文本框</string>
+    <string name="typeset_tool_add_box_short">加框</string>
+    <string name="typeset_tool_inpaint_short">修图</string>
     <string name="typeset_hint_add">在图像上拖动或点击即可添加新的文本框。</string>
     <string name="typeset_color_text_short">文字</string>
     <string name="typeset_bg_fill_short">背景</string>

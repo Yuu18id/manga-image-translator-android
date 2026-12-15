@@ -65,7 +65,7 @@
     <string name="translate_edit_typeset">Edit Teks &amp; Balon</string>
     <string name="translate_retranslate_text">Terjemahkan Ulang</string>
     <string name="translate_retry_translation">Ulangi Terjemahan</string>
-    <string name="translate_retry_checkpoint_hint">OCR &amp; pembersihan gambar tersimpan — ganti provider atau ulangi terjemahan tanpa scan ulang.</string>
+    <string name="translate_retry_checkpoint_hint">Scan tersimpan. Ganti provider atau coba lagi.</string>
     <string name="translate_rescan">Scan Ulang</string>
     <string name="translate_full_rescan">Pindai Ulang Penuh</string>
     <string name="translate_initializing">Menyiapkan model AI...</string>
@@ -142,6 +142,8 @@
     <string name="typeset_ocr_label">Teks Asli (OCR):</string>
     <string name="typeset_translated_label">Teks Terjemahan</string>
     <string name="typeset_action_add_box">Tambah Textbox</string>
+    <string name="typeset_tool_add_box_short">Tambah Box</string>
+    <string name="typeset_tool_inpaint_short">Inpaint</string>
     <string name="typeset_hint_add">Seret atau ketuk pada gambar untuk menambah textbox baru.</string>
     <string name="typeset_color_text_short">Teks</string>
     <string name="typeset_bg_fill_short">Latar</string>

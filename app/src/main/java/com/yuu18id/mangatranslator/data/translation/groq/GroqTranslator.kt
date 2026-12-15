@@ -26,7 +26,7 @@ class GroqTranslator @Inject constructor(
 
         val apiKey = settingsRepository.getApiKey(TranslatorType.GROQ).firstOrNull()?.trim()
         if (apiKey.isNullOrBlank()) {
-            throw Exception("Groq API Key is missing. Please configure it in Settings.")
+            throw Exception("Groq: API key not set")
         }
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
