@@ -218,4 +218,112 @@ class HayaiOcrEngineTest {
         assertTrue("Overlapping bisection should overlap slightly around the valley", chunks[0].bottom > chunks[1].top)
         assertTrue(chunks[0].top < chunks[1].top)
     }
+
+    @Test
+    fun planDenseMaskChunks_splitsPackedMultiColumnOutlinedBlockAcrossShallowValleys() {
+        // Mirrors dense CG 7-column layout (219x307) where comic_text_mask outlines keep valleys at 19%-65% of column peaks
+        val width = 219
+        val height = 307
+        val rowCounts = IntArray(height) { if (it in 5..302) 150 else 0 }
+        val colCounts = IntArray(width) { 280 }
+        for (x in 0..8) colCounts[x] = 0
+        for (x in 215 until width) colCounts[x] = 0
+        val valleys = listOf(38 to 195, 69 to 91, 98 to 113, 127 to 78, 157 to 82, 187 to 36)
+        for ((center, valleyVal) in valleys) {
+            colCounts[center - 2] = (valleyVal + 65).coerceAtMost(280)
+            colCounts[center - 1] = valleyVal + 20
+            colCounts[center] = valleyVal
+            colCounts[center + 1] = valleyVal + 20
+            colCounts[center + 2] = (valleyVal + 65).coerceAtMost(280)
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = false // even when aspect-ratio heuristic marks false, column structure drives vertical R->L splits
+        )
+
+        assertTrue("Expected 3..4 right-to-left vertical chunks for 7 packed columns, got ${chunks.size}", chunks.size in 3..5)
+        assertTrue(chunks.all { it.isVertical })
+        for (i in 0 until chunks.size - 1) {
+            assertTrue("Chunks must progress right-to-left", chunks[i].left > chunks[i + 1].left)
+            // Overlap around internal valley cuts must stay tiny (<= 6px) so adjacent glyphs are not sliced in half
+            val overlap = chunks[i + 1].right - chunks[i].left
+            assertTrue("Internal overlap too large ($overlap px)", overlap in 0..6)
+        }
+    }
+
+    @Test
+    fun planDenseMaskChunks_doesNotSplitSingleBoldVerticalColumnHorizontallyMidText() {
+        val width = 120
+        val height = 260
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width)
+        for (x in 35..85) colCounts[x] = 180 // single 51px wide bold column
+        // Simulated 4 stacked vertical characters (each 46px tall) with gaps between characters
+        for (r in listOf(15..60, 75..120, 135..180, 195..240)) {
+            for (y in r) rowCounts[y] = 48
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = true
+        )
+
+        assertTrue("Single vertical column of square chars must stay unsplit, got ${chunks.size}", chunks.isEmpty())
+    }
+
+    @Test
+    fun planDenseMaskChunks_prefersVerticalColumnSplitOverAlignedCharRowGapsInTallTwoColumnBlock() {
+        val width = 130
+        val height = 360
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width)
+        // Two packed vertical columns (15..55 and 60..100) touching slightly at x=56..59, activeArea > 26k
+        for (x in 15..100) colCounts[x] = 240
+        for (x in 56..59) colCounts[x] = 75
+        // Characters happen to align horizontally across both columns (5 char rows)
+        for (r in listOf(20..65, 80..125, 140..185, 200..245, 260..325)) {
+            for (y in r) rowCounts[y] = 85
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = true
+        )
+
+        assertEquals(2, chunks.size)
+        assertTrue("Tall 2-column block must split vertically R->L rather than horizontally across char rows", chunks.all { it.isVertical })
+        assertTrue(chunks[0].left > chunks[1].left)
+    }
+
+    @Test
+    fun planDenseMaskChunks_keepsCompactActiveTextAreaSinglePassEvenWhenPaddedCropIsLarger() {
+        val width = 120
+        val height = 280
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width)
+        for (x in 15..100) colCounts[x] = 180
+        for (r in listOf(20..65, 80..125, 140..185, 200..245)) {
+            for (y in r) rowCounts[y] = 85
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = true
+        )
+
+        assertTrue("Active text box <= 26k px should run in crisp single pass, got ${chunks.size}", chunks.isEmpty())
+    }
 }
