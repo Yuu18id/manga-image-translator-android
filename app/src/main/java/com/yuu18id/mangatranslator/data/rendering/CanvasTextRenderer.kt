@@ -243,11 +243,11 @@ class CanvasTextRenderer @Inject constructor(
                 bounds.height() / 3f
             }
 
-            val customConfig = if (block.customAlignment != null) {
-                config.copy(alignment = block.customAlignment)
-            } else {
-                config
-            }
+            val effectiveDisableBorder = !block.isOutlineEffective(config.disableFontBorder)
+            val customConfig = config.copy(
+                alignment = block.customAlignment ?: config.alignment,
+                disableFontBorder = effectiveDisableBorder
+            )
 
             val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
             val blockFontFamily = block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
@@ -302,11 +302,11 @@ class CanvasTextRenderer @Inject constructor(
                 val currentSize = c.layoutResult.fontSize
                 // Only harmonize upwards if within 4.0pt of median, NEVER downscale
                 if (currentSize < medianFontSize && (medianFontSize - currentSize) <= 4.0f) {
-                    val candidateConfig = if (c.block.customAlignment != null) {
-                        config.copy(alignment = c.block.customAlignment)
-                    } else {
-                        config
-                    }
+                    val candidateDisableBorder = !c.block.isOutlineEffective(config.disableFontBorder)
+                    val candidateConfig = config.copy(
+                        alignment = c.block.customAlignment ?: config.alignment,
+                        disableFontBorder = candidateDisableBorder
+                    )
                     val harmonized = layoutEngine.layoutWithFontSize(
                         text = c.textToRender,
                         targetWidth = c.bounds.width(),
@@ -318,7 +318,7 @@ class CanvasTextRenderer @Inject constructor(
                         fontStyle = c.block.customFontStyle ?: CustomFontStyle.NORMAL,
                         fontFamily = c.block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
                     )
-                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), config.disableFontBorder)) {
+                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder)) {
                         Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
                         c.layoutResult = harmonized
                     } else {
@@ -388,10 +388,11 @@ class CanvasTextRenderer @Inject constructor(
             }
 
             val effectiveAlignment = block.customAlignment ?: config.alignment
+            val effectiveDisableBorder = !block.isOutlineEffective(config.disableFontBorder)
             if (isVertical) {
-                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, config, fontFallback)
+                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveDisableBorder, fontFallback)
             } else {
-                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, config.disableFontBorder, fontFallback)
+                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, effectiveDisableBorder, fontFallback)
             }
 
             canvas.restore()
@@ -408,6 +409,7 @@ class CanvasTextRenderer @Inject constructor(
                     customFontStyle = matchingCandidate.block.customFontStyle ?: CustomFontStyle.NORMAL,
                     customFontFamily = matchingCandidate.block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS,
                     customTextColor = matchingCandidate.block.customTextColor,
+                    customOutlineEnabled = matchingCandidate.block.customOutlineEnabled,
                     isManualBounds = true
                 )
             } else {
@@ -596,7 +598,7 @@ class CanvasTextRenderer @Inject constructor(
         bounds: RectF,
         textPaint: Paint,
         strokePaint: Paint,
-        config: RenderConfig,
+        disableFontBorder: Boolean = false,
         fontFallback: TextFontFallback? = null
     ) {
         MangaTextDrawHelper.drawVerticalText(
@@ -605,7 +607,7 @@ class CanvasTextRenderer @Inject constructor(
             bounds = bounds,
             textPaint = textPaint,
             strokePaint = strokePaint,
-            disableFontBorder = config.disableFontBorder,
+            disableFontBorder = disableFontBorder,
             fontFallback = fontFallback
         )
     }

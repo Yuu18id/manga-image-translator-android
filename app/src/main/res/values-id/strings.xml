@@ -145,6 +145,10 @@
     <string name="typeset_bg_fill_short">Latar</string>
     <string name="typeset_bg_picker_title">Warna Latar Box</string>
     <string name="typeset_bg_transparent">Tanpa Latar (Transparan)</string>
+    <string name="typeset_outline_short">Outline</string>
+    <string name="typeset_outline_label">Outline Teks</string>
+    <string name="typeset_outline_enable">Aktifkan outline teks</string>
+    <string name="typeset_outline_disable">Nonaktifkan outline teks</string>
 
     <!-- Layar Galeri -->
     <string name="gallery_title">Galeri</string>

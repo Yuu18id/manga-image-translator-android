@@ -8,8 +8,12 @@ import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.domain.model.TextBlock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -296,5 +300,57 @@ class RenderEditorStateTest {
         val uncasedJapanese = mixed.copy(translatedText = "ドン！")
         assertFalse(uncasedJapanese.isAllUppercase())
         assertFalse(uncasedJapanese.isAllLowercase())
+    }
+
+    @Test
+    fun outlineToggle_roundTripsThroughTextBlockDtoAndPreservesLegacyDefaults() {
+        val json = Json { ignoreUnknownKeys = true }
+
+        val enabledByDefault = EditableRenderBlock(
+            id = 11,
+            originalText = "こんにちは",
+            translatedText = "Hello",
+            bounds = RectF(0f, 0f, 180f, 90f)
+        )
+        assertTrue(enabledByDefault.isOutlineEnabled)
+
+        val disabledBlock = enabledByDefault.copy(isOutlineEnabled = false)
+        val domainDisabled = disabledBlock.toTextBlock()
+        assertEquals(false, domainDisabled.customOutlineEnabled)
+        assertFalse(domainDisabled.isOutlineEffective(disableFontBorder = false))
+        assertFalse(domainDisabled.isOutlineEffective(disableFontBorder = true))
+
+        val encoded = json.encodeToString(listOf(TextBlockDto.fromDomain(domainDisabled)))
+        val decoded = json.decodeFromString<List<TextBlockDto>>(encoded).single().toDomain()
+        assertEquals(false, decoded.customOutlineEnabled)
+        assertFalse(EditableRenderBlock.fromTextBlock(11, decoded).isOutlineEnabled)
+
+        // Legacy DTO JSON without customOutlineEnabled field must default to enabled
+        val legacyJson = """[{"text":"こんにちは","translatedText":"Hello","left":0.0,"top":0.0,"right":180.0,"bottom":90.0}]"""
+        val legacyDomain = json.decodeFromString<List<TextBlockDto>>(legacyJson).single().toDomain()
+        assertNull(legacyDomain.customOutlineEnabled)
+        assertTrue(legacyDomain.isOutlineEffective(disableFontBorder = false))
+        assertFalse(legacyDomain.isOutlineEffective(disableFontBorder = true))
+        assertTrue(EditableRenderBlock.fromTextBlock(12, legacyDomain).isOutlineEnabled)
+
+        // Manual block defaults to outline enabled and respects explicit false
+        val manualDefault = EditableRenderBlock.createManualBlock(
+            id = 13,
+            bounds = RectF(10f, 10f, 120f, 60f)
+        )
+        assertTrue(manualDefault.isOutlineEnabled)
+
+        // TextBlock equality & hashCode account for customOutlineEnabled
+        val blockFalseCopy = domainDisabled.copy(customOutlineEnabled = false)
+        val blockTrue = domainDisabled.copy(customOutlineEnabled = true)
+        val blockNull = domainDisabled.copy(customOutlineEnabled = null)
+        assertEquals(domainDisabled, blockFalseCopy)
+        assertEquals(domainDisabled.hashCode(), blockFalseCopy.hashCode())
+        assertNotEquals(domainDisabled, blockTrue)
+        assertNotEquals(domainDisabled, blockNull)
+        assertNotEquals(blockTrue, blockNull)
+        assertNotEquals(domainDisabled.hashCode(), blockTrue.hashCode())
+        assertEquals(0f, decoded.boundingBox.left, 0.01f)
+        assertEquals(180f, decoded.boundingBox.right, 0.01f)
     }
 }

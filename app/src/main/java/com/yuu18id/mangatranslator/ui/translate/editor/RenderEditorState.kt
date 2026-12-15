@@ -25,6 +25,7 @@ data class EditableRenderBlock(
     val customFontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS,
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
+    val isOutlineEnabled: Boolean = true,
     val isVertical: Boolean = false,
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
@@ -214,12 +215,17 @@ data class EditableRenderBlock(
             customFontFamily = customFontFamily,
             customTextColor = customTextColor,
             customBgColor = customBgColor,
-            isManualBounds = true
+            isManualBounds = true,
+            customOutlineEnabled = isOutlineEnabled
         )
     }
 
     companion object {
-        fun fromTextBlock(id: Int, block: TextBlock): EditableRenderBlock {
+        fun fromTextBlock(
+            id: Int,
+            block: TextBlock,
+            defaultDisableFontBorder: Boolean = false
+        ): EditableRenderBlock {
             val b = if (block.boundingBox.width() > 0 && block.boundingBox.height() > 0) {
                 block.boundingBox
             } else {
@@ -238,6 +244,7 @@ data class EditableRenderBlock(
                 customFontFamily = block.customFontFamily ?: CustomFontFamily.WILD_WORDS,
                 customTextColor = block.customTextColor,
                 customBgColor = block.customBgColor,
+                isOutlineEnabled = block.isOutlineEffective(defaultDisableFontBorder),
                 isVertical = block.isVertical,
                 language = block.language,
                 fgColor = block.fgColor,
@@ -305,7 +312,8 @@ data class EditableRenderBlock(
             bounds: RectF,
             language: Language? = null,
             customBgColor: Int? = Color.WHITE,
-            customTextColor: Int? = null
+            customTextColor: Int? = null,
+            isOutlineEnabled: Boolean = true
         ): EditableRenderBlock {
             val cjkLangs = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
             val isVert = bounds.height() > bounds.width() * 1.3f && language in cjkLangs
@@ -317,7 +325,8 @@ data class EditableRenderBlock(
                 isVertical = isVert,
                 language = language,
                 customTextColor = customTextColor,
-                customBgColor = customBgColor
+                customBgColor = customBgColor,
+                isOutlineEnabled = isOutlineEnabled
             )
         }
     }

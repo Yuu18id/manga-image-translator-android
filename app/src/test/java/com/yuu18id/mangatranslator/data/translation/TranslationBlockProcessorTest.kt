@@ -12,6 +12,7 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -222,5 +223,42 @@ class TranslationBlockProcessorTest {
         assertEquals("Translated", result[0].translatedText)
         assertEquals("Manual caption", result[1].translatedText)
         assertTrue(result[1].isManualBounds)
+    }
+
+    @Test
+    fun translateAndVerify_preservesCustomOutlineSettingAcrossRetranslation() = runBlocking {
+        val fakeTranslator = object : CloudTranslator {
+            override suspend fun translate(
+                textBlocks: List<TextBlock>,
+                config: TranslatorConfig
+            ): List<TextBlock> {
+                return textBlocks.map { it.copy(translatedText = "Retranslated") }
+            }
+
+            override fun isAvailable(): Boolean = true
+        }
+
+        val input = listOf(
+            block("了解", customFontSize = 32f).copy(customOutlineEnabled = false),
+            block("はい").copy(customOutlineEnabled = true)
+        )
+        val config = TranslatorConfig(
+            translatorType = TranslatorType.DEEPL,
+            targetLang = Language.ENG,
+            sourceLang = Language.JPN
+        )
+
+        val result = createProcessor().translateAndVerify(
+            blocks = input,
+            translator = fakeTranslator,
+            config = config,
+            clearCustomFontSize = true
+        )
+
+        assertNull(result[0].customFontSize)
+        assertEquals(false, result[0].customOutlineEnabled)
+        assertFalse(result[0].isOutlineEffective())
+        assertEquals(true, result[1].customOutlineEnabled)
+        assertTrue(result[1].isOutlineEffective())
     }
 }

@@ -231,5 +231,45 @@ class CanvasTextRendererFallbackTest {
                 disableFontBorder = false
             )
         )
+
+        // Borderline bubble where removing stroke allowance unlocks harmonized layout
+        val borderline = LayoutResult(
+            lines = listOf("FIT"),
+            fontSize = 20f,
+            totalWidth = 96f,
+            totalHeight = 24f,
+            lineHeights = listOf(24f)
+        )
+        assertFalse(
+            "With outline enabled, stroke allowance reduces available width so borderline text is rejected",
+            CanvasTextRenderer.canApplyHarmonizedLayout(
+                harmonized = borderline,
+                targetWidth = 100f,
+                targetHeight = 80f,
+                disableFontBorder = false
+            )
+        )
+        assertTrue(
+            "With outline disabled, zero stroke allowance permits borderline harmonized layout",
+            CanvasTextRenderer.canApplyHarmonizedLayout(
+                harmonized = borderline,
+                targetWidth = 100f,
+                targetHeight = 80f,
+                disableFontBorder = true
+            )
+        )
+    }
+
+    @Test
+    fun isOutlineEffective_prefersPerBlockSettingOverGlobalDefault() {
+        val base = TextBlock(
+            lines = emptyList(),
+            text = "hi",
+            boundingBox = RectF(0f, 0f, 50f, 30f)
+        )
+        assertTrue(base.copy(customOutlineEnabled = null).isOutlineEffective(disableFontBorder = false))
+        assertFalse(base.copy(customOutlineEnabled = null).isOutlineEffective(disableFontBorder = true))
+        assertFalse(base.copy(customOutlineEnabled = false).isOutlineEffective(disableFontBorder = false))
+        assertTrue(base.copy(customOutlineEnabled = true).isOutlineEffective(disableFontBorder = true))
     }
 }

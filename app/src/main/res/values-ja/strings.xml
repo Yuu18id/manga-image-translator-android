@@ -145,6 +145,10 @@
     <string name="typeset_bg_fill_short">背景</string>
     <string name="typeset_bg_picker_title">背景色</string>
     <string name="typeset_bg_transparent">なし（透明）</string>
+    <string name="typeset_outline_short">縁取り</string>
+    <string name="typeset_outline_label">文字の縁取り</string>
+    <string name="typeset_outline_enable">文字の縁取りを有効にする</string>
+    <string name="typeset_outline_disable">文字の縁取りを無効にする</string>
 
     <!-- Gallery Screen -->
     <string name="gallery_title">ギャラリー</string>

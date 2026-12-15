@@ -22,7 +22,8 @@ data class TextBlock(
     val customFontFamily: CustomFontFamily? = null,
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
-    val isManualBounds: Boolean = false
+    val isManualBounds: Boolean = false,
+    val customOutlineEnabled: Boolean? = null
 ) {
     fun mergedBoundingBox(): RectF {
         if (isManualBounds || lines.isEmpty()) return boundingBox
@@ -68,6 +69,10 @@ data class TextBlock(
         return computeContrastingStrokeColor(textColor)
     }
 
+    fun isOutlineEffective(disableFontBorder: Boolean = false): Boolean {
+        return customOutlineEnabled ?: !disableFontBorder
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -91,6 +96,7 @@ data class TextBlock(
         if (customTextColor != other.customTextColor) return false
         if (customBgColor != other.customBgColor) return false
         if (isManualBounds != other.isManualBounds) return false
+        if (customOutlineEnabled != other.customOutlineEnabled) return false
 
         return true
     }
@@ -113,6 +119,7 @@ data class TextBlock(
         result = 31 * result + (customTextColor?.hashCode() ?: 0)
         result = 31 * result + (customBgColor?.hashCode() ?: 0)
         result = 31 * result + isManualBounds.hashCode()
+        result = 31 * result + (customOutlineEnabled?.hashCode() ?: 0)
         return result
     }
 }

@@ -145,6 +145,10 @@
     <string name="typeset_bg_fill_short">背景</string>
     <string name="typeset_bg_picker_title">背景填充</string>
     <string name="typeset_bg_transparent">无背景（透明）</string>
+    <string name="typeset_outline_short">描边</string>
+    <string name="typeset_outline_label">文字描边</string>
+    <string name="typeset_outline_enable">开启文字描边</string>
+    <string name="typeset_outline_disable">关闭文字描边</string>
 
     <!-- 图库屏幕 -->
     <string name="gallery_title">图库</string>

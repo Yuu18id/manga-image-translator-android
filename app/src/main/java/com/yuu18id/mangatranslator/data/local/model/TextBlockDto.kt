@@ -27,7 +27,8 @@ data class TextBlockDto(
     val customBgColor: Int? = null,
     val fgColor: List<Int> = listOf(0, 0, 0),
     val bgColor: List<Int> = listOf(255, 255, 255),
-    val isManualBounds: Boolean = false
+    val isManualBounds: Boolean = false,
+    val customOutlineEnabled: Boolean? = null
 ) {
     fun toDomain(): TextBlock = TextBlock(
         lines = emptyList(),
@@ -45,7 +46,8 @@ data class TextBlockDto(
         customFontFamily = customFontFamily?.let { runCatching { CustomFontFamily.valueOf(it) }.getOrNull() },
         customTextColor = customTextColor,
         customBgColor = customBgColor,
-        isManualBounds = isManualBounds
+        isManualBounds = isManualBounds,
+        customOutlineEnabled = customOutlineEnabled
     )
 
     companion object {
@@ -67,7 +69,8 @@ data class TextBlockDto(
             customBgColor = block.customBgColor,
             fgColor = block.fgColor.toList(),
             bgColor = block.bgColor.toList(),
-            isManualBounds = block.isManualBounds
+            isManualBounds = block.isManualBounds,
+            customOutlineEnabled = block.customOutlineEnabled
         )
     }
 }

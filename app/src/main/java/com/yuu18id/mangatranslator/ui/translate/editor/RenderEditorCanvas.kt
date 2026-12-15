@@ -71,7 +71,8 @@ private data class LayoutCacheKey(
     val customFontSize: Float?,
     val customAlignment: TextAlignment,
     val customFontStyle: CustomFontStyle,
-    val customFontFamily: CustomFontFamily
+    val customFontFamily: CustomFontFamily,
+    val isOutlineEnabled: Boolean
 )
 
 private enum class CanvasDragMode {
@@ -615,7 +616,8 @@ fun RenderEditorCanvas(
                                 customFontSize = block.customFontSize,
                                 customAlignment = block.customAlignment,
                                 customFontStyle = block.customFontStyle,
-                                customFontFamily = block.customFontFamily
+                                customFontFamily = block.customFontFamily,
+                                isOutlineEnabled = block.isOutlineEnabled
                             )
 
                             val cached = layoutCache[block.id]
@@ -624,7 +626,8 @@ fun RenderEditorCanvas(
                             } else {
                                 val renderConfig = RenderConfig(
                                     alignment = block.customAlignment,
-                                    direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL
+                                    direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
+                                    disableFontBorder = !block.isOutlineEnabled
                                 )
                                 val computed = if (block.customFontSize != null) {
                                     layoutEngine.layoutWithFontSize(
@@ -662,9 +665,26 @@ fun RenderEditorCanvas(
                                 strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
 
                                 if (isEffectiveVertical) {
-                                    drawVerticalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint, blockFallback)
+                                    drawVerticalTextOnCanvas(
+                                        canvas = nativeCanvas,
+                                        layoutResult = layoutResult,
+                                        bounds = b,
+                                        textPaint = fillPaint,
+                                        strokePaint = strokePaint,
+                                        disableFontBorder = !block.isOutlineEnabled,
+                                        fontFallback = blockFallback
+                                    )
                                 } else {
-                                    drawHorizontalTextOnCanvas(nativeCanvas, layoutResult, b, fillPaint, strokePaint, block.customAlignment, blockFallback)
+                                    drawHorizontalTextOnCanvas(
+                                        canvas = nativeCanvas,
+                                        layoutResult = layoutResult,
+                                        bounds = b,
+                                        textPaint = fillPaint,
+                                        strokePaint = strokePaint,
+                                        alignment = block.customAlignment,
+                                        disableFontBorder = !block.isOutlineEnabled,
+                                        fontFallback = blockFallback
+                                    )
                                 }
                             }
                         }
@@ -934,6 +954,7 @@ private fun drawHorizontalTextOnCanvas(
     textPaint: Paint,
     strokePaint: Paint,
     alignment: TextAlignment,
+    disableFontBorder: Boolean = false,
     fontFallback: TextFontFallback? = null
 ) {
     MangaTextDrawHelper.drawHorizontalText(
@@ -943,7 +964,7 @@ private fun drawHorizontalTextOnCanvas(
         textPaint = textPaint,
         strokePaint = strokePaint,
         alignment = alignment,
-        disableFontBorder = false,
+        disableFontBorder = disableFontBorder,
         fontFallback = fontFallback
     )
 }
@@ -954,6 +975,7 @@ private fun drawVerticalTextOnCanvas(
     bounds: RectF,
     textPaint: Paint,
     strokePaint: Paint,
+    disableFontBorder: Boolean = false,
     fontFallback: TextFontFallback? = null
 ) {
     MangaTextDrawHelper.drawVerticalText(
@@ -962,7 +984,7 @@ private fun drawVerticalTextOnCanvas(
         bounds = bounds,
         textPaint = textPaint,
         strokePaint = strokePaint,
-        disableFontBorder = false,
+        disableFontBorder = disableFontBorder,
         fontFallback = fontFallback
     )
 }
