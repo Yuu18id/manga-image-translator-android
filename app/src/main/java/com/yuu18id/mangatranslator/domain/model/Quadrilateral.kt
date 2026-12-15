@@ -18,7 +18,9 @@ data class Quadrilateral(
     val fgColor: IntArray = intArrayOf(0, 0, 0),
     val bgColor: IntArray = intArrayOf(255, 255, 255),
     val angle: Float = 0f,
-    val isVertical: Boolean = false
+    val isVertical: Boolean = false,
+    val isBlockLevel: Boolean = false,
+    val bubbleBounds: RectF? = null
 ) {
     init {
         require(pts.size == 4) { "Quadrilateral must have exactly 4 points" }
@@ -89,7 +91,9 @@ data class Quadrilateral(
             rawPts: List<PointF>,
             text: String = "",
             prob: Float = 0f,
-            minAngleThresholdDegrees: Float = DEFAULT_DETECTION_ANGLE_THRESHOLD_DEGREES
+            minAngleThresholdDegrees: Float = DEFAULT_DETECTION_ANGLE_THRESHOLD_DEGREES,
+            isBlockLevel: Boolean = false,
+            bubbleBounds: RectF? = null
         ): Quadrilateral {
             val (sortedPts, isVertical) = sortPnts(rawPts)
             val inferredAngle = inferAngleFromPoints(sortedPts, minThresholdDegrees = minAngleThresholdDegrees)
@@ -98,7 +102,39 @@ data class Quadrilateral(
                 text = text,
                 prob = prob,
                 angle = inferredAngle,
-                isVertical = isVertical
+                isVertical = isVertical,
+                isBlockLevel = isBlockLevel,
+                bubbleBounds = bubbleBounds?.let { RectF(it.left, it.top, it.right, it.bottom) }
+            )
+        }
+
+        /**
+         * Creates an axis-aligned block-level [Quadrilateral] with explicit [isVertical]
+         * classification (used by whole-block detectors such as ogkalu RT-DETR).
+         */
+        fun fromBlockBounds(
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+            prob: Float = 0f,
+            isVertical: Boolean = (bottom - top) > (right - left) * 1.3f,
+            bubbleBounds: RectF? = null
+        ): Quadrilateral {
+            val pts = listOf(
+                PointF(left, top),
+                PointF(right, top),
+                PointF(right, bottom),
+                PointF(left, bottom)
+            )
+            return Quadrilateral(
+                pts = pts,
+                text = "",
+                prob = prob,
+                angle = 0f,
+                isVertical = isVertical,
+                isBlockLevel = true,
+                bubbleBounds = bubbleBounds?.let { RectF(it.left, it.top, it.right, it.bottom) }
             )
         }
 
@@ -111,7 +147,9 @@ data class Quadrilateral(
             angle: Float,
             isVertical: Boolean,
             text: String = "",
-            prob: Float = 0f
+            prob: Float = 0f,
+            isBlockLevel: Boolean = false,
+            bubbleBounds: RectF? = null
         ): Quadrilateral {
             require(pts.size == 4) { "Quadrilateral must have exactly 4 points" }
             return Quadrilateral(
@@ -119,7 +157,9 @@ data class Quadrilateral(
                 text = text,
                 prob = prob,
                 angle = normalizeAngleDegrees(angle),
-                isVertical = isVertical
+                isVertical = isVertical,
+                isBlockLevel = isBlockLevel,
+                bubbleBounds = bubbleBounds?.let { RectF(it.left, it.top, it.right, it.bottom) }
             )
         }
 
@@ -354,7 +394,41 @@ data class Quadrilateral(
     fun area(): Float {
         return localWidth() * localHeight()
     }
-    
+
+    /**
+     * Estimates the thickness of a single text line/column inside this quad so block-level
+     * detections (e.g. ogkalu whole-bubble boxes) do not inflate font-size or mask-dilation estimates.
+     */
+    fun estimateSingleLineThickness(): Float {
+        val w = localWidth()
+        val h = localHeight()
+        if (!isBlockLevel) {
+            return if (isVertical) w else h
+        }
+        val minor = min(w, h).coerceAtLeast(1f)
+        val major = max(w, h).coerceAtLeast(1f)
+        if (major / minor >= 2.2f || minor <= 34f) {
+            return minor
+        }
+        val estLines = kotlin.math.round(minor / 52f).coerceIn(2f, 5f)
+        return (minor / estLines).coerceAtLeast(14f)
+    }
+
+    private fun rectEquals(a: RectF?, b: RectF?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+    }
+
+    private fun rectHashCode(r: RectF?): Int {
+        if (r == null) return 0
+        var h = r.left.hashCode()
+        h = 31 * h + r.top.hashCode()
+        h = 31 * h + r.right.hashCode()
+        h = 31 * h + r.bottom.hashCode()
+        return h
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -368,6 +442,8 @@ data class Quadrilateral(
         if (!bgColor.contentEquals(other.bgColor)) return false
         if (angle != other.angle) return false
         if (isVertical != other.isVertical) return false
+        if (isBlockLevel != other.isBlockLevel) return false
+        if (!rectEquals(bubbleBounds, other.bubbleBounds)) return false
 
         return true
     }
@@ -380,6 +456,8 @@ data class Quadrilateral(
         result = 31 * result + bgColor.contentHashCode()
         result = 31 * result + angle.hashCode()
         result = 31 * result + isVertical.hashCode()
+        result = 31 * result + isBlockLevel.hashCode()
+        result = 31 * result + rectHashCode(bubbleBounds)
         return result
     }
 }

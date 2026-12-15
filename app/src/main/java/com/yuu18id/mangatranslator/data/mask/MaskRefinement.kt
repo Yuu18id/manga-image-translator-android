@@ -101,7 +101,7 @@ class MaskRefinement @Inject constructor() {
                 val bounds = line.boundingRect()
                 if (bounds.width() <= 0f || bounds.height() <= 0f) continue
 
-                val lineThickness = if (line.isVertical) line.localWidth() else line.localHeight()
+                val lineThickness = line.estimateSingleLineThickness()
                 val kernelSize = computeAdaptiveKernelSize(lineThickness, maxDim, config.maskDilationOffset)
                 val kernel = adaptiveKernels.getOrPut(kernelSize) {
                     Imgproc.getStructuringElement(

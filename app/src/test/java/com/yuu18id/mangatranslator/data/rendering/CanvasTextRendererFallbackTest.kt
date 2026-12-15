@@ -272,4 +272,54 @@ class CanvasTextRendererFallbackTest {
         assertFalse(base.copy(customOutlineEnabled = false).isOutlineEffective(disableFontBorder = false))
         assertTrue(base.copy(customOutlineEnabled = true).isOutlineEffective(disableFontBorder = true))
     }
+
+    @Test
+    fun resolveBubbleSearchEnvelope_usesBubbleBoundsCeilingAndInsetsInterior() {
+        val raw = RectF(180f, 150f, 260f, 230f)
+        val bubble = RectF(120f, 100f, 320f, 300f)
+
+        val envelope = CanvasTextRenderer.resolveBubbleSearchEnvelope(
+            raw = raw,
+            cx = raw.centerX(),
+            cy = raw.centerY(),
+            bubbleBounds = bubble,
+            neighborLeft = 6f,
+            neighborRight = 800f,
+            neighborTop = 4f,
+            neighborBottom = 800f,
+            baseMaxExpandWidth = 280f,
+            baseMaxExpandHeight = 144f
+        )
+
+        assertEquals(120f, envelope.boundLeft, 0.01f)
+        assertEquals(320f, envelope.boundRight, 0.01f)
+        assertEquals(100f, envelope.boundTop, 0.01f)
+        assertEquals(300f, envelope.boundBottom, 0.01f)
+        assertEquals(134f, envelope.fallbackLeft!!, 0.01f)
+        assertEquals(306f, envelope.fallbackRight!!, 0.01f)
+        assertEquals(114f, envelope.fallbackTop!!, 0.01f)
+        assertEquals(286f, envelope.fallbackBottom!!, 0.01f)
+        assertTrue(envelope.maxExpandHeight >= 200f)
+    }
+
+    @Test
+    fun resolveRenderTextAndOrientation_keepsEnglishTextInsideTallBlockLevelQuad() {
+        val tallEnglishBlock = TextBlock(
+            lines = listOf(
+                Quadrilateral.fromBlockBounds(left = 0f, top = 0f, right = 60f, bottom = 140f)
+            ),
+            text = "What is going on?!",
+            translatedText = "",
+            boundingBox = RectF(0f, 0f, 60f, 140f),
+            isVertical = true
+        )
+
+        val decision = CanvasTextRenderer.resolveRenderTextAndOrientation(
+            block = tallEnglishBlock,
+            configDirection = TextDirection.AUTO,
+            languageDetector = LanguageDetector()
+        )
+        assertEquals("What is going on?!", decision.rawText)
+        assertFalse(decision.isVertical)
+    }
 }

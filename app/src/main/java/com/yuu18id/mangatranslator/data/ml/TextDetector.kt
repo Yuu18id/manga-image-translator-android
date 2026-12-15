@@ -9,6 +9,6 @@ interface TextDetector {
 
     data class DetectionResult(
         val textlines: List<Quadrilateral>,
-        val mask: Bitmap
+        val mask: Bitmap? = null
     )
 }

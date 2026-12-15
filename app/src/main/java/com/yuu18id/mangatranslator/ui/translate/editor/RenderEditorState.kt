@@ -216,7 +216,8 @@ data class EditableRenderBlock(
             customTextColor = customTextColor,
             customBgColor = customBgColor,
             isManualBounds = true,
-            customOutlineEnabled = isOutlineEnabled
+            customOutlineEnabled = isOutlineEnabled,
+            bubbleBounds = lines.firstNotNullOfOrNull { it.bubbleBounds }
         )
     }
 

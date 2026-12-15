@@ -59,7 +59,7 @@ class CanvasTextRenderer @Inject constructor(
                 languageDetector.detectScript(candidateText) ?: block.language ?: Language.ENG
             }
             val isCjk = effectiveLanguage in CJK_LANGUAGES
-            val rawText = if (!hasTranslation && !isCjk && block.lines.any { it.isVertical }) {
+            val rawText = if (!hasTranslation && !isCjk && block.lines.any { it.isVertical && !it.isBlockLevel }) {
                 ""
             } else {
                 candidateText
@@ -119,6 +119,89 @@ class CanvasTextRenderer @Inject constructor(
             val allowedWidth = max(targetWidth * 0.94f - strokeAllowance, 25f) * 1.05f
             val allowedHeight = max(targetHeight * 0.92f - strokeAllowance, 25f)
             return harmonized.totalWidth <= allowedWidth && harmonized.totalHeight <= allowedHeight
+        }
+
+        internal data class BubbleSearchEnvelope(
+            val boundLeft: Float,
+            val boundRight: Float,
+            val boundTop: Float,
+            val boundBottom: Float,
+            val maxExpandWidth: Float,
+            val maxExpandHeight: Float,
+            val fallbackLeft: Float?,
+            val fallbackRight: Float?,
+            val fallbackTop: Float?,
+            val fallbackBottom: Float?
+        )
+
+        /**
+         * Refines neighbor-clamped search limits with an optional detector-provided enclosing [bubbleBounds],
+         * preventing ink-raycast overshoot while keeping corners inset from oval bubble outlines.
+         */
+        internal fun resolveBubbleSearchEnvelope(
+            raw: RectF,
+            cx: Float,
+            cy: Float,
+            bubbleBounds: RectF?,
+            neighborLeft: Float,
+            neighborRight: Float,
+            neighborTop: Float,
+            neighborBottom: Float,
+            baseMaxExpandWidth: Float,
+            baseMaxExpandHeight: Float
+        ): BubbleSearchEnvelope {
+            if (bubbleBounds == null || bubbleBounds.width() <= 0f || bubbleBounds.height() <= 0f) {
+                return BubbleSearchEnvelope(
+                    boundLeft = neighborLeft,
+                    boundRight = neighborRight,
+                    boundTop = neighborTop,
+                    boundBottom = neighborBottom,
+                    maxExpandWidth = baseMaxExpandWidth,
+                    maxExpandHeight = baseMaxExpandHeight,
+                    fallbackLeft = null,
+                    fallbackRight = null,
+                    fallbackTop = null,
+                    fallbackBottom = null
+                )
+            }
+
+            val outerLeft = min(raw.left, bubbleBounds.left)
+            val outerRight = max(raw.right, bubbleBounds.right)
+            val outerTop = min(raw.top, bubbleBounds.top)
+            val outerBottom = max(raw.bottom, bubbleBounds.bottom)
+
+            val clampedLeft = max(neighborLeft, outerLeft)
+            val clampedRight = min(neighborRight, outerRight)
+            val finalLeft = if (clampedRight > clampedLeft + 2f) clampedLeft else neighborLeft
+            val finalRight = if (clampedRight > clampedLeft + 2f) clampedRight else neighborRight
+
+            val clampedTop = max(neighborTop, outerTop)
+            val clampedBottom = min(neighborBottom, outerBottom)
+            val finalTop = if (clampedBottom > clampedTop + 2f) clampedTop else neighborTop
+            val finalBottom = if (clampedBottom > clampedTop + 2f) clampedBottom else neighborBottom
+
+            val insetX = min(14f, bubbleBounds.width() * 0.10f)
+            val insetY = min(14f, bubbleBounds.height() * 0.10f)
+            val fbLeft = min(raw.left, bubbleBounds.left + insetX).coerceIn(finalLeft, raw.left)
+            val fbRight = max(raw.right, bubbleBounds.right - insetX).coerceIn(raw.right, finalRight)
+            val fbTop = min(raw.top, bubbleBounds.top + insetY).coerceIn(finalTop, raw.top)
+            val fbBottom = max(raw.bottom, bubbleBounds.bottom - insetY).coerceIn(raw.bottom, finalBottom)
+
+            val bubbleSpanW = max(cx - outerLeft, outerRight - cx) * 2f
+            val bubbleSpanH = max(cy - outerTop, outerBottom - cy) * 2f
+
+            return BubbleSearchEnvelope(
+                boundLeft = finalLeft,
+                boundRight = finalRight,
+                boundTop = finalTop,
+                boundBottom = finalBottom,
+                maxExpandWidth = max(baseMaxExpandWidth, bubbleSpanW),
+                maxExpandHeight = max(baseMaxExpandHeight, bubbleSpanH),
+                fallbackLeft = fbLeft,
+                fallbackRight = fbRight,
+                fallbackTop = fbTop,
+                fallbackBottom = fbBottom
+            )
         }
 
         internal fun clampBubbleBounds(
@@ -238,7 +321,7 @@ class CanvasTextRenderer @Inject constructor(
 
             // Estimate original line height / font size from detected textlines
             val avgLineHeight = if (block.lines.isNotEmpty()) {
-                block.lines.map { if (it.isVertical) it.localWidth() else it.localHeight() }.average().toFloat()
+                block.lines.map { it.estimateSingleLineThickness() }.average().toFloat()
             } else {
                 bounds.height() / 3f
             }
@@ -445,23 +528,23 @@ class CanvasTextRenderer @Inject constructor(
         val rawH = max(raw.height(), 8f)
         val lineCount = block.lines.size
         val avgLineThickness = if (block.lines.isNotEmpty()) {
-            block.lines.map { if (it.isVertical) it.width() else it.height() }.average().toFloat()
+            block.lines.map { it.estimateSingleLineThickness() }.average().toFloat()
         } else {
             if (block.isVertical) rawW / max(lineCount, 1) else rawH / max(lineCount, 1)
         }
 
         // Generous search limits allowing spacious balloons to be discovered in their entirety
-        val maxExpandWidth = max(rawW * 3.5f, max(rawH * 1.5f, avgLineThickness * 8.0f))
-        val maxExpandHeight = max(rawH * 1.8f, avgLineThickness * 6.0f)
+        val baseMaxExpandWidth = max(rawW * 3.5f, max(rawH * 1.5f, avgLineThickness * 8.0f))
+        val baseMaxExpandHeight = max(rawH * 1.8f, avgLineThickness * 6.0f)
 
         val cx = raw.centerX()
         val cy = raw.centerY()
 
         // Neighbor collision boundaries
-        var boundLeft = 6f
-        var boundRight = canvasWidth - 6f
-        var boundTop = 4f
-        var boundBottom = canvasHeight - 4f
+        var neighborLeft = 6f
+        var neighborRight = canvasWidth - 6f
+        var neighborTop = 4f
+        var neighborBottom = canvasHeight - 4f
 
         for ((j, other) in textBlocks.withIndex()) {
             if (j == blockIndex) continue
@@ -471,24 +554,41 @@ class CanvasTextRenderer @Inject constructor(
 
             if (vOverlap > 8f) {
                 if (otherBounds.centerX() < cx) {
-                    boundLeft = max(boundLeft, otherBounds.right + 6f)
+                    neighborLeft = max(neighborLeft, otherBounds.right + 6f)
                 } else if (otherBounds.centerX() > cx) {
-                    boundRight = min(boundRight, otherBounds.left - 6f)
+                    neighborRight = min(neighborRight, otherBounds.left - 6f)
                 }
             }
             if (hOverlap > 8f) {
                 if (otherBounds.centerY() < cy) {
-                    boundTop = max(boundTop, otherBounds.bottom + 6f)
+                    neighborTop = max(neighborTop, otherBounds.bottom + 6f)
                 } else if (otherBounds.centerY() > cy) {
-                    boundBottom = min(boundBottom, otherBounds.top - 6f)
+                    neighborBottom = min(neighborBottom, otherBounds.top - 6f)
                 }
             }
         }
 
-        val searchLeftLimit = max(boundLeft, cx - maxExpandWidth / 2f).toInt().coerceIn(0, canvasWidth - 1)
-        val searchRightLimit = min(boundRight, cx + maxExpandWidth / 2f).toInt().coerceIn(0, canvasWidth - 1)
-        val searchTopLimit = max(boundTop, cy - maxExpandHeight / 2f).toInt().coerceIn(0, canvasHeight - 1)
-        val searchBottomLimit = min(boundBottom, cy + maxExpandHeight / 2f).toInt().coerceIn(0, canvasHeight - 1)
+        val envelope = resolveBubbleSearchEnvelope(
+            raw = raw,
+            cx = cx,
+            cy = cy,
+            bubbleBounds = block.bubbleBounds,
+            neighborLeft = neighborLeft,
+            neighborRight = neighborRight,
+            neighborTop = neighborTop,
+            neighborBottom = neighborBottom,
+            baseMaxExpandWidth = baseMaxExpandWidth,
+            baseMaxExpandHeight = baseMaxExpandHeight
+        )
+        val boundLeft = envelope.boundLeft
+        val boundRight = envelope.boundRight
+        val boundTop = envelope.boundTop
+        val boundBottom = envelope.boundBottom
+
+        val searchLeftLimit = max(boundLeft, cx - envelope.maxExpandWidth / 2f).toInt().coerceIn(0, canvasWidth - 1)
+        val searchRightLimit = min(boundRight, cx + envelope.maxExpandWidth / 2f).toInt().coerceIn(0, canvasWidth - 1)
+        val searchTopLimit = max(boundTop, cy - envelope.maxExpandHeight / 2f).toInt().coerceIn(0, canvasHeight - 1)
+        val searchBottomLimit = min(boundBottom, cy + envelope.maxExpandHeight / 2f).toInt().coerceIn(0, canvasHeight - 1)
 
         val cxInt = cx.toInt().coerceIn(0, canvasWidth - 1)
         val cyInt = cy.toInt().coerceIn(0, canvasHeight - 1)
@@ -497,10 +597,10 @@ class CanvasTextRenderer @Inject constructor(
         val centerPixel = bitmap.getPixel(cxInt, cyInt)
         val centerLum = ((centerPixel shr 16 and 0xFF) * 299 + (centerPixel shr 8 and 0xFF) * 587 + (centerPixel and 0xFF) * 114) / 1000
 
-        var detectedLeft = searchLeftLimit.toFloat()
-        var detectedRight = searchRightLimit.toFloat()
-        var detectedTop = searchTopLimit.toFloat()
-        var detectedBottom = searchBottomLimit.toFloat()
+        var detectedLeft = envelope.fallbackLeft?.coerceAtLeast(searchLeftLimit.toFloat()) ?: searchLeftLimit.toFloat()
+        var detectedRight = envelope.fallbackRight?.coerceAtMost(searchRightLimit.toFloat()) ?: searchRightLimit.toFloat()
+        var detectedTop = envelope.fallbackTop?.coerceAtLeast(searchTopLimit.toFloat()) ?: searchTopLimit.toFloat()
+        var detectedBottom = envelope.fallbackBottom?.coerceAtMost(searchBottomLimit.toFloat()) ?: searchBottomLimit.toFloat()
 
         if (centerLum >= 180) {
             // Precise raycast for solid black bubble ink strokes (lum < 75 for 2px or lum < 45 for 1px)

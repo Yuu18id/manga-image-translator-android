@@ -4,6 +4,7 @@ import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
+import com.yuu18id.mangatranslator.domain.model.DetectorType
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
@@ -27,6 +28,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEY_TRANSLATOR_TYPE = "translator_type"
         private const val KEY_SOURCE_LANG = "source_lang"
         private const val KEY_TARGET_LANG = "target_lang"
+        private const val KEY_DETECTOR_TYPE = "detector_type"
         private const val KEY_DETECTION_SIZE = "detection_size"
         private const val KEY_INPAINTING_SIZE = "inpainting_size"
         private const val KEY_FONT_SIZE_OFFSET = "font_size_offset"
@@ -34,6 +36,11 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
         internal const val SOURCE_LANG_AUTO = "AUTO"
+
+        internal fun parseStoredDetectorType(rawValue: String?): DetectorType {
+            if (rawValue.isNullOrBlank()) return DetectorType.CTD
+            return runCatching { DetectorType.valueOf(rawValue) }.getOrDefault(DetectorType.CTD)
+        }
 
         internal fun parseStoredSourceLang(rawValue: String?): Language? {
             return when {
@@ -49,6 +56,7 @@ class SettingsRepositoryImpl @Inject constructor(
             val translatorTypeName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TRANSLATOR_TYPE)] ?: TranslatorType.NONE.name
             val sourceLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_SOURCE_LANG)]
             val targetLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TARGET_LANG)] ?: Language.ENG.name
+            val detectorTypeName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_DETECTOR_TYPE)]
             val detectionSize = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_DETECTION_SIZE)] ?: 1024
             val inpaintingSize = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_INPAINTING_SIZE)] ?: 512
             val fontSizeOffset = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_FONT_SIZE_OFFSET)] ?: 0
@@ -57,11 +65,13 @@ class SettingsRepositoryImpl @Inject constructor(
                 ?: (systemPrompt.isNotBlank())
 
             val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
+            val detectorType = parseStoredDetectorType(detectorTypeName)
             val sourceLang = parseStoredSourceLang(sourceLangName)
             val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(Language.ENG)
 
             TranslationConfig(
                 detector = DetectorConfig(
+                    detectorType = detectorType,
                     detectionSize = detectionSize
                 ),
                 ocr = com.yuu18id.mangatranslator.domain.model.OcrConfig(
@@ -90,6 +100,7 @@ class SettingsRepositoryImpl @Inject constructor(
         settingsDataStore.saveConfigString(KEY_TARGET_LANG, config.translator.targetLang.name)
         settingsDataStore.saveConfigBoolean(KEY_USE_CUSTOM_SYSTEM_PROMPT, config.translator.useCustomSystemPrompt)
         settingsDataStore.saveConfigString(KEY_CUSTOM_SYSTEM_PROMPT, config.translator.systemPrompt)
+        settingsDataStore.saveConfigString(KEY_DETECTOR_TYPE, config.detector.detectorType.name)
         settingsDataStore.saveConfigInt(KEY_DETECTION_SIZE, config.detector.detectionSize)
         settingsDataStore.saveConfigInt(KEY_INPAINTING_SIZE, config.inpainter.inpaintingSize)
         settingsDataStore.saveConfigInt(KEY_FONT_SIZE_OFFSET, config.render.fontSizeOffset)

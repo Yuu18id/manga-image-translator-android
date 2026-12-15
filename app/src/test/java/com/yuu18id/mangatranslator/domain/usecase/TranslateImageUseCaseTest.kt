@@ -39,5 +39,12 @@ class TranslateImageUseCaseTest {
         assertTrue(TranslateImageUseCase.resolveReadingOrderRtl(null, listOf(verticalJapaneseBlock)))
         assertFalse(TranslateImageUseCase.resolveReadingOrderRtl(null, listOf(horizontalEnglishBlock)))
         assertFalse(TranslateImageUseCase.resolveReadingOrderRtl(null, listOf(horizontalKoreanBlock)))
+
+        // Narrow English/Korean block with vertical aspect shape must still resolve LTR by detected script
+        val narrowEnglishBlock = horizontalEnglishBlock.copy(
+            boundingBox = RectF(0f, 0f, 40f, 120f),
+            isVertical = true
+        )
+        assertFalse(TranslateImageUseCase.resolveReadingOrderRtl(null, listOf(narrowEnglishBlock)))
     }
 }

@@ -14,7 +14,9 @@ data class EditableBox(
     val prob: Float = 1.0f,
     val isVertical: Boolean = false,
     val angle: Float = 0f,
-    val isManuallyOriented: Boolean = false
+    val isManuallyOriented: Boolean = false,
+    val isBlockLevel: Boolean = false,
+    val bubbleBounds: RectF? = null
 ) {
     fun boundingRect(): RectF {
         var minX = Float.MAX_VALUE
@@ -251,15 +253,27 @@ data class EditableBox(
     }
 
     fun toQuadrilateral(): Quadrilateral {
-        return if (isManuallyOriented || abs(angle) > 0.01f) {
+        val activeBubbleBounds = bubbleBounds?.takeIf { bb ->
+            val current = boundingRect()
+            current.right > bb.left && current.left < bb.right &&
+                current.bottom > bb.top && current.top < bb.bottom
+        }
+        return if (isManuallyOriented || abs(angle) > 0.01f || isBlockLevel) {
             Quadrilateral.fromOrientedPoints(
                 pts = pts,
                 angle = angle,
                 isVertical = isVertical,
-                prob = prob
+                prob = prob,
+                isBlockLevel = isBlockLevel,
+                bubbleBounds = activeBubbleBounds
             )
         } else {
-            Quadrilateral.fromPoints(pts, prob = prob)
+            Quadrilateral.fromPoints(
+                pts,
+                prob = prob,
+                isBlockLevel = isBlockLevel,
+                bubbleBounds = activeBubbleBounds
+            )
         }
     }
 
@@ -271,7 +285,9 @@ data class EditableBox(
                 prob = quad.prob,
                 isVertical = quad.isVertical,
                 angle = quad.angle,
-                isManuallyOriented = abs(quad.angle) > 0.01f
+                isManuallyOriented = abs(quad.angle) > 0.01f,
+                isBlockLevel = quad.isBlockLevel,
+                bubbleBounds = quad.bubbleBounds?.let { RectF(it.left, it.top, it.right, it.bottom) }
             )
         }
 

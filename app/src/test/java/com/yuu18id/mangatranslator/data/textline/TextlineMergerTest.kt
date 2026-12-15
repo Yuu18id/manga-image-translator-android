@@ -174,4 +174,39 @@ class TextlineMergerTest {
         val rotatedBlock = merged.find { it.lines.size == 2 }!!
         assertEquals(180f, kotlin.math.abs(rotatedBlock.angle), 0.1f)
     }
+
+    @Test
+    fun blockLevelDetectionsNeverOverMergeAndPreserveBubbleBounds() {
+        val merger = TextlineMerger()
+        val bubbleA = android.graphics.RectF(80f, 80f, 240f, 220f)
+        val bubbleB = android.graphics.RectF(95f, 215f, 250f, 340f)
+
+        val blockA = Quadrilateral.fromBlockBounds(
+            left = 110f,
+            top = 110f,
+            right = 190f,
+            bottom = 190f,
+            prob = 0.88f,
+            bubbleBounds = bubbleA
+        )
+        val blockB = Quadrilateral.fromBlockBounds(
+            left = 115f,
+            top = 205f,
+            right = 195f,
+            bottom = 285f,
+            prob = 0.86f,
+            bubbleBounds = bubbleB
+        )
+
+        assertEquals(false, merger.canMerge(blockA, blockB))
+
+        val viaMerge = merger.merge(listOf(blockA, blockB))
+        assertEquals(2, viaMerge.size)
+        assertEquals(1, viaMerge[0].lines.size)
+        assertEquals(80f, viaMerge[0].bubbleBounds!!.left, 0.1f)
+
+        val viaBypass = merger.wrapAsIndividualBlocks(listOf(blockA, blockB))
+        assertEquals(2, viaBypass.size)
+        assertEquals(95f, viaBypass[1].bubbleBounds!!.left, 0.1f)
+    }
 }

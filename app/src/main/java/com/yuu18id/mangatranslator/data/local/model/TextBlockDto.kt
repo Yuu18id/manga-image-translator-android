@@ -28,27 +28,42 @@ data class TextBlockDto(
     val fgColor: List<Int> = listOf(0, 0, 0),
     val bgColor: List<Int> = listOf(255, 255, 255),
     val isManualBounds: Boolean = false,
-    val customOutlineEnabled: Boolean? = null
+    val customOutlineEnabled: Boolean? = null,
+    val bubbleLeft: Float? = null,
+    val bubbleTop: Float? = null,
+    val bubbleRight: Float? = null,
+    val bubbleBottom: Float? = null
 ) {
-    fun toDomain(): TextBlock = TextBlock(
-        lines = emptyList(),
-        text = text,
-        translatedText = translatedText,
-        language = language?.let { runCatching { Language.valueOf(it) }.getOrNull() },
-        fgColor = fgColor.toIntArray(),
-        bgColor = bgColor.toIntArray(),
-        boundingBox = RectF(left, top, right, bottom),
-        angle = angle,
-        isVertical = isVertical,
-        customFontSize = customFontSize,
-        customAlignment = customAlignment?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() },
-        customFontStyle = customFontStyle?.let { runCatching { CustomFontStyle.valueOf(it) }.getOrNull() },
-        customFontFamily = customFontFamily?.let { runCatching { CustomFontFamily.valueOf(it) }.getOrNull() },
-        customTextColor = customTextColor,
-        customBgColor = customBgColor,
-        isManualBounds = isManualBounds,
-        customOutlineEnabled = customOutlineEnabled
-    )
+    fun toDomain(): TextBlock {
+        val parsedBubbleBounds = if (
+            bubbleLeft != null && bubbleTop != null && bubbleRight != null && bubbleBottom != null &&
+            bubbleRight > bubbleLeft && bubbleBottom > bubbleTop
+        ) {
+            RectF(bubbleLeft, bubbleTop, bubbleRight, bubbleBottom)
+        } else {
+            null
+        }
+        return TextBlock(
+            lines = emptyList(),
+            text = text,
+            translatedText = translatedText,
+            language = language?.let { runCatching { Language.valueOf(it) }.getOrNull() },
+            fgColor = fgColor.toIntArray(),
+            bgColor = bgColor.toIntArray(),
+            boundingBox = RectF(left, top, right, bottom),
+            angle = angle,
+            isVertical = isVertical,
+            customFontSize = customFontSize,
+            customAlignment = customAlignment?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() },
+            customFontStyle = customFontStyle?.let { runCatching { CustomFontStyle.valueOf(it) }.getOrNull() },
+            customFontFamily = customFontFamily?.let { runCatching { CustomFontFamily.valueOf(it) }.getOrNull() },
+            customTextColor = customTextColor,
+            customBgColor = customBgColor,
+            isManualBounds = isManualBounds,
+            customOutlineEnabled = customOutlineEnabled,
+            bubbleBounds = parsedBubbleBounds
+        )
+    }
 
     companion object {
         fun fromDomain(block: TextBlock): TextBlockDto = TextBlockDto(
@@ -70,7 +85,11 @@ data class TextBlockDto(
             fgColor = block.fgColor.toList(),
             bgColor = block.bgColor.toList(),
             isManualBounds = block.isManualBounds,
-            customOutlineEnabled = block.customOutlineEnabled
+            customOutlineEnabled = block.customOutlineEnabled,
+            bubbleLeft = block.bubbleBounds?.left,
+            bubbleTop = block.bubbleBounds?.top,
+            bubbleRight = block.bubbleBounds?.right,
+            bubbleBottom = block.bubbleBounds?.bottom
         )
     }
 }

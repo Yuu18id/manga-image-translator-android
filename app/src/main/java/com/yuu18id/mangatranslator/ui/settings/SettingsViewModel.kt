@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.domain.model.DetectorType
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -113,6 +114,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val updatedConfig = _uiState.value.config.copy(
                 translator = _uiState.value.config.translator.copy(translatorType = translator)
+            )
+            settingsRepository.saveTranslationConfig(updatedConfig)
+            _uiState.update { it.copy(config = updatedConfig) }
+        }
+    }
+
+    fun updateDetectorType(detectorType: DetectorType) {
+        viewModelScope.launch {
+            val updatedConfig = _uiState.value.config.copy(
+                detector = _uiState.value.config.detector.copy(detectorType = detectorType)
             )
             settingsRepository.saveTranslationConfig(updatedConfig)
             _uiState.update { it.copy(config = updatedConfig) }

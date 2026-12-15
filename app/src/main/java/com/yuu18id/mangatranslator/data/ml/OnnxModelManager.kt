@@ -31,6 +31,7 @@ class OnnxModelManager @Inject constructor(
     enum class ModelType(val filename: String) {
         CTD_DETECTOR("ctd_detector.onnx"),
         CTD_DETECTOR_INT8("ctd_detector_int8.onnx"),
+        OGKALU_DETECTOR("ogkalu_detector_v4_s_int8.onnx"),
         AOT_INPAINTER("aot_inpainter.onnx"),
         AOT_INPAINTER_INT8("aot_inpainter_int8.onnx"),
         HAYAI_OCR_PREFILL("hayai_prefill_int8.onnx"),

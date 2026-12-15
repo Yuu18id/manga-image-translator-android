@@ -1,7 +1,10 @@
 package com.yuu18id.mangatranslator.data.repository
 
 import android.graphics.PointF
+import android.graphics.RectF
+import com.yuu18id.mangatranslator.domain.model.DetectorType
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.ui.translate.editor.EditableBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -51,5 +54,35 @@ class SettingsAndStorageHelpersTest {
         val rect = moved.boundingRect()
         assertEquals(0f, rect.left, 0.01f)
         assertEquals(0f, rect.top, 0.01f)
+    }
+
+    @Test
+    fun parseStoredDetectorType_mapsValidAndLegacyValuesSafely() {
+        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType(null))
+        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType(""))
+        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType("DBNET"))
+        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType("CTD"))
+        assertEquals(DetectorType.OGKALU, SettingsRepositoryImpl.parseStoredDetectorType("OGKALU"))
+    }
+
+    @Test
+    fun editableBox_preservesBlockLevelMetadataAndDropsStaleBubbleBoundsOnMoveAway() {
+        val quad = Quadrilateral.fromBlockBounds(
+            left = 100f,
+            top = 100f,
+            right = 180f,
+            bottom = 160f,
+            prob = 0.85f,
+            bubbleBounds = RectF(80f, 80f, 200f, 180f)
+        )
+        val box = EditableBox.fromQuadrilateral(1, quad)
+        val roundTripped = box.toQuadrilateral()
+        assertEquals(true, roundTripped.isBlockLevel)
+        assertEquals(80f, roundTripped.bubbleBounds!!.left, 0.01f)
+
+        val movedFarAway = box.moveBy(dx = 400f, dy = 400f, boundW = 1000f, boundH = 1000f)
+        val movedQuad = movedFarAway.toQuadrilateral()
+        assertEquals(true, movedQuad.isBlockLevel)
+        assertNull(movedQuad.bubbleBounds)
     }
 }

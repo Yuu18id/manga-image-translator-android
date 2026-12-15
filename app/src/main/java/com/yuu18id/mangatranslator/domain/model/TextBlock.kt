@@ -23,7 +23,8 @@ data class TextBlock(
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
     val isManualBounds: Boolean = false,
-    val customOutlineEnabled: Boolean? = null
+    val customOutlineEnabled: Boolean? = null,
+    val bubbleBounds: RectF? = null
 ) {
     fun mergedBoundingBox(): RectF {
         if (isManualBounds || lines.isEmpty()) return boundingBox
@@ -97,8 +98,24 @@ data class TextBlock(
         if (customBgColor != other.customBgColor) return false
         if (isManualBounds != other.isManualBounds) return false
         if (customOutlineEnabled != other.customOutlineEnabled) return false
+        if (!rectEquals(bubbleBounds, other.bubbleBounds)) return false
 
         return true
+    }
+
+    private fun rectEquals(a: RectF?, b: RectF?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+    }
+
+    private fun rectHashCode(r: RectF?): Int {
+        if (r == null) return 0
+        var h = r.left.hashCode()
+        h = 31 * h + r.top.hashCode()
+        h = 31 * h + r.right.hashCode()
+        h = 31 * h + r.bottom.hashCode()
+        return h
     }
 
     override fun hashCode(): Int {
@@ -120,6 +137,7 @@ data class TextBlock(
         result = 31 * result + (customBgColor?.hashCode() ?: 0)
         result = 31 * result + isManualBounds.hashCode()
         result = 31 * result + (customOutlineEnabled?.hashCode() ?: 0)
+        result = 31 * result + rectHashCode(bubbleBounds)
         return result
     }
 }

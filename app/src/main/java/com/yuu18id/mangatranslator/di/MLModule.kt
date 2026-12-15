@@ -7,7 +7,7 @@ import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
-import com.yuu18id.mangatranslator.data.ml.detection.CtdDetector
+import com.yuu18id.mangatranslator.data.ml.detection.RoutingTextDetector
 import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
 import com.yuu18id.mangatranslator.data.ml.ocr.HayaiOcrEngine
 import com.yuu18id.mangatranslator.data.rendering.CanvasTextRenderer
@@ -25,7 +25,7 @@ abstract class MLModule {
 
     @Binds
     @Singleton
-    abstract fun bindTextDetector(impl: CtdDetector): TextDetector
+    abstract fun bindTextDetector(impl: RoutingTextDetector): TextDetector
 
     @Binds
     @Singleton

@@ -352,5 +352,13 @@ class RenderEditorStateTest {
         assertNotEquals(domainDisabled.hashCode(), blockTrue.hashCode())
         assertEquals(0f, decoded.boundingBox.left, 0.01f)
         assertEquals(180f, decoded.boundingBox.right, 0.01f)
+
+        // Bubble bounds roundtrip via TextBlockDto while preserving legacy JSON defaults
+        val withBubble = domainDisabled.copy(bubbleBounds = RectF(10f, 20f, 200f, 150f))
+        val encodedBubble = json.encodeToString(listOf(TextBlockDto.fromDomain(withBubble)))
+        val decodedBubble = json.decodeFromString<List<TextBlockDto>>(encodedBubble).single().toDomain()
+        assertEquals(10f, decodedBubble.bubbleBounds!!.left, 0.01f)
+        assertEquals(150f, decodedBubble.bubbleBounds!!.bottom, 0.01f)
+        assertNull(legacyDomain.bubbleBounds)
     }
 }

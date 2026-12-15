@@ -16,6 +16,9 @@ class TextlineMerger @Inject constructor() {
 
     fun merge(lines: List<Quadrilateral>): List<TextBlock> {
         if (lines.isEmpty()) return emptyList()
+        if (lines.all { it.isBlockLevel }) {
+            return wrapAsIndividualBlocks(lines)
+        }
 
         val n = lines.size
         val parent = IntArray(n) { it }
@@ -65,6 +68,15 @@ class TextlineMerger @Inject constructor() {
         return finalClusters.map { cluster ->
             mergeCluster(cluster)
         }
+    }
+
+    /**
+     * Maps already-grouped block detections (e.g. ogkalu `text_bubble` / `text_free`) directly
+     * into individual [TextBlock]s without heuristic line merging or MST splitting.
+     */
+    fun wrapAsIndividualBlocks(lines: List<Quadrilateral>): List<TextBlock> {
+        if (lines.isEmpty()) return emptyList()
+        return lines.map { quad -> mergeCluster(listOf(quad)) }
     }
 
     private data class Edge(val dist: Float, val u: Int, val v: Int)
@@ -301,6 +313,7 @@ class TextlineMerger @Inject constructor() {
     }
 
     fun canMerge(q1: Quadrilateral, q2: Quadrilateral): Boolean {
+        if (q1.isBlockLevel || q2.isBlockLevel) return false
         val isMb1 = isMultiColumnBlock(q1)
         val isMb2 = isMultiColumnBlock(q2)
 
@@ -489,6 +502,7 @@ class TextlineMerger @Inject constructor() {
             }
         }
         val avgAngle = Quadrilateral.circularMeanDegrees(cluster.map { it.angle })
+        val bubbleBounds = cluster.firstNotNullOfOrNull { it.bubbleBounds }
 
         return TextBlock(
             lines = sortedCluster,
@@ -499,7 +513,8 @@ class TextlineMerger @Inject constructor() {
             bgColor = avgBg,
             boundingBox = boundingBox,
             angle = avgAngle,
-            isVertical = isVertical
+            isVertical = isVertical,
+            bubbleBounds = bubbleBounds
         )
     }
 }

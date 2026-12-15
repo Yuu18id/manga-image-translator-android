@@ -53,17 +53,18 @@ class TranslateImageUseCase @Inject constructor(
             if (sourceLang != null) {
                 return sourceLang in RTL_LANGUAGES
             }
+            val combinedText = blocks.joinToString(" ") { it.text }.trim()
+            if (combinedText.isNotEmpty()) {
+                when (languageDetector.detectScript(combinedText)) {
+                    Language.JPN, Language.CHS, Language.CHT -> return true
+                    Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE -> return false
+                    else -> Unit
+                }
+            }
             if (blocks.any { it.isVertical }) {
                 return true
             }
-            val combinedText = blocks.joinToString(" ") { it.text }.trim()
-            if (combinedText.isEmpty()) {
-                return true
-            }
-            return when (languageDetector.detectScript(combinedText)) {
-                Language.JPN, Language.CHS, Language.CHT, null -> true
-                else -> false
-            }
+            return true
         }
     }
 
@@ -141,11 +142,25 @@ class TranslateImageUseCase @Inject constructor(
         startTime: Long
     ): Flow<PipelineState> = flow {
         coroutineScope {
-            // Cluster textlines into speech bubbles before block-level Hayai OCR
+            // Cluster textlines into speech bubbles before block-level Hayai OCR.
+            // Whole-block detectors (ogkalu) already output grouped text blocks, so bypass line-merging.
             var currentStage = PipelineStage.TEXTLINE_MERGE
             emit(PipelineState.Progress(currentStage, 0.25f, "Clustering text bubbles..."))
-            val initialBlocks = textlineMerger.merge(textlines)
-            Log.i(TAG, "✓ [PRE-OCR MERGE] Clustered ${textlines.size} textlines into ${initialBlocks.size} speech bubbles")
+            val isBlockDetector = config.detector.detectorType == com.yuu18id.mangatranslator.domain.model.DetectorType.OGKALU ||
+                textlines.all { it.isBlockLevel }
+            val initialBlocks = if (isBlockDetector) {
+                textlineMerger.wrapAsIndividualBlocks(textlines)
+            } else {
+                textlineMerger.merge(textlines)
+            }
+            Log.i(
+                TAG,
+                if (isBlockDetector) {
+                    "✓ [PRE-OCR BYPASS] Preserved ${initialBlocks.size} block-level detections from ${config.detector.detectorType}"
+                } else {
+                    "✓ [PRE-OCR MERGE] Clustered ${textlines.size} textlines into ${initialBlocks.size} speech bubbles"
+                }
+            )
 
             // Recognize whole bubbles directly with Hayai OCR v2.7 (INT8)
             currentStage = PipelineStage.OCR

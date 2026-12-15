@@ -32,7 +32,7 @@ class OcrPreProcessor @Inject constructor() {
 
         val rect = block.mergedBoundingBox()
         val estFontSize = if (block.lines.isNotEmpty()) {
-            block.lines.map { min(it.boundingRect().width(), it.boundingRect().height()) }.average().toFloat()
+            block.lines.map { it.estimateSingleLineThickness() }.average().toFloat()
         } else {
             min(rect.width(), rect.height()) / max(1, block.lines.size)
         }
