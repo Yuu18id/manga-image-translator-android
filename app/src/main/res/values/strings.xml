@@ -64,6 +64,8 @@
     <string name="translate_open_in_reader">Open in Reader</string>
     <string name="translate_edit_typeset">Edit Text &amp; Bubbles</string>
     <string name="translate_retranslate_text">Re-Translate</string>
+    <string name="translate_retry_translation">Retry Translation</string>
+    <string name="translate_retry_checkpoint_hint">OCR &amp; cleanup saved — switch provider or retry translation without rescanning.</string>
     <string name="translate_rescan">Rescan</string>
     <string name="translate_full_rescan">Full Rescan</string>
     <string name="translate_initializing">Initializing AI models...</string>

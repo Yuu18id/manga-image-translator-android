@@ -1,11 +1,20 @@
 package com.yuu18id.mangatranslator.domain.usecase
 
 import android.graphics.RectF
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpace
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.ui.translate.TranslateUiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,5 +80,72 @@ class TranslateImageUseCaseTest {
         assertEquals(80f, blocks[0].bubbleBounds!!.left, 0.01f)
         assertEquals(205f, blocks[1].boundingBox.left, 0.01f)
         assertTrue(blocks[0].isVertical)
+    }
+
+    @Test
+    fun runTranslationAndInpaintingConcurrently_preservesInpaintedResultWhenTranslationFails() = runBlocking {
+        var inpaintCompleted = false
+        val outcome = TranslateImageUseCase.runTranslationAndInpaintingConcurrently(
+            runTranslation = {
+                delay(15)
+                throw IllegalStateException("NSFW content blocked")
+            },
+            runInpainting = {
+                delay(45)
+                inpaintCompleted = true
+                "inpainted-ok"
+            }
+        )
+
+        assertTrue("Inpainting must not be cancelled when translation fails", inpaintCompleted)
+        assertEquals("inpainted-ok", outcome.inpainted)
+        assertNotNull(outcome.translationFailure)
+        assertNull(outcome.inpaintingFailure)
+        assertNull(outcome.translatedBlocks)
+    }
+
+    @Test
+    fun runTranslationAndInpaintingConcurrently_propagatesCancellationException() = runBlocking {
+        var caughtCancel = false
+        try {
+            TranslateImageUseCase.runTranslationAndInpaintingConcurrently(
+                runTranslation = { throw CancellationException("User cancelled") },
+                runInpainting = {
+                    delay(500)
+                    "never"
+                }
+            )
+        } catch (_: CancellationException) {
+            caughtCancel = true
+        }
+        assertTrue(caughtCancel)
+    }
+
+    @Test
+    fun translateUiState_reportsRetryCheckpointWhenInpaintedAndBlocksExistWithoutTranslation() {
+        val dummyBmp = object : ImageBitmap {
+            override val width: Int = 100
+            override val height: Int = 100
+            override val colorSpace: ColorSpace get() = throw UnsupportedOperationException()
+            override val config: ImageBitmapConfig = ImageBitmapConfig.Argb8888
+            override val hasAlpha: Boolean = true
+            override fun prepareToDraw() {}
+            override fun readPixels(buffer: IntArray, startX: Int, startY: Int, width: Int, height: Int, bufferOffset: Int, stride: Int) {}
+        }
+        val block = TextBlock(lines = emptyList(), text = "すごい", boundingBox = RectF(0f, 0f, 50f, 50f))
+
+        val errorCheckpointState = TranslateUiState(
+            originalImage = dummyBmp,
+            translatedImage = null,
+            inpaintedImage = dummyBmp,
+            currentTextBlocks = listOf(block),
+            error = "Timeout"
+        )
+        assertTrue(errorCheckpointState.canFastRetranslate)
+        assertTrue(errorCheckpointState.hasRetryCheckpoint)
+
+        val completedState = errorCheckpointState.copy(translatedImage = dummyBmp, error = null)
+        assertTrue(completedState.canFastRetranslate)
+        assertFalse(completedState.hasRetryCheckpoint)
     }
 }

@@ -2,9 +2,11 @@ package com.yuu18id.mangatranslator.service
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.asImageBitmap
+import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.storage.SafImageFolderScanner
@@ -23,6 +25,10 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
 import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,6 +55,16 @@ class BatchTranslationManager @Inject constructor(
 
     private var batchJob: Job? = null
     private var detectionReviewDeferred: CompletableDeferred<List<Quadrilateral>?>? = null
+
+    private val checkpointRootDir: File by lazy {
+        File(context.cacheDir, "batch_checkpoints").apply { if (!exists()) mkdirs() }
+    }
+    private val checkpointJson = Json { ignoreUnknownKeys = true }
+
+    private data class DiskPageCheckpoint(
+        val sourceBlocks: List<TextBlock>,
+        val inpaintedBitmap: Bitmap
+    )
 
     private var currentEditingInpaintedBitmap: Bitmap? = null
     private var currentEditingOriginalBitmap: Bitmap? = null
@@ -177,6 +193,7 @@ class BatchTranslationManager @Inject constructor(
 
     fun removePage(pageId: String) {
         if (_uiState.value.isProcessing) return
+        managerScope.launch(Dispatchers.IO) { deletePageCheckpoint(pageId) }
         _uiState.update { current ->
             val remaining = current.pages
                 .filter { it.id != pageId }
@@ -201,6 +218,7 @@ class BatchTranslationManager @Inject constructor(
         if (_uiState.value.isProcessing) {
             cancelBatchTranslation()
         }
+        managerScope.launch(Dispatchers.IO) { clearAllCheckpoints() }
         onnxModelManager.releaseHeavySessions()
         _uiState.update {
             it.copy(
@@ -496,12 +514,34 @@ class BatchTranslationManager @Inject constructor(
                     }
 
                     var originalBitmap: Bitmap? = null
+                    var diskCheckpoint: DiskPageCheckpoint? = null
+                    var errorCheckpointBitmap: Bitmap? = null
                     try {
                         originalBitmap = withContext(Dispatchers.IO) {
                             decodeBitmapFromUri(Uri.parse(page.uriString))
                         }
 
-                        val pipelineFlow: Flow<PipelineState> = if (state.isReviewModeEnabled) {
+                        diskCheckpoint = withContext(Dispatchers.IO) {
+                            loadPageCheckpoint(page.id)
+                        }
+
+                        val pipelineFlow: Flow<PipelineState> = if (diskCheckpoint != null) {
+                            _uiState.update { current ->
+                                val updatedList = current.pages.toMutableList()
+                                updatedList[i] = updatedList[i].copy(
+                                    stageMessage = "Retrying translation...",
+                                    progress = 0.45f
+                                )
+                                current.copy(pages = updatedList)
+                            }
+                            translateImageUseCase.translateFromCheckpoint(
+                                originalImage = originalBitmap,
+                                sourceBlocks = diskCheckpoint.sourceBlocks,
+                                inpaintedImage = diskCheckpoint.inpaintedBitmap,
+                                config = config,
+                                clearCustomFontSize = true
+                            )
+                        } else if (state.isReviewModeEnabled) {
                             // 1. Detection Only
                             _uiState.update { current ->
                                 val updatedList = current.pages.toMutableList()
@@ -569,6 +609,7 @@ class BatchTranslationManager @Inject constructor(
                                     val (historyId, savedResultPath) = withContext(Dispatchers.IO) {
                                         val id = saveResultToHistory(result, currentBatchId, currentBatchName, i)
                                         val path = historyRepository.getTranslationById(id)?.resultPath
+                                        deletePageCheckpoint(page.id)
                                         Pair(id, path)
                                     }
 
@@ -610,6 +651,15 @@ class BatchTranslationManager @Inject constructor(
                                     }
                                 }
                                 is PipelineState.Error -> {
+                                    val partialCheckpoint = pipelineState.checkpoint
+                                    if (partialCheckpoint != null) {
+                                        errorCheckpointBitmap = partialCheckpoint.inpaintedImage
+                                        if (diskCheckpoint == null) {
+                                            withContext(Dispatchers.IO) {
+                                                savePageCheckpoint(page.id, partialCheckpoint)
+                                            }
+                                        }
+                                    }
                                     throw Exception(pipelineState.message)
                                 }
                             }
@@ -639,10 +689,17 @@ class BatchTranslationManager @Inject constructor(
                             kotlinx.coroutines.delay(2000L)
                         }
                     } finally {
-                        try {
-                            originalBitmap?.recycle()
-                            originalBitmap = null
-                        } catch (_: Throwable) {}
+                        val toRecycle = listOfNotNull(
+                            errorCheckpointBitmap,
+                            diskCheckpoint?.inpaintedBitmap,
+                            originalBitmap
+                        ).distinct()
+                        for (bmp in toRecycle) {
+                            try {
+                                if (!bmp.isRecycled) bmp.recycle()
+                            } catch (_: Throwable) {}
+                        }
+                        originalBitmap = null
                         // Cooperative inter-page delay to yield CPU, facilitate GC, and avoid bursting cloud rate limits
                         if (coroutineContext.isActive) {
                             kotlinx.coroutines.delay(200L)
@@ -721,6 +778,76 @@ class BatchTranslationManager @Inject constructor(
         return name
     }
 
+    private fun savePageCheckpoint(pageId: String, checkpoint: PartialTranslationCheckpoint) {
+        val dir = File(checkpointRootDir, pageId)
+        if (!dir.exists()) dir.mkdirs()
+        val blocksTmp = File(dir, "blocks.json.tmp")
+        val blocksFile = File(dir, "blocks.json")
+        val inpaintTmp = File(dir, "inpainted.png.tmp")
+        val inpaintFile = File(dir, "inpainted.png")
+        try {
+            val dtos = checkpoint.sourceBlocks.map { TextBlockDto.fromDomain(it) }
+            val jsonStr = checkpointJson.encodeToString(dtos)
+            blocksTmp.writeText(jsonStr)
+            if (blocksFile.exists()) blocksFile.delete()
+            if (!blocksTmp.renameTo(blocksFile)) {
+                blocksFile.writeText(jsonStr)
+                blocksTmp.delete()
+            }
+
+            FileOutputStream(inpaintTmp).use { out ->
+                checkpoint.inpaintedImage.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            if (inpaintFile.exists()) inpaintFile.delete()
+            if (!inpaintTmp.renameTo(inpaintFile)) {
+                FileOutputStream(inpaintFile).use { out ->
+                    checkpoint.inpaintedImage.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                inpaintTmp.delete()
+            }
+        } catch (t: Throwable) {
+            runCatching { blocksTmp.delete() }
+            runCatching { inpaintTmp.delete() }
+            deletePageCheckpoint(pageId)
+            android.util.Log.w("MangaTranslator", "Failed saving batch checkpoint for $pageId: ${t.message}")
+        }
+    }
+
+    private fun loadPageCheckpoint(pageId: String): DiskPageCheckpoint? {
+        val dir = File(checkpointRootDir, pageId)
+        val blocksFile = File(dir, "blocks.json")
+        val inpaintFile = File(dir, "inpainted.png")
+        if (!blocksFile.exists() || !inpaintFile.exists()) return null
+        return try {
+            val dtos = checkpointJson.decodeFromString<List<TextBlockDto>>(blocksFile.readText())
+            val blocks = restoreCheckpointBlocks(dtos)
+            val bmp = BitmapFactory.decodeFile(inpaintFile.absolutePath)
+            if (blocks.isEmpty() || bmp == null) {
+                bmp?.takeIf { !it.isRecycled }?.recycle()
+                deletePageCheckpoint(pageId)
+                null
+            } else {
+                DiskPageCheckpoint(sourceBlocks = blocks, inpaintedBitmap = bmp)
+            }
+        } catch (_: Throwable) {
+            deletePageCheckpoint(pageId)
+            null
+        }
+    }
+
+    private fun deletePageCheckpoint(pageId: String) {
+        runCatching {
+            val dir = File(checkpointRootDir, pageId)
+            if (dir.exists()) dir.deleteRecursively()
+        }
+    }
+
+    private fun clearAllCheckpoints() {
+        runCatching {
+            if (checkpointRootDir.exists()) checkpointRootDir.deleteRecursively()
+        }
+    }
+
     private fun decodeBitmapFromUri(uri: Uri): Bitmap {
         return com.yuu18id.mangatranslator.data.storage.BitmapDecoder.decodeFromUri(context, uri)
     }
@@ -740,6 +867,38 @@ class BatchTranslationManager @Inject constructor(
     }
 
     companion object {
+        internal fun restoreCheckpointBlocks(dtos: List<TextBlockDto>): List<TextBlock> {
+            return dtos.map { dto ->
+                val domain = dto.toDomain()
+                if (domain.lines.isNotEmpty()) {
+                    domain
+                } else {
+                    val pts = listOf(
+                        android.graphics.PointF(dto.left, dto.top),
+                        android.graphics.PointF(dto.right, dto.top),
+                        android.graphics.PointF(dto.right, dto.bottom),
+                        android.graphics.PointF(dto.left, dto.bottom)
+                    )
+                    val cx = (dto.left + dto.right) * 0.5f
+                    val cy = (dto.top + dto.bottom) * 0.5f
+                    val orientedPts = if (kotlin.math.abs(domain.angle) > 0.01f) {
+                        pts.map { Quadrilateral.rotatePoint(it, android.graphics.PointF(cx, cy), domain.angle) }
+                    } else {
+                        pts
+                    }
+                    val syntheticQuad = Quadrilateral.fromOrientedPoints(
+                        pts = orientedPts,
+                        angle = domain.angle,
+                        isVertical = domain.isVertical,
+                        prob = 1f,
+                        isBlockLevel = true,
+                        bubbleBounds = domain.bubbleBounds
+                    )
+                    domain.copy(lines = listOf(syntheticQuad))
+                }
+            }
+        }
+
         internal data class AppendPagesResult(
             val pages: List<BatchPageItem>,
             val addedCount: Int,

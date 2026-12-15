@@ -264,4 +264,54 @@ class BatchTranslationManagerTest {
         assertEquals(null, emptied.currentBatchId)
         assertEquals(0, emptied.completedCount)
     }
+
+    @Test
+    fun testRestoreCheckpointBlocksSynthesizesBlockQuadsWithGeometryAndBubbleBounds() {
+        val dtos = listOf(
+            com.yuu18id.mangatranslator.data.local.model.TextBlockDto(
+                text = "助けて…！",
+                translatedText = "",
+                left = 100f,
+                top = 120f,
+                right = 220f,
+                bottom = 360f,
+                angle = 0f,
+                isVertical = true,
+                bubbleLeft = 80f,
+                bubbleTop = 90f,
+                bubbleRight = 240f,
+                bubbleBottom = 380f
+            ),
+            com.yuu18id.mangatranslator.data.local.model.TextBlockDto(
+                text = "Wait!",
+                translatedText = "",
+                left = 300f,
+                top = 200f,
+                right = 460f,
+                bottom = 260f,
+                angle = 15f,
+                isVertical = false
+            )
+        )
+
+        val restored = BatchTranslationManager.restoreCheckpointBlocks(dtos)
+        assertEquals(2, restored.size)
+
+        assertEquals(1, restored[0].lines.size)
+        assertTrue(restored[0].lines.first().isBlockLevel)
+        assertTrue(restored[0].isVertical)
+        assertEquals(100f, restored[0].lines.first().boundsMinX(), 0.01f)
+        assertEquals(220f, restored[0].lines.first().boundsMaxX(), 0.01f)
+        assertNotNullCompat(restored[0].bubbleBounds)
+
+        assertEquals(1, restored[1].lines.size)
+        assertTrue(restored[1].lines.first().isBlockLevel)
+        assertEquals(15f, restored[1].lines.first().angle, 0.01f)
+        assertEquals(160f, restored[1].lines.first().localWidth(), 0.5f)
+        assertEquals(60f, restored[1].lines.first().localHeight(), 0.5f)
+    }
+
+    private fun assertNotNullCompat(value: Any?) {
+        org.junit.Assert.assertNotNull(value)
+    }
 }

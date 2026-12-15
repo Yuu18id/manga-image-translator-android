@@ -64,6 +64,8 @@
     <string name="translate_open_in_reader">Buka di Reader</string>
     <string name="translate_edit_typeset">Edit Teks &amp; Balon</string>
     <string name="translate_retranslate_text">Terjemahkan Ulang</string>
+    <string name="translate_retry_translation">Ulangi Terjemahan</string>
+    <string name="translate_retry_checkpoint_hint">OCR &amp; pembersihan gambar tersimpan — ganti provider atau ulangi terjemahan tanpa scan ulang.</string>
     <string name="translate_rescan">Scan Ulang</string>
     <string name="translate_full_rescan">Pindai Ulang Penuh</string>
     <string name="translate_initializing">Menyiapkan model AI...</string>

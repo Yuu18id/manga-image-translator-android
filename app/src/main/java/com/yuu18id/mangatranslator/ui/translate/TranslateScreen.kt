@@ -67,7 +67,7 @@ fun TranslateScreen(
         }
     }
 
-    LaunchedEffect(uiState.error) {
+    LaunchedEffect(uiState.error, uiState.errorEventId) {
         uiState.error?.let {
             snackbarHostState.showSnackbar(it)
         }
@@ -120,18 +120,22 @@ fun TranslateScreen(
                         }
                     },
                     actions = {
-                        if (uiState.translatedImage != null && !progressState.isTranslating) {
-                            IconButton(onClick = { shareTranslatedImage() }) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = stringResource(R.string.action_share)
-                                )
+                        if (!progressState.isTranslating) {
+                            if (uiState.translatedImage != null) {
+                                IconButton(onClick = { shareTranslatedImage() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = stringResource(R.string.action_share)
+                                    )
+                                }
                             }
-                            IconButton(onClick = viewModel::startTranslation) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = stringResource(R.string.translate_full_rescan)
-                                )
+                            if (uiState.translatedImage != null || uiState.canFastRetranslate) {
+                                IconButton(onClick = viewModel::startTranslation) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.translate_full_rescan)
+                                    )
+                                }
                             }
                         }
                         IconButton(onClick = onNavigateToSettings) {
@@ -167,25 +171,30 @@ fun TranslateScreen(
                         .fillMaxWidth()
                 )
 
-                // 2. Language & Engine Selection Bar (Clean Symmetrical Card + Review Detection Toggle when not translated)
+                // 2. Language & Engine Selection Bar (Clean Symmetrical Card + Review Detection Toggle when starting fresh)
                 LanguageEngineSelectorBar(
                     sourceLang = uiState.sourceLang,
                     targetLang = uiState.targetLang,
                     translatorType = uiState.translatorType,
                     isTranslating = progressState.isTranslating,
                     isReviewModeEnabled = uiState.isReviewModeEnabled,
-                    showReviewToggle = uiState.translatedImage == null,
+                    showReviewToggle = uiState.translatedImage == null && !uiState.canFastRetranslate,
                     onTargetLangChanged = viewModel::setTargetLang,
                     onTranslatorTypeChanged = viewModel::setTranslatorType,
                     onToggleReviewMode = viewModel::toggleReviewMode
                 )
 
-                // 3. Progress Card
+                // 3. Progress Card or Retry-Checkpoint Info Banner
                 if (progressState.isTranslating) {
                     TranslationProgressCard(
                         stage = progressState.currentStage,
                         progress = progressState.progress,
                         message = progressState.stageMessage
+                    )
+                } else if (uiState.hasRetryCheckpoint && uiState.error != null) {
+                    TranslationRetryCheckpointBanner(
+                        errorMessage = uiState.error!!,
+                        onDismiss = viewModel::clearError
                     )
                 }
 
@@ -751,6 +760,63 @@ fun TranslationProgressCard(
 }
 
 @Composable
+fun TranslationRetryCheckpointBanner(
+    errorMessage: String,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(R.string.translate_retry_checkpoint_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun TranslateActionButtons(
     isTranslating: Boolean,
     isReviewModeEnabled: Boolean,
@@ -777,25 +843,48 @@ fun TranslateActionButtons(
         }
     } else {
         if (!hasTranslated) {
-            Button(
-                onClick = onTranslate,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                enabled = hasOriginal
-            ) {
-                Icon(
-                    imageVector = if (isReviewModeEnabled) Icons.Default.SelectAll else Icons.Default.Translate,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isReviewModeEnabled) stringResource(R.string.translate_action_review_btn) else stringResource(R.string.translate_action_btn),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+            if (canFastRetranslate) {
+                Button(
+                    onClick = onFastRetranslate,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    enabled = hasOriginal
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Autorenew,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.translate_retry_translation),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onTranslate,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    enabled = hasOriginal
+                ) {
+                    Icon(
+                        imageVector = if (isReviewModeEnabled) Icons.Default.SelectAll else Icons.Default.Translate,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isReviewModeEnabled) stringResource(R.string.translate_action_review_btn) else stringResource(R.string.translate_action_btn),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         } else {
             // Post-translation Action Bar: Re-translate Text (Primary) & Edit Text & Bubbles (Secondary)

@@ -35,11 +35,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
-import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
-import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
-import kotlinx.coroutines.CancellationException
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
+import kotlinx.coroutines.CancellationException
 
 @Immutable
 data class TranslateUiState(
@@ -57,9 +55,11 @@ data class TranslateUiState(
     val targetLang: Language = Language.ENG,
     val translatorType: TranslatorType = TranslatorType.DEEPL,
     val error: String? = null,
+    val errorEventId: Long = 0L,
     val savedHistoryId: Long? = null
 ) {
     val canFastRetranslate: Boolean get() = inpaintedImage != null && currentTextBlocks.isNotEmpty()
+    val hasRetryCheckpoint: Boolean get() = translatedImage == null && canFastRetranslate
 }
 
 @Immutable
@@ -73,8 +73,6 @@ data class TranslateProgressState(
 @HiltViewModel
 class TranslateViewModel @Inject constructor(
     private val translateImageUseCase: TranslateImageUseCase,
-    private val translatorFactory: TranslatorFactory,
-    private val translationBlockProcessor: TranslationBlockProcessor,
     private val textRenderer: TextRenderer,
     private val textPostProcessor: TextPostProcessor,
     private val settingsRepository: SettingsRepository,
@@ -222,6 +220,10 @@ class TranslateViewModel @Inject constructor(
         _uiState.update { it.copy(isReviewModeEnabled = !it.isReviewModeEnabled) }
     }
 
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
     fun dismissDetectionEditor() {
         _uiState.update { it.copy(isShowingDetectionEditor = false, pendingDetections = emptyList()) }
         _progressState.update { it.copy(isTranslating = false, progress = 0f, stageMessage = "") }
@@ -235,18 +237,13 @@ class TranslateViewModel @Inject constructor(
 
         translationJob?.cancel()
         translationJob = viewModelScope.launch {
+            clearProcessedResultState()
             _progressState.update { 
                 it.copy(
                     isTranslating = true, 
                     progress = 0.1f, 
                     stageMessage = ""
                 ) 
-            }
-            _uiState.update {
-                it.copy(
-                    error = null, 
-                    showOriginal = false
-                )
             }
 
             val savedConfig = settingsRepository.getTranslationConfig().first()
@@ -272,7 +269,7 @@ class TranslateViewModel @Inject constructor(
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     _progressState.update { it.copy(isTranslating = false, stageMessage = "Error detection") }
-                    _uiState.update { it.copy(error = e.message ?: "Detection failed") }
+                    _uiState.update { it.copy(error = e.message ?: "Detection failed", errorEventId = System.nanoTime()) }
                 }
                 return@launch
             }
@@ -292,10 +289,35 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = e.message ?: "Translation failed"
+                        error = e.message ?: "Translation failed",
+                        errorEventId = System.nanoTime()
                     )
                 }
             }
+        }
+    }
+
+    private fun clearProcessedResultState() {
+        val oldTranslated = _translatedBitmap
+        val oldInpainted = _inpaintedBitmap
+        _translatedBitmap = null
+        _inpaintedBitmap = null
+        _currentTextBlocks = emptyList()
+        _uiState.update {
+            it.copy(
+                translatedImage = null,
+                inpaintedImage = null,
+                currentTextBlocks = emptyList(),
+                savedHistoryId = null,
+                error = null,
+                showOriginal = false
+            )
+        }
+        val toRecycle = listOfNotNull(oldTranslated, oldInpainted)
+            .distinct()
+            .filter { it !== _originalBitmap && !it.isRecycled }
+        for (bmp in toRecycle) {
+            runCatching { bmp.recycle() }
         }
     }
 
@@ -344,7 +366,8 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = e.message ?: "Translation failed"
+                        error = e.message ?: "Translation failed",
+                        errorEventId = System.nanoTime()
                     )
                 }
             }
@@ -445,95 +468,39 @@ class TranslateViewModel @Inject constructor(
 
         translationJob?.cancel()
         translationJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    error = null,
+                    translatorType = activeTranslatorType,
+                    targetLang = activeTargetLang
+                )
+            }
             _progressState.update {
                 it.copy(
                     isTranslating = true,
                     currentStage = PipelineStage.TRANSLATION,
-                    progress = 0.4f,
+                    progress = 0.45f,
                     stageMessage = ""
                 )
             }
 
-            try {
-                val savedConfig = settingsRepository.getTranslationConfig().first()
-                val translatorConfig = savedConfig.translator.copy(
+            val savedConfig = settingsRepository.getTranslationConfig().first()
+            val config = savedConfig.copy(
+                translator = savedConfig.translator.copy(
                     translatorType = activeTranslatorType,
                     targetLang = activeTargetLang,
                     sourceLang = activeSourceLang
                 )
-
-                // 1. Create specific cloud/offline translator and run unified verification pipeline.
-                // Clear cached customFontSize so renderer re-fits text length for the new language/engine.
-                val translator = translatorFactory.getTranslator(activeTranslatorType)
-                val translatedBlocks = translationBlockProcessor.translateAndVerify(
-                    blocks = currentBlocks,
-                    translator = translator,
-                    config = translatorConfig,
-                    clearCustomFontSize = true
-                )
-
-                _progressState.update {
-                    it.copy(
-                        currentStage = PipelineStage.RENDERING,
-                        progress = 0.85f,
-                        stageMessage = ""
-                    )
-                }
-
-                // 2. Render directly onto cached inpainted bitmap
-                val (newFinalImage, finalizedBlocks) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    textRenderer.renderWithUpdatedBlocks(inpainted, translatedBlocks, savedConfig.render)
-                }
-
-                _translatedBitmap = newFinalImage
-                _currentTextBlocks = finalizedBlocks
-
-                val original = _originalBitmap ?: inpainted
-                val updatedResult = TranslationResult(
-                    originalImage = original,
-                    translatedImage = newFinalImage,
-                    textBlocks = finalizedBlocks,
-                    config = savedConfig.copy(translator = translatorConfig),
-                    timestamp = System.currentTimeMillis(),
-                    processingTimeMs = 0L,
-                    inpaintedImage = inpainted
-                )
-                val currentHistoryId = _uiState.value.savedHistoryId
-                val historyId = if (currentHistoryId != null) {
-                    historyRepository.updateTranslation(currentHistoryId, updatedResult)
-                } else {
-                    historyRepository.saveTranslation(updatedResult)
-                }
-
-                _progressState.update {
-                    it.copy(
-                        isTranslating = false,
-                        progress = 1.0f,
-                        stageMessage = ""
-                    )
-                }
-
-                _uiState.update {
-                    it.copy(
-                        translatedImage = newFinalImage.asImageBitmap(),
-                        inpaintedImage = inpainted.asImageBitmap(),
-                        currentTextBlocks = finalizedBlocks,
-                        savedHistoryId = historyId,
-                        translatorType = activeTranslatorType,
-                        targetLang = activeTargetLang
-                    )
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _progressState.update {
-                    it.copy(
-                        isTranslating = false,
-                        stageMessage = "Retranslate error"
-                    )
-                }
-                _uiState.update {
-                    it.copy(error = e.message ?: "Failed to retranslate")
-                }
+            )
+            val original = _originalBitmap ?: inpainted
+            translateImageUseCase.translateFromCheckpoint(
+                originalImage = original,
+                sourceBlocks = currentBlocks,
+                inpaintedImage = inpainted,
+                config = config,
+                clearCustomFontSize = true
+            ).collect { pipelineState ->
+                handlePipelineState(pipelineState)
             }
         }
     }
@@ -574,11 +541,26 @@ class TranslateViewModel @Inject constructor(
                         translatedImage = resultBitmap.asImageBitmap(),
                         inpaintedImage = _inpaintedBitmap?.asImageBitmap(),
                         currentTextBlocks = result.textBlocks,
-                        savedHistoryId = historyId
+                        savedHistoryId = historyId,
+                        error = null
                     )
                 }
             }
             is PipelineState.Error -> {
+                val checkpoint = pipelineState.checkpoint
+                if (checkpoint != null) {
+                    val prevInpainted = _inpaintedBitmap
+                    _inpaintedBitmap = checkpoint.inpaintedImage
+                    _currentTextBlocks = checkpoint.sourceBlocks
+                    if (prevInpainted != null &&
+                        prevInpainted !== checkpoint.inpaintedImage &&
+                        prevInpainted !== _originalBitmap &&
+                        prevInpainted !== _translatedBitmap &&
+                        !prevInpainted.isRecycled
+                    ) {
+                        runCatching { prevInpainted.recycle() }
+                    }
+                }
                 _progressState.update {
                     it.copy(
                         isTranslating = false,
@@ -587,7 +569,10 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = pipelineState.message
+                        inpaintedImage = checkpoint?.inpaintedImage?.asImageBitmap() ?: it.inpaintedImage,
+                        currentTextBlocks = checkpoint?.sourceBlocks ?: it.currentTextBlocks,
+                        error = pipelineState.message,
+                        errorEventId = System.nanoTime()
                     )
                 }
             }

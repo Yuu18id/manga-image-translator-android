@@ -14,6 +14,7 @@ import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
 import kotlinx.coroutines.CancellationException
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.PartialTranslationCheckpoint
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.PipelineState
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
@@ -23,10 +24,10 @@ import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.supervisorScope
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,6 +47,55 @@ class TranslateImageUseCase @Inject constructor(
         private const val TAG = "MangaTranslator"
         private val RTL_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT)
         private val languageDetector = LanguageDetector()
+
+        internal data class ConcurrentStageOutcome<T>(
+            val translatedBlocks: List<TextBlock>? = null,
+            val translationFailure: Throwable? = null,
+            val inpainted: T? = null,
+            val inpaintingFailure: Throwable? = null
+        )
+
+        internal suspend fun <T> runTranslationAndInpaintingConcurrently(
+            runTranslation: suspend () -> List<TextBlock>,
+            runInpainting: suspend () -> T,
+            onTranslationSucceeded: suspend () -> Unit = {}
+        ): ConcurrentStageOutcome<T> = supervisorScope {
+            val inpaintingDeferred = async(Dispatchers.Default) {
+                runInpainting()
+            }
+
+            var blocks: List<TextBlock>? = null
+            var transErr: Throwable? = null
+            try {
+                blocks = runTranslation()
+            } catch (t: Throwable) {
+                if (t is CancellationException) {
+                    inpaintingDeferred.cancel(t)
+                    throw t
+                }
+                transErr = t
+            }
+
+            if (transErr == null) {
+                onTranslationSucceeded()
+            }
+
+            var inpainted: T? = null
+            var inpaintErr: Throwable? = null
+            try {
+                inpainted = inpaintingDeferred.await()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                inpaintErr = t
+            }
+
+            ConcurrentStageOutcome(
+                translatedBlocks = blocks,
+                translationFailure = transErr,
+                inpainted = inpainted,
+                inpaintingFailure = inpaintErr
+            )
+        }
 
         internal fun wrapQuadsAsBlocks(textlines: List<Quadrilateral>): List<TextBlock> {
             if (textlines.isEmpty()) return emptyList()
@@ -149,15 +199,94 @@ class TranslateImageUseCase @Inject constructor(
         }
     }.flowOn(Dispatchers.Default)
 
+    /**
+     * Resumes translation and rendering directly from a saved OCR + inpainting checkpoint,
+     * skipping Detection, OCR, Mask Refinement, and Inpainting.
+     * On translation failure, preserves the checkpoint inside [PipelineState.Error] for further retries.
+     */
+    fun translateFromCheckpoint(
+        originalImage: Bitmap,
+        sourceBlocks: List<TextBlock>,
+        inpaintedImage: Bitmap,
+        config: TranslationConfig,
+        clearCustomFontSize: Boolean = true
+    ): Flow<PipelineState> = flow {
+        val startTime = System.currentTimeMillis()
+        var currentStage = PipelineStage.TRANSLATION
+        Log.i(TAG, "==================================================")
+        Log.i(TAG, "▶ RESUME TRANSLATION FROM CHECKPOINT (${sourceBlocks.size} OCR blocks)")
+        Log.i(TAG, "Translator: ${config.translator.translatorType}, Target: ${config.translator.targetLang}, Source: ${config.translator.sourceLang ?: "AUTO"}")
+        Log.i(TAG, "==================================================")
+
+        if (sourceBlocks.isEmpty()) {
+            emit(PipelineState.Completed(createEmptyResult(originalImage, config, startTime)))
+            return@flow
+        }
+
+        try {
+            emit(PipelineState.Progress(currentStage, 0.45f, "Translating text via ${config.translator.translatorType.displayName}..."))
+            val transStart = System.currentTimeMillis()
+            val translator = translatorFactory.getTranslator(config.translator.translatorType)
+            val translatedBlocks = translationBlockProcessor.translateAndVerify(
+                blocks = sourceBlocks,
+                translator = translator,
+                config = config.translator,
+                clearCustomFontSize = clearCustomFontSize
+            )
+            Log.i(TAG, "✓ [RESUME TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
+
+            currentStage = PipelineStage.RENDERING
+            emit(PipelineState.Progress(currentStage, 0.85f, "Rendering translated text..."))
+            val renderStart = System.currentTimeMillis()
+            val (finalImage, updatedBlocks) = textRenderer.renderWithUpdatedBlocks(
+                inpaintedImage,
+                translatedBlocks,
+                config.render
+            )
+            Log.i(TAG, "✓ [RESUME RENDERING] Completed in ${System.currentTimeMillis() - renderStart}ms")
+
+            val totalTime = System.currentTimeMillis() - startTime
+            emit(
+                PipelineState.Completed(
+                    TranslationResult(
+                        originalImage = originalImage,
+                        translatedImage = finalImage,
+                        textBlocks = updatedBlocks,
+                        config = config,
+                        timestamp = startTime,
+                        processingTimeMs = totalTime,
+                        inpaintedImage = inpaintedImage
+                    )
+                )
+            )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val (errorMessage, causeException) = formatPipelineError(t)
+            Log.e(TAG, "❌ CHECKPOINT RESUME ERROR at stage $currentStage: $errorMessage", t)
+            emit(
+                PipelineState.Error(
+                    stage = currentStage,
+                    message = errorMessage,
+                    cause = causeException,
+                    checkpoint = if (currentStage == PipelineStage.TRANSLATION) {
+                        PartialTranslationCheckpoint(sourceBlocks, inpaintedImage)
+                    } else {
+                        null
+                    }
+                )
+            )
+        }
+    }.flowOn(Dispatchers.Default)
+
     private fun executePipelineInternal(
         image: Bitmap,
         textlines: List<Quadrilateral>,
         config: TranslationConfig,
         startTime: Long
     ): Flow<PipelineState> = flow {
-        coroutineScope {
+        var currentStage = PipelineStage.TEXTLINE_MERGE
+        try {
             // Wrap ogkalu block-level detections directly into TextBlocks for Hayai OCR.
-            var currentStage = PipelineStage.TEXTLINE_MERGE
             emit(PipelineState.Progress(currentStage, 0.25f, "Preparing text blocks..."))
             val initialBlocks = wrapQuadsAsBlocks(textlines)
             Log.i(TAG, "✓ [PRE-OCR] Prepared ${initialBlocks.size} block-level detections")
@@ -180,25 +309,70 @@ class TranslateImageUseCase @Inject constructor(
                 Log.i(TAG, "   Block $i [${b.lines.size} lines]: \"${b.text}\" bounds=${b.mergedBoundingBox()}")
             }
 
-            // 4. Translation & Inpainting concurrently now that Hayai OCR finished
+            // 4. Translation & Inpainting concurrently inside supervisorScope so a translation API
+            // failure does NOT cancel inpainting — allowing instant Translation-only retry.
             currentStage = PipelineStage.TRANSLATION
             emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${config.translator.translatorType.displayName}..."))
-            val activeInpaintingDeferred = async(Dispatchers.Default) {
-                performInpainting(image, textlines, config.inpainter, isAsync = true)
-            }
-            val transStart = System.currentTimeMillis()
-            val translator = translatorFactory.getTranslator(config.translator.translatorType)
-            val translatedBlocks = translationBlockProcessor.translateAndVerify(
-                blocks = balancedBlocks,
-                translator = translator,
-                config = config.translator,
-                clearCustomFontSize = false
-            )
-            Log.i(TAG, "✓ [4/7 TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
 
-            // Await inpainting completion
-            emit(PipelineState.Progress(PipelineStage.INPAINTING, 0.85f, "Finishing inpainting and preparing layout..."))
-            val inpaintedImage = activeInpaintingDeferred.await()
+            val concurrentOutcome = runTranslationAndInpaintingConcurrently(
+                runTranslation = {
+                    val transStart = System.currentTimeMillis()
+                    val translator = translatorFactory.getTranslator(config.translator.translatorType)
+                    translationBlockProcessor.translateAndVerify(
+                        blocks = balancedBlocks,
+                        translator = translator,
+                        config = config.translator,
+                        clearCustomFontSize = false
+                    ).also {
+                        Log.i(TAG, "✓ [4/7 TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
+                    }
+                },
+                runInpainting = {
+                    performInpainting(image, textlines, config.inpainter, isAsync = true)
+                },
+                onTranslationSucceeded = {
+                    currentStage = PipelineStage.INPAINTING
+                    emit(PipelineState.Progress(currentStage, 0.85f, "Finishing inpainting and preparing layout..."))
+                }
+            )
+
+            val transErr = concurrentOutcome.translationFailure
+            if (transErr != null) {
+                val (errorMessage, causeException) = formatPipelineError(transErr)
+                val savedInpainted = concurrentOutcome.inpainted
+                val checkpoint = if (savedInpainted != null && balancedBlocks.isNotEmpty()) {
+                    Log.w(TAG, "⚠ Translation failed ($errorMessage); checkpoint preserved (${balancedBlocks.size} OCR blocks + inpainted image)")
+                    PartialTranslationCheckpoint(
+                        sourceBlocks = balancedBlocks,
+                        inpaintedImage = savedInpainted
+                    )
+                } else {
+                    if (savedInpainted != null && !savedInpainted.isRecycled) {
+                        runCatching { savedInpainted.recycle() }
+                    }
+                    null
+                }
+                emit(
+                    PipelineState.Error(
+                        stage = PipelineStage.TRANSLATION,
+                        message = errorMessage,
+                        cause = causeException,
+                        checkpoint = checkpoint
+                    )
+                )
+                return@flow
+            }
+
+            val inpaintErr = concurrentOutcome.inpaintingFailure
+            if (inpaintErr != null) {
+                currentStage = PipelineStage.INPAINTING
+                throw inpaintErr
+            }
+
+            val inpaintedImage = concurrentOutcome.inpainted
+                ?: throw IllegalStateException("Inpainting did not produce a bitmap")
+            val translatedBlocks = concurrentOutcome.translatedBlocks
+                ?: throw IllegalStateException("Translation did not produce text blocks")
 
             // 7. Rendering
             currentStage = PipelineStage.RENDERING
@@ -227,6 +401,11 @@ class TranslateImageUseCase @Inject constructor(
                     )
                 )
             )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val (errorMessage, causeException) = formatPipelineError(t)
+            Log.e(TAG, "❌ PIPELINE ERROR at stage $currentStage: $errorMessage", t)
+            emit(PipelineState.Error(currentStage, errorMessage, causeException))
         }
     }.flowOn(Dispatchers.Default)
 

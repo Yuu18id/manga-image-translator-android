@@ -64,6 +64,8 @@
     <string name="translate_open_in_reader">リーダーで開く</string>
     <string name="translate_edit_typeset">写植を編集</string>
     <string name="translate_retranslate_text">テキスト再翻訳</string>
+    <string name="translate_retry_translation">翻訳のみ再試行</string>
+    <string name="translate_retry_checkpoint_hint">OCRと背景修復は保存済みです。スキャンせず翻訳のみ再試行できます。</string>
     <string name="translate_rescan">再スキャン</string>
     <string name="translate_full_rescan">完全再スキャン</string>
     <string name="translate_initializing">準備中...</string>

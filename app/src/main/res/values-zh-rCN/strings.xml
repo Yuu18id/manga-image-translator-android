@@ -64,6 +64,8 @@
     <string name="translate_open_in_reader">在阅读器中打开</string>
     <string name="translate_edit_typeset">编辑排版</string>
     <string name="translate_retranslate_text">重新翻译文本</string>
+    <string name="translate_retry_translation">仅重试翻译</string>
+    <string name="translate_retry_checkpoint_hint">OCR 与背景修复已保存，可直接切换引擎或重试翻译，无需重新扫描。</string>
     <string name="translate_rescan">重新扫描</string>
     <string name="translate_full_rescan">完全重新扫描</string>
     <string name="translate_initializing">正在初始化 AI 模型...</string>
