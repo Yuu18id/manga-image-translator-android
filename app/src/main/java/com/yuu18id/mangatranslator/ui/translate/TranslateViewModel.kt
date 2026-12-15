@@ -95,7 +95,6 @@ class TranslateViewModel @Inject constructor(
     private var _translatedBitmap: Bitmap? = null
     private var _inpaintedBitmap: Bitmap? = null
     private var _currentTextBlocks: List<TextBlock> = emptyList()
-    private var _pendingRawMask: Bitmap? = null
 
     fun getTranslatedBitmap(): Bitmap? = _translatedBitmap
 
@@ -132,8 +131,6 @@ class TranslateViewModel @Inject constructor(
                 _translatedBitmap = null
                 _inpaintedBitmap = null
                 _currentTextBlocks = emptyList()
-                _pendingRawMask?.takeIf { !it.isRecycled }?.recycle()
-                _pendingRawMask = null
                 _uiState.update {
                     it.copy(
                         selectedImageUri = uri,
@@ -179,8 +176,6 @@ class TranslateViewModel @Inject constructor(
                         b.copy(translatedText = textPostProcessor.process(b.translatedText, b.text))
                     }
                     _currentTextBlocks = sanitizedBlocks
-                    _pendingRawMask?.takeIf { !it.isRecycled }?.recycle()
-                    _pendingRawMask = null
 
                     _uiState.update {
                         it.copy(
@@ -228,8 +223,6 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun dismissDetectionEditor() {
-        _pendingRawMask?.recycle()
-        _pendingRawMask = null
         _uiState.update { it.copy(isShowingDetectionEditor = false, pendingDetections = emptyList()) }
         _progressState.update { it.copy(isTranslating = false, progress = 0f, stageMessage = "") }
     }
@@ -269,8 +262,6 @@ class TranslateViewModel @Inject constructor(
                 // Run detection only, then pause and show interactive editor
                 try {
                     val detectionResult = translateImageUseCase.detectOnly(bitmap, config.detector)
-                    _pendingRawMask?.recycle()
-                    _pendingRawMask = detectionResult.mask
                     _progressState.update { it.copy(isTranslating = false, progress = 0f, stageMessage = "") }
                     _uiState.update {
                         it.copy(
@@ -311,8 +302,6 @@ class TranslateViewModel @Inject constructor(
     fun applyEditedDetectionsAndTranslate(curatedTextlines: List<com.yuu18id.mangatranslator.domain.model.Quadrilateral>) {
         val bitmap = _originalBitmap ?: return
         val state = _uiState.value
-        val rawMask = _pendingRawMask
-        _pendingRawMask = null
 
         _uiState.update {
             it.copy(
@@ -342,7 +331,7 @@ class TranslateViewModel @Inject constructor(
             )
 
             try {
-                translateImageUseCase.executeFromDetections(bitmap, curatedTextlines, config, rawMask).collect { pipelineState ->
+                translateImageUseCase.executeFromDetections(bitmap, curatedTextlines, config).collect { pipelineState ->
                     handlePipelineState(pipelineState)
                 }
             } catch (e: Exception) {
@@ -620,10 +609,6 @@ class TranslateViewModel @Inject constructor(
         super.onCleared()
         translationJob?.cancel()
         recycleBitmaps()
-        try {
-            _pendingRawMask?.takeIf { !it.isRecycled }?.recycle()
-        } catch (_: Throwable) {}
-        _pendingRawMask = null
         onnxModelManager.releaseHeavySessions()
     }
 

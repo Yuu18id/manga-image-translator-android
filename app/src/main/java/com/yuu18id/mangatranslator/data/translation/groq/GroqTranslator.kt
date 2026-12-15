@@ -46,7 +46,7 @@ class GroqTranslator @Inject constructor(
             providerName = "Groq"
         )
 
-        return LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "Groq")
     }
 
     override fun isAvailable(): Boolean = true

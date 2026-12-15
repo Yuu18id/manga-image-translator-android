@@ -182,10 +182,11 @@ class CanvasTextRenderer @Inject constructor(
 
             val insetX = min(14f, bubbleBounds.width() * 0.10f)
             val insetY = min(14f, bubbleBounds.height() * 0.10f)
-            val fbLeft = min(raw.left, bubbleBounds.left + insetX).coerceIn(finalLeft, raw.left)
-            val fbRight = max(raw.right, bubbleBounds.right - insetX).coerceIn(raw.right, finalRight)
-            val fbTop = min(raw.top, bubbleBounds.top + insetY).coerceIn(finalTop, raw.top)
-            val fbBottom = max(raw.bottom, bubbleBounds.bottom - insetY).coerceIn(raw.bottom, finalBottom)
+            // Neighbors may intrude slightly past raw edges (e.g. finalTop > raw.top); guard against inverted ranges.
+            val fbLeft = max(finalLeft, min(raw.left, bubbleBounds.left + insetX))
+            val fbRight = min(finalRight, max(raw.right, bubbleBounds.right - insetX))
+            val fbTop = max(finalTop, min(raw.top, bubbleBounds.top + insetY))
+            val fbBottom = min(finalBottom, max(raw.bottom, bubbleBounds.bottom - insetY))
 
             val bubbleSpanW = max(cx - outerLeft, outerRight - cx) * 2f
             val bubbleSpanH = max(cy - outerTop, outerBottom - cy) * 2f

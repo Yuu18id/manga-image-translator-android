@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
 import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
@@ -30,6 +31,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
 
 /**
  * On-device Hayai OCR v2.7 Supernova (INT8) engine using SigLIP2 NaFlex visual prefill
@@ -42,7 +47,8 @@ class HayaiOcrEngine @Inject constructor(
     private val modelManager: OnnxModelManager,
     private val preProcessor: OcrPreProcessor,
     private val tokenizer: HayaiTokenizer,
-    private val colorExtractor: ColorExtractor
+    private val colorExtractor: ColorExtractor,
+    private val roiMaskSegmenter: ComicTextMaskSegmenter
 ) : OcrEngine {
 
     companion object {
@@ -51,7 +57,14 @@ class HayaiOcrEngine @Inject constructor(
         private const val CONFIG_FILENAME = "hayai_onnx_config.json"
         private const val POS_EMBED_ASSET_PATH = "models/hayai_pos_embedding.npy"
         private const val POS_EMBED_FILENAME = "hayai_pos_embedding.npy"
-        private const val MAX_GENERATION_LENGTH = 128
+        private const val MAX_GENERATION_LENGTH = 256
+        private const val DENSE_SPLIT_MIN_CROP_AREA = 55_000L
+        private const val DENSE_SPLIT_MIN_SHORT_SIDE = 170
+        private const val MAX_CHUNK_PIXEL_BUDGET = 48_000
+        private const val MAX_OVERSIZED_BAND_AREA = 68_000L
+        private const val MAX_CHUNKS_PER_BLOCK = 6
+        private const val VALLEY_OVERLAP_PX = 18
+        private const val VALLEY_DIP_RATIO = 0.45f
 
         private val mutex = Mutex()
 
@@ -148,6 +161,282 @@ class HayaiOcrEngine @Inject constructor(
             }
 
             return false
+        }
+
+        internal data class ProjectionBand(val start: Int, val end: Int) {
+            val length: Int get() = end - start + 1
+        }
+
+        internal data class DenseOcrChunk(
+            val left: Int,
+            val top: Int,
+            val right: Int,
+            val bottom: Int,
+            val isVertical: Boolean
+        ) {
+            val width: Int get() = right - left
+            val height: Int get() = bottom - top
+        }
+
+        internal data class ValleySplitCandidate(
+            val splitIndex: Int,
+            val valleyRatio: Float
+        )
+
+        internal fun findProjectionBands(
+            counts: IntArray,
+            crossSpan: Int,
+            minGapPx: Int = 3,
+            minBandThicknessPx: Int = 6
+        ): List<ProjectionBand> {
+            if (counts.isEmpty() || crossSpan <= 0) return emptyList()
+            val peak = counts.maxOrNull() ?: 0
+            if (peak <= 0) return emptyList()
+
+            // Peak-relative floor prevents stray furigana / punctuation / CG noise bridges (2-6% of line density)
+            // from merging adjacent lines into a single unsplit giant band.
+            val threshold = max(2, max(crossSpan / 200, (peak * 0.06f).roundToInt()))
+            val rawBands = mutableListOf<ProjectionBand>()
+            var runStart = -1
+            for (i in counts.indices) {
+                if (counts[i] >= threshold) {
+                    if (runStart < 0) runStart = i
+                } else if (runStart >= 0) {
+                    rawBands.add(ProjectionBand(runStart, i - 1))
+                    runStart = -1
+                }
+            }
+            if (runStart >= 0) {
+                rawBands.add(ProjectionBand(runStart, counts.lastIndex))
+            }
+            if (rawBands.isEmpty()) return emptyList()
+
+            val merged = mutableListOf<ProjectionBand>()
+            var cur = rawBands[0]
+            for (i in 1 until rawBands.size) {
+                val next = rawBands[i]
+                val gap = next.start - cur.end - 1
+                if (gap <= minGapPx) {
+                    cur = ProjectionBand(cur.start, next.end)
+                } else {
+                    if (cur.length >= minBandThicknessPx) merged.add(cur)
+                    cur = next
+                }
+            }
+            if (cur.length >= minBandThicknessPx) merged.add(cur)
+            return merged
+        }
+
+        internal fun findBestInteriorValley(
+            counts: IntArray,
+            start: Int,
+            end: Int
+        ): ValleySplitCandidate? {
+            val span = end - start
+            if (span < 120) return null
+
+            val smoothed = FloatArray(span)
+            for (i in 0 until span) {
+                val idx = start + i
+                var sum = 0f
+                var cnt = 0
+                for (k in -2..2) {
+                    val j = idx + k
+                    if (j in start until end) {
+                        sum += counts[j]
+                        cnt++
+                    }
+                }
+                smoothed[i] = if (cnt > 0) sum / cnt else 0f
+            }
+
+            val searchFrom = (span * 0.30f).roundToInt().coerceAtLeast(36)
+            val searchTo = (span * 0.70f).roundToInt().coerceAtMost(span - 36)
+            if (searchTo <= searchFrom) return null
+
+            var minVal = Float.MAX_VALUE
+            var minLocalIdx = -1
+            for (i in searchFrom..searchTo) {
+                if (smoothed[i] < minVal) {
+                    minVal = smoothed[i]
+                    minLocalIdx = i
+                }
+            }
+            if (minLocalIdx < 0) return null
+
+            var leftPeak = 0f
+            for (i in 0 until minLocalIdx) leftPeak = max(leftPeak, smoothed[i])
+            var rightPeak = 0f
+            for (i in (minLocalIdx + 1) until span) rightPeak = max(rightPeak, smoothed[i])
+
+            val flankingMin = min(leftPeak, rightPeak)
+            if (flankingMin <= 4f) return null
+            val ratio = minVal / flankingMin
+            return if (ratio <= VALLEY_DIP_RATIO) {
+                ValleySplitCandidate(splitIndex = start + minLocalIdx, valleyRatio = ratio)
+            } else {
+                null
+            }
+        }
+
+        private fun subdivideOversizedSegments(
+            segments: List<Pair<Int, Int>>,
+            counts: IntArray,
+            orthoSpan: Int,
+            dimLimit: Int,
+            isVertical: Boolean
+        ): List<Pair<Int, Int>> {
+            val out = mutableListOf<Pair<Int, Int>>()
+            val queue = ArrayDeque(segments.map { it to 0 })
+            while (queue.isNotEmpty()) {
+                val (seg, depth) = queue.removeFirst()
+                val s = seg.first
+                val e = seg.second
+                val span = e - s
+                val area = span.toLong() * orthoSpan.toLong()
+                val canSplitMore = depth < 2 &&
+                    area > MAX_OVERSIZED_BAND_AREA &&
+                    span >= 140 &&
+                    (out.size + queue.size + 1) < MAX_CHUNKS_PER_BLOCK
+                val valley = if (canSplitMore) findBestInteriorValley(counts, s, e) else null
+                if (valley != null) {
+                    val splitAt = valley.splitIndex
+                    val firstEnd = min(e, splitAt + VALLEY_OVERLAP_PX)
+                    val secondStart = max(s, splitAt - VALLEY_OVERLAP_PX)
+                    if (firstEnd - s >= 48 && e - secondStart >= 48) {
+                        val first = s to firstEnd
+                        val second = secondStart to e
+                        if (isVertical) {
+                            queue.addFirst(first to (depth + 1))
+                            queue.addFirst(second to (depth + 1))
+                        } else {
+                            queue.addFirst(second to (depth + 1))
+                            queue.addFirst(first to (depth + 1))
+                        }
+                        continue
+                    }
+                }
+                val safeS = s.coerceIn(0, max(0, dimLimit - 1))
+                val safeE = e.coerceIn(safeS + 1, dimLimit)
+                out.add(safeS to safeE)
+            }
+            return out
+        }
+
+        /**
+         * Plans valley-aligned sub-crops for huge/dense single-block detections (e.g. multi-line CG captions)
+         * so each chunk stays sharp (`<= ~48k px`) for Hayai without clipping edge glyphs or slicing mid-line.
+         */
+        internal fun planDenseMaskChunks(
+            rowCounts: IntArray,
+            colCounts: IntArray,
+            width: Int,
+            height: Int,
+            hintIsVertical: Boolean
+        ): List<DenseOcrChunk> {
+            if (width < 16 || height < 16) return emptyList()
+            val hBands = findProjectionBands(rowCounts, crossSpan = width)
+            val vBands = findProjectionBands(colCounts, crossSpan = height)
+
+            val useVertical: Boolean
+            val rawRanges: List<Pair<Int, Int>>
+            val splitCounts: IntArray
+            val splitDim: Int
+            val orthoDim: Int
+
+            if (hBands.size < 2 && vBands.size < 2) {
+                // Tightly packed lines with minor furigana/shadow bridges: inspect smoothed interior valleys
+                val hStart = hBands.firstOrNull()?.start ?: 0
+                val hEnd = (hBands.firstOrNull()?.end?.plus(1)) ?: height
+                val vStart = vBands.firstOrNull()?.start ?: 0
+                val vEnd = (vBands.firstOrNull()?.end?.plus(1)) ?: width
+                val hValley = findBestInteriorValley(rowCounts, hStart, hEnd)
+                val vValley = findBestInteriorValley(colCounts, vStart, vEnd)
+                if (hValley == null && vValley == null) return emptyList()
+
+                useVertical = when {
+                    vValley != null && hValley == null -> true
+                    hValley != null && vValley == null -> false
+                    kotlin.math.abs(vValley!!.valleyRatio - hValley!!.valleyRatio) <= 0.05f -> hintIsVertical
+                    else -> vValley.valleyRatio < hValley.valleyRatio
+                }
+                splitCounts = if (useVertical) colCounts else rowCounts
+                splitDim = if (useVertical) width else height
+                orthoDim = if (useVertical) height else width
+                val initStart = if (useVertical) max(0, vStart - 16) else max(0, hStart - 16)
+                val initEnd = if (useVertical) min(width, vEnd + 16) else min(height, hEnd + 16)
+                rawRanges = listOf(initStart to initEnd)
+            } else {
+                useVertical = when {
+                    vBands.size >= 2 && hBands.size < 2 -> true
+                    hBands.size >= 2 && vBands.size < 2 -> false
+                    vBands.size != hBands.size -> vBands.size > hBands.size
+                    else -> hintIsVertical
+                }
+
+                val splitBands = if (useVertical) vBands else hBands
+                splitCounts = if (useVertical) colCounts else rowCounts
+                splitDim = if (useVertical) width else height
+                orthoDim = if (useVertical) height else width
+
+                val groups = mutableListOf<IntRange>()
+                var gStart = 0
+                while (gStart < splitBands.size) {
+                    var gEnd = gStart
+                    val remainingChunksAllowed = MAX_CHUNKS_PER_BLOCK - groups.size
+                    val remainingBands = splitBands.size - gStart
+                    val maxBandsHere = if (remainingChunksAllowed <= 1) {
+                        remainingBands
+                    } else {
+                        max(2, (remainingBands + remainingChunksAllowed - 1) / remainingChunksAllowed)
+                    }
+
+                    while (gEnd + 1 < splitBands.size && (gEnd - gStart + 1) < maxBandsHere) {
+                        val candidateSpan = splitBands[gEnd + 1].end - splitBands[gStart].start + 1
+                        val candidateArea = candidateSpan.toLong() * orthoDim.toLong()
+                        if (candidateArea > MAX_CHUNK_PIXEL_BUDGET && (gEnd - gStart + 1) >= 1) {
+                            break
+                        }
+                        gEnd++
+                    }
+                    groups.add(gStart..gEnd)
+                    gStart = gEnd + 1
+                }
+
+                val orderedGroups = if (useVertical) groups.reversed() else groups
+                rawRanges = orderedGroups.map { range ->
+                    val bandStart = splitBands[range.first].start
+                    val bandEnd = splitBands[range.last].end
+
+                    val prevBandEnd = if (range.first > 0) splitBands[range.first - 1].end else -1
+                    val nextBandStart = if (range.last + 1 < splitBands.size) splitBands[range.last + 1].start else -1
+
+                    val padStart = if (prevBandEnd >= 0) min(12, max(0, (bandStart - prevBandEnd - 1) / 2)) else min(16, bandStart)
+                    val padEnd = if (nextBandStart >= 0) min(12, max(0, (nextBandStart - bandEnd - 1) / 2)) else min(16, splitDim - 1 - bandEnd)
+
+                    val s = (bandStart - padStart).coerceIn(0, splitDim - 1)
+                    val e = (bandEnd + 1 + padEnd).coerceIn(s + 1, splitDim)
+                    s to e
+                }
+            }
+
+            val finalRanges = subdivideOversizedSegments(
+                segments = rawRanges,
+                counts = splitCounts,
+                orthoSpan = orthoDim,
+                dimLimit = splitDim,
+                isVertical = useVertical
+            )
+            if (finalRanges.size <= 1) return emptyList()
+
+            // Keep full orthogonal span (0..orthoDim) so faint edge characters are never cropped away
+            return finalRanges.map { (s, e) ->
+                if (useVertical) {
+                    DenseOcrChunk(left = s, top = 0, right = e, bottom = height, isVertical = true)
+                } else {
+                    DenseOcrChunk(left = 0, top = s, right = width, bottom = e, isVertical = false)
+                }
+            }
         }
 
         internal fun writeInitialPastAttentionMask(
@@ -279,7 +568,7 @@ class HayaiOcrEngine @Inject constructor(
             val outBlocks = ArrayList<TextBlock>(blocks.size)
             val workspace = HayaiWorkspace()
 
-            for (block in blocks) {
+            for ((blockIdx, block) in blocks.withIndex()) {
                 if (isExtremeDenseBlock(block)) {
                     Log.i(TAG, "   [Hayai-OCR Extreme Dense] Block has ${block.lines.size} lines -> decoding line-by-line")
                     outBlocks.add(
@@ -297,7 +586,12 @@ class HayaiOcrEngine @Inject constructor(
                     continue
                 }
 
-                val crop = preProcessor.cropBlock(image, block)
+                val neighborBlocks = if (blocks.size > 1) {
+                    blocks.filterIndexed { idx, _ -> idx != blockIdx }
+                } else {
+                    emptyList()
+                }
+                val crop = preProcessor.cropBlock(image, block, neighborBlocks)
                 if (crop.width < 8 || crop.height < 8) {
                     outBlocks.add(block.copy(text = ""))
                     if (!crop.isRecycled) crop.recycle()
@@ -305,7 +599,22 @@ class HayaiOcrEngine @Inject constructor(
                 }
 
                 try {
-                    val (recognizedText, colors) = decodeCrop(
+                    val denseMerged = if (block.lines.size < 5) {
+                        tryDecodeDenseSingleBlock(
+                            crop = crop,
+                            hintIsVertical = block.isVertical,
+                            meta = meta,
+                            posTable = posTable,
+                            env = env,
+                            prefillSession = prefillSession,
+                            decoderSession = decoderSession,
+                            workspace = workspace
+                        )
+                    } else {
+                        null
+                    }
+
+                    val (recognizedText, colors) = denseMerged ?: decodeCrop(
                         crop = crop,
                         meta = meta,
                         posTable = posTable,
@@ -373,6 +682,84 @@ class HayaiOcrEngine @Inject constructor(
     private fun areModelsAvailable(): Boolean {
         return modelManager.isModelDownloaded(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL) &&
             modelManager.isModelDownloaded(OnnxModelManager.ModelType.HAYAI_OCR_DECODER)
+    }
+
+    private suspend fun tryDecodeDenseSingleBlock(
+        crop: Bitmap,
+        hintIsVertical: Boolean,
+        meta: HayaiNaFlexProcessor.Config,
+        posTable: HayaiNaFlexProcessor.PosEmbeddingTable,
+        env: OrtEnvironment,
+        prefillSession: OrtSession,
+        decoderSession: OrtSession,
+        workspace: HayaiWorkspace
+    ): Pair<String, TextColor>? {
+        val area = crop.width.toLong() * crop.height.toLong()
+        if (area < DENSE_SPLIT_MIN_CROP_AREA || min(crop.width, crop.height) < DENSE_SPLIT_MIN_SHORT_SIDE) {
+            return null
+        }
+
+        val maskMat = roiMaskSegmenter.segmentBitmapMask(crop) ?: return null
+        val rowSumMat = Mat()
+        val colSumMat = Mat()
+        val chunks = try {
+            Core.reduce(maskMat, rowSumMat, 1, Core.REDUCE_SUM, CvType.CV_32SC1)
+            Core.reduce(maskMat, colSumMat, 0, Core.REDUCE_SUM, CvType.CV_32SC1)
+            val rawRows = IntArray(crop.height)
+            val rawCols = IntArray(crop.width)
+            rowSumMat.get(0, 0, rawRows)
+            colSumMat.get(0, 0, rawCols)
+            for (i in rawRows.indices) rawRows[i] /= 255
+            for (i in rawCols.indices) rawCols[i] /= 255
+
+            planDenseMaskChunks(
+                rowCounts = rawRows,
+                colCounts = rawCols,
+                width = crop.width,
+                height = crop.height,
+                hintIsVertical = hintIsVertical
+            )
+        } finally {
+            rowSumMat.release()
+            colSumMat.release()
+            maskMat.release()
+        }
+
+        if (chunks.size < 2) return null
+
+        val chunkTexts = ArrayList<String>(chunks.size)
+        var firstValidColors: TextColor? = null
+        var effectiveVertical = hintIsVertical
+
+        for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
+            if (chunk.width < 8 || chunk.height < 8) continue
+            effectiveVertical = chunk.isVertical
+            val subBmp = Bitmap.createBitmap(crop, chunk.left, chunk.top, chunk.width, chunk.height)
+            try {
+                val (txt, colors) = decodeCrop(
+                    crop = subBmp,
+                    meta = meta,
+                    posTable = posTable,
+                    env = env,
+                    prefillSession = prefillSession,
+                    decoderSession = decoderSession,
+                    workspace = workspace
+                )
+                if (firstValidColors == null) firstValidColors = colors
+                val trimmed = txt.trim()
+                if (trimmed.isNotEmpty() && !TextPostProcessor.isDotsOnlyOrEmpty(trimmed)) {
+                    chunkTexts.add(trimmed)
+                }
+            } finally {
+                if (!subBmp.isRecycled) subBmp.recycle()
+            }
+        }
+
+        if (chunkTexts.isEmpty()) return null
+        val joined = mergeOverlappingLines(chunkTexts, effectiveVertical)
+        val colors = firstValidColors ?: colorExtractor.extractColorsFromBitmap(crop)
+        return Pair(joined, colors)
     }
 
     private suspend fun decodeBlockLineByLine(

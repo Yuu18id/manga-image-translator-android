@@ -33,6 +33,11 @@ class OgkaluDetectorTest {
         val extremeStrip = OgkaluDetector.computeVerticalTiles(imageWidth = 600, imageHeight = 25000)
         assertTrue("Extreme strip tile count should stay bounded", extremeStrip.size <= 15)
         assertEquals(25000, extremeStrip.last().bottom)
+
+        val narrowStrip = OgkaluDetector.computeVerticalTiles(imageWidth = 80, imageHeight = 500)
+        assertTrue(narrowStrip.size >= 3)
+        assertEquals(0, narrowStrip.first().top)
+        assertEquals(500, narrowStrip.last().bottom)
     }
 
     @Test
@@ -151,7 +156,7 @@ class OgkaluDetectorTest {
         )
         assertEquals(32f, singleHorizontalStrip.estimateSingleLineThickness(), 0.1f)
 
-        val ctdLine = Quadrilateral(
+        val singleLineBox = Quadrilateral(
             pts = listOf(
                 PointF(100f, 100f),
                 PointF(128f, 100f),
@@ -161,7 +166,7 @@ class OgkaluDetectorTest {
             isVertical = true,
             isBlockLevel = false
         )
-        assertEquals(28f, ctdLine.estimateSingleLineThickness(), 0.1f)
-        assertFalse(ctdLine.isBlockLevel)
+        assertEquals(28f, singleLineBox.estimateSingleLineThickness(), 0.1f)
+        assertFalse(singleLineBox.isBlockLevel)
     }
 }

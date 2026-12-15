@@ -36,7 +36,13 @@ class GeminiTranslator @Inject constructor(
     }
 
     @Serializable
-    internal data class GeminiResponse(val candidates: List<Candidate>? = null) {
+    internal data class PromptFeedback(val blockReason: String? = null)
+
+    @Serializable
+    internal data class GeminiResponse(
+        val candidates: List<Candidate>? = null,
+        val promptFeedback: PromptFeedback? = null
+    ) {
         @Serializable
         data class Candidate(
             val content: GeminiRequest.Content? = null,
@@ -49,6 +55,9 @@ class GeminiTranslator @Inject constructor(
 
         internal fun parseGeminiResponse(responseBody: String, json: Json = DEFAULT_JSON): String {
             val geminiResponse = json.decodeFromString<GeminiResponse>(responseBody)
+            geminiResponse.promptFeedback?.blockReason?.takeIf { it.isNotBlank() }?.let { blockReason ->
+                throw Exception("Gemini blocked translation (blockReason=$blockReason)")
+            }
             val candidate = geminiResponse.candidates?.firstOrNull()
             val text = candidate?.content?.parts.orEmpty()
                 .mapNotNull { it.text?.takeIf { t -> t.isNotBlank() } }
@@ -115,7 +124,11 @@ class GeminiTranslator @Inject constructor(
             parseGeminiResponse(responseBody, json)
         }
 
-        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocks(content, textBlocks)
+        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(
+            content = content,
+            textBlocks = textBlocks,
+            providerName = "Gemini"
+        )
     }
 
     override fun isAvailable(): Boolean = true

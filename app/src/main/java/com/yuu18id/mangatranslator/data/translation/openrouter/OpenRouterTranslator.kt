@@ -50,7 +50,7 @@ class OpenRouterTranslator @Inject constructor(
             )
         )
 
-        return LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "OpenRouter")
     }
 
     override fun isAvailable(): Boolean = true

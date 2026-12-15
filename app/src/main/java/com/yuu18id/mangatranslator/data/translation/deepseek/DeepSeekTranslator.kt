@@ -46,7 +46,7 @@ class DeepSeekTranslator @Inject constructor(
             providerName = "DeepSeek"
         )
 
-        return LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "DeepSeek")
     }
 
     override fun isAvailable(): Boolean = true

@@ -13,11 +13,8 @@ data class TranslationConfig(
 )
 
 data class DetectorConfig(
-    val detectorType: DetectorType = DetectorType.CTD,
-    val detectionSize: Int = 1024,
-    val textThreshold: Float = 0.30f,
-    val boxThreshold: Float = 0.60f,
-    val unclipRatio: Float = 1.65f
+    val textScoreThreshold: Float = 0.35f,
+    val bubbleScoreThreshold: Float = 0.45f
 )
 
 data class OcrConfig(

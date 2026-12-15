@@ -303,7 +303,8 @@ data class EditableBox(
                 id = id,
                 pts = pts,
                 prob = 1.0f,
-                isVertical = isVertical
+                isVertical = isVertical,
+                isBlockLevel = true
             )
         }
     }

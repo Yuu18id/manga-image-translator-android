@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.data.translation.prompt
 
+import android.util.Log
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 
 /**
@@ -11,8 +12,45 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
  */
 object LlmResponseParser {
 
+    private const val TAG = "MangaTranslator"
     private val THINK_TAG_REGEX = Regex("""(?s)<(?:think|thought)>.*?</(?:think|thought)>""")
+    private val UNCLOSED_THINK_REGEX = Regex("""(?s)<(?:think|thought)>.*$""")
     private val CODE_BLOCK_FENCE_REGEX = Regex("""(?m)^```(?:json|markdown|text)?\s*$|^```\s*$""")
+
+    private val REFUSAL_POLICY_REGEX = Regex(
+        """(?i)\b(?:as an ai|content policy|safety guidelines|usage policy|nsfw|sexually explicit|explicit sexual|adult content|erotic content|against my guidelines|violates (?:our|my|the) policy)\b"""
+    )
+    private val REFUSAL_VERB_REGEX = Regex(
+        """(?i)\b(?:cannot|can't|unable to|won't|will not|refuse to|must decline|decline to|not allowed to)\s+(?:assist with|fulfill (?:this|the|your) request|translate (?:this|the|such|explicit|adult|nsfw)?|comply with|process (?:this|the|your) (?:request|text|content))\b"""
+    )
+    private val REFUSAL_INDONESIAN_REGEX = Regex(
+        """(?i)\b(?:mohon maaf|maaf|tidak dapat|tidak bisa)\s+(?:membantu|menerjemahkan|memproses)\b.*\b(?:konten|eksplisit|dewasa|kebijakan|permintaan)\b"""
+    )
+
+    private fun stripWrapperMarkup(content: String): String {
+        var cleaned = THINK_TAG_REGEX.replace(content, "")
+        cleaned = UNCLOSED_THINK_REGEX.replace(cleaned, "")
+        cleaned = CODE_BLOCK_FENCE_REGEX.replace(cleaned, "")
+        return cleaned.trim()
+    }
+
+    /**
+     * Returns `true` when [text] looks like an LLM content-policy / NSFW refusal rather than comic dialogue.
+     */
+    fun isRefusalResponse(text: String): Boolean {
+        val cleaned = stripWrapperMarkup(text)
+        if (cleaned.isBlank()) return false
+        return REFUSAL_POLICY_REGEX.containsMatchIn(cleaned) ||
+            REFUSAL_VERB_REGEX.containsMatchIn(cleaned) ||
+            REFUSAL_INDONESIAN_REGEX.containsMatchIn(cleaned)
+    }
+
+    /**
+     * Returns `true` when non-blank LLM output consisted exclusively of `<think>`/`<thought>` reasoning blocks.
+     */
+    fun hasOnlyThinkContent(rawContent: String): Boolean {
+        return rawContent.isNotBlank() && stripWrapperMarkup(rawContent).isBlank()
+    }
 
     // Matches item markers using positive lookbehind so preceding spaces/brackets aren't consumed:
     // 1. <|1|> or <1> or <|1|>:
@@ -70,8 +108,7 @@ object LlmResponseParser {
         if (content.isBlank()) return emptyMap()
 
         // 1. Clean reasoning / think tags and markdown fences
-        var cleaned = THINK_TAG_REGEX.replace(content, "")
-        cleaned = CODE_BLOCK_FENCE_REGEX.replace(cleaned, "").trim()
+        val cleaned = stripWrapperMarkup(content)
 
         if (cleaned.isBlank()) return emptyMap()
 
@@ -270,5 +307,47 @@ object LlmResponseParser {
         }
 
         return resultBlocks
+    }
+
+    /**
+     * Applies parsed translations to [textBlocks] and surfaces explicit errors if the provider
+     * returned a safety/NSFW refusal, reasoning-only output, or an unparseable response instead
+     * of silently leaving every block untranslated.
+     */
+    fun applyToBlocksValidated(
+        content: String,
+        textBlocks: List<TextBlock>,
+        providerName: String
+    ): List<TextBlock> {
+        if (textBlocks.isEmpty()) return emptyList()
+        if (textBlocks.none { it.text.isNotBlank() }) return textBlocks.map { it.copy() }
+
+        if (hasOnlyThinkContent(content)) {
+            safeLogWarn("$providerName returned reasoning tokens only without translation output (len=${content.length}, blocks=${textBlocks.size})")
+            throw Exception("$providerName returned reasoning output only without translations. Try switching model or retrying.")
+        }
+
+        val resultBlocks = applyToBlocks(content, textBlocks)
+        val translatedCount = resultBlocks.count { it.translatedText.isNotBlank() }
+
+        if (translatedCount == 0 || (textBlocks.size == 1 && isRefusalResponse(resultBlocks[0].translatedText))) {
+            if (isRefusalResponse(content)) {
+                safeLogWarn("$providerName refused translation request (blocks=${textBlocks.size}, respLen=${content.length})")
+                throw Exception("$providerName refused to translate this content (content/NSFW safety filter). Try another model or provider in Settings.")
+            }
+            if (translatedCount == 0) {
+                val lineCount = content.lines().count { it.isNotBlank() }
+                safeLogWarn("$providerName response failed to parse for ${textBlocks.size} blocks (respLines=$lineCount, respLen=${content.length})")
+                throw Exception("$providerName response could not be matched to ${textBlocks.size} text blocks. Try switching model or retrying.")
+            }
+        }
+
+        return resultBlocks
+    }
+
+    private fun safeLogWarn(msg: String) {
+        try {
+            Log.w(TAG, msg)
+        } catch (_: Throwable) {}
     }
 }

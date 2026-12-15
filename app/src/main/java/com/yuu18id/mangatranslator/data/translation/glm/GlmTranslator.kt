@@ -46,7 +46,7 @@ class GlmTranslator @Inject constructor(
             providerName = "GLM"
         )
 
-        return LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "GLM")
     }
 
     override fun isAvailable(): Boolean = true

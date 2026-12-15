@@ -49,7 +49,6 @@ class BatchTranslationManager @Inject constructor(
 
     private var batchJob: Job? = null
     private var detectionReviewDeferred: CompletableDeferred<List<Quadrilateral>?>? = null
-    private var currentReviewRawMask: Bitmap? = null
 
     private var currentEditingInpaintedBitmap: Bitmap? = null
     private var currentEditingOriginalBitmap: Bitmap? = null
@@ -514,7 +513,6 @@ class BatchTranslationManager @Inject constructor(
                             }
 
                             val detResult = translateImageUseCase.detectOnly(originalBitmap, config.detector)
-                            currentReviewRawMask = detResult.mask
 
                             val deferred = CompletableDeferred<List<Quadrilateral>?>()
                             detectionReviewDeferred = deferred
@@ -535,8 +533,7 @@ class BatchTranslationManager @Inject constructor(
                             translateImageUseCase.executeFromDetections(
                                 image = originalBitmap,
                                 customTextlines = finalQuads,
-                                config = config,
-                                rawMask = currentReviewRawMask
+                                config = config
                             )
                         } else {
                             translateImageUseCase(originalBitmap, config)
@@ -643,8 +640,6 @@ class BatchTranslationManager @Inject constructor(
                         }
                     } finally {
                         try {
-                            currentReviewRawMask?.recycle()
-                            currentReviewRawMask = null
                             originalBitmap?.recycle()
                             originalBitmap = null
                         } catch (_: Throwable) {}

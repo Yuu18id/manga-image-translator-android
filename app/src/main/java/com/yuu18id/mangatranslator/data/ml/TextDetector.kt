@@ -8,7 +8,6 @@ interface TextDetector {
     suspend fun detect(bitmap: Bitmap, config: DetectorConfig): DetectionResult
 
     data class DetectionResult(
-        val textlines: List<Quadrilateral>,
-        val mask: Bitmap? = null
+        val textlines: List<Quadrilateral>
     )
 }

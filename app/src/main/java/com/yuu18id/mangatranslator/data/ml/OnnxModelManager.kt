@@ -19,19 +19,20 @@ class OnnxModelManager @Inject constructor(
 
     companion object {
         private const val TAG = "MangaTranslator"
-        private val LEGACY_OCR_FILES = listOf(
+        private val LEGACY_OBSOLETE_FILES = listOf(
             "ocr_ctc_48px.onnx",
             "ocr_ctc_48px_int8.onnx",
             "manga_ocr_encoder.onnx",
             "manga_ocr_decoder.onnx",
-            "manga_ocr_vocab.txt"
+            "manga_ocr_vocab.txt",
+            "ctd_detector.onnx",
+            "ctd_detector_int8.onnx"
         )
     }
 
     enum class ModelType(val filename: String) {
-        CTD_DETECTOR("ctd_detector.onnx"),
-        CTD_DETECTOR_INT8("ctd_detector_int8.onnx"),
         OGKALU_DETECTOR("ogkalu_detector_v4_s_int8.onnx"),
+        COMIC_TEXT_MASK("comic_text_mask.onnx"),
         AOT_INPAINTER("aot_inpainter.onnx"),
         AOT_INPAINTER_INT8("aot_inpainter_int8.onnx"),
         HAYAI_OCR_PREFILL("hayai_prefill_int8.onnx"),
@@ -57,7 +58,7 @@ class OnnxModelManager @Inject constructor(
     }
 
     fun getModelFile(type: ModelType): File? = synchronized(modelFileLock) {
-        cleanupLegacyOcrFilesOnce()
+        cleanupLegacyModelFilesOnce()
         val file = File(modelDir, type.filename)
 
         // 1. Check if bundled in app assets and extract if missing or size mismatch
@@ -192,14 +193,14 @@ class OnnxModelManager @Inject constructor(
         return options
     }
 
-    private fun cleanupLegacyOcrFilesOnce() {
+    private fun cleanupLegacyModelFilesOnce() {
         if (legacyCleanupDone) return
         legacyCleanupDone = true
-        for (name in LEGACY_OCR_FILES) {
+        for (name in LEGACY_OBSOLETE_FILES) {
             runCatching {
                 val f = File(modelDir, name)
                 if (f.exists() && f.delete()) {
-                    android.util.Log.i(TAG, "Removed obsolete legacy OCR model file: $name")
+                    android.util.Log.i(TAG, "Removed obsolete legacy model file: $name")
                 }
                 val tmp = File(modelDir, "$name.tmp")
                 if (tmp.exists()) tmp.delete()

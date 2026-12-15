@@ -322,4 +322,50 @@ class CanvasTextRendererFallbackTest {
         assertEquals("What is going on?!", decision.rawText)
         assertFalse(decision.isVertical)
     }
+
+    @Test
+    fun resolveBubbleSearchEnvelope_handlesNeighborIntrudingPastRawEdgesWithoutEmptyRangeCrash() {
+        // Reproduces real-world neighbor overlap: neighborTop (748.9327f) > raw.top (742.1952f)
+        val raw = RectF(100f, 742.1952f, 220f, 830f)
+        val bubble = RectF(80f, 720f, 240f, 850f)
+
+        val envelope = CanvasTextRenderer.resolveBubbleSearchEnvelope(
+            raw = raw,
+            cx = raw.centerX(),
+            cy = raw.centerY(),
+            bubbleBounds = bubble,
+            neighborLeft = 108f,
+            neighborRight = 212f,
+            neighborTop = 748.9327f,
+            neighborBottom = 824f,
+            baseMaxExpandWidth = 300f,
+            baseMaxExpandHeight = 200f
+        )
+
+        assertTrue(envelope.boundBottom > envelope.boundTop)
+        assertTrue(envelope.boundRight > envelope.boundLeft)
+        assertEquals(748.9327f, envelope.fallbackTop!!, 0.001f)
+        assertEquals(108f, envelope.fallbackLeft!!, 0.001f)
+        assertEquals(212f, envelope.fallbackRight!!, 0.001f)
+        assertEquals(824f, envelope.fallbackBottom!!, 0.001f)
+
+        // Verify clampBubbleBounds stays well-formed on overlapping neighbor intrusion as well
+        val finalRect = CanvasTextRenderer.clampBubbleBounds(
+            raw = raw,
+            cx = raw.centerX(),
+            cy = raw.centerY(),
+            detectedLeft = envelope.fallbackLeft!!,
+            detectedRight = envelope.fallbackRight!!,
+            detectedTop = envelope.fallbackTop!!,
+            detectedBottom = envelope.fallbackBottom!!,
+            boundLeft = envelope.boundLeft,
+            boundRight = envelope.boundRight,
+            boundTop = envelope.boundTop,
+            boundBottom = envelope.boundBottom,
+            canvasWidth = 800,
+            canvasHeight = 1200
+        )
+        assertTrue(finalRect.right > finalRect.left)
+        assertTrue(finalRect.bottom > finalRect.top)
+    }
 }

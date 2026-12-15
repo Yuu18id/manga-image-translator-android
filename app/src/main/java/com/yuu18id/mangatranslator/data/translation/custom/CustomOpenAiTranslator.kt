@@ -50,6 +50,9 @@ class CustomOpenAiTranslator @Inject constructor(
             providerName = "Custom OpenAI"
         )
 
+        if (LlmResponseParser.isRefusalResponse(content)) {
+            LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "Custom OpenAI")
+        }
         val initialResults = LlmResponseParser.applyToBlocks(content, textBlocks)
 
         // Check if any blocks are missing translations (e.g. model merged multi-part bubbles)

@@ -101,7 +101,11 @@ class ClaudeTranslator @Inject constructor(
             parseClaudeResponse(responseBody, json)
         }
 
-        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocks(content, textBlocks)
+        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(
+            content = content,
+            textBlocks = textBlocks,
+            providerName = "Claude"
+        )
     }
 
     override fun isAvailable(): Boolean = true

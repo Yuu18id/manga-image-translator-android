@@ -36,7 +36,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
-import com.yuu18id.mangatranslator.domain.model.DetectorType
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 
@@ -125,17 +124,6 @@ fun SettingsScreen(
                     options = remember { TranslatorType.values().toList() },
                     selectedOption = uiState.config.translator.translatorType,
                     onOptionSelected = viewModel::updateTranslator,
-                    optionLabel = { it.displayName }
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                SettingsDropdownItem(
-                    label = stringResource(R.string.settings_text_detector),
-                    icon = Icons.Default.CenterFocusStrong,
-                    options = remember { DetectorType.values().toList() },
-                    selectedOption = uiState.config.detector.detectorType,
-                    onOptionSelected = viewModel::updateDetectorType,
                     optionLabel = { it.displayName }
                 )
             }

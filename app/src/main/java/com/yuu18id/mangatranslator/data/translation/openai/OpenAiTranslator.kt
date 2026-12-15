@@ -45,7 +45,7 @@ class OpenAiTranslator @Inject constructor(
             providerName = "OpenAI"
         )
 
-        return LlmResponseParser.applyToBlocks(content, textBlocks)
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "OpenAI")
     }
 
     override fun isAvailable(): Boolean = true

@@ -77,6 +77,12 @@ class OgkaluDetector @Inject constructor(
         private const val CROSS_TEXT_IOU_THRESHOLD = 0.55f
         private const val CROSS_TEXT_IOM_THRESHOLD = 0.78f
 
+        private fun computeTileOverlap(tileHeight: Int): Int {
+            val maxOverlap = max(1, tileHeight / 2)
+            val minOverlap = min(64, maxOverlap)
+            return (tileHeight * TILE_OVERLAP_RATIO).roundToInt().coerceIn(minOverlap, maxOverlap)
+        }
+
         internal fun computeVerticalTiles(imageWidth: Int, imageHeight: Int): List<TileWindow> {
             if (imageWidth <= 0 || imageHeight <= 0) return emptyList()
 
@@ -86,7 +92,7 @@ class OgkaluDetector @Inject constructor(
             }
 
             var tileHeight = (imageWidth * 1.25f).roundToInt().coerceIn(min(imageWidth, imageHeight), imageHeight)
-            var overlap = (tileHeight * TILE_OVERLAP_RATIO).roundToInt().coerceIn(64, tileHeight / 2)
+            var overlap = computeTileOverlap(tileHeight)
             var stride = max(1, tileHeight - overlap)
 
             val estimatedCount = ((imageHeight - overlap) + stride - 1) / stride
@@ -94,7 +100,7 @@ class OgkaluDetector @Inject constructor(
                 tileHeight = ((imageHeight.toFloat() / (1f + (MAX_TILES - 1) * (1f - TILE_OVERLAP_RATIO)))
                     .roundToInt())
                     .coerceIn(min(imageWidth, imageHeight), imageHeight)
-                overlap = (tileHeight * TILE_OVERLAP_RATIO).roundToInt().coerceIn(64, tileHeight / 2)
+                overlap = computeTileOverlap(tileHeight)
                 stride = max(1, tileHeight - overlap)
             }
 
@@ -271,7 +277,7 @@ class OgkaluDetector @Inject constructor(
         val originalH = bitmap.height
         val tiles = computeVerticalTiles(originalW, originalH)
         if (tiles.isEmpty()) {
-            return@withContext TextDetector.DetectionResult(emptyList(), null)
+            return@withContext TextDetector.DetectionResult(emptyList())
         }
 
         val fullRgbMat = Mat()
@@ -358,6 +364,8 @@ class OgkaluDetector @Inject constructor(
                         tile = tile,
                         imageHeight = originalH,
                         multiTileMode = tiles.size > 1,
+                        textScoreThreshold = config.textScoreThreshold,
+                        bubbleScoreThreshold = config.bubbleScoreThreshold,
                         out = allRawDetections
                     )
                 } finally {
@@ -374,8 +382,7 @@ class OgkaluDetector @Inject constructor(
                 imageHeight = originalH
             )
             return@withContext TextDetector.DetectionResult(
-                textlines = quadrilaterals,
-                mask = null
+                textlines = quadrilaterals
             )
         } finally {
             fullRgbMat.release()
@@ -388,6 +395,8 @@ class OgkaluDetector @Inject constructor(
         tile: TileWindow,
         imageHeight: Int,
         multiTileMode: Boolean,
+        textScoreThreshold: Float,
+        bubbleScoreThreshold: Float,
         out: MutableList<RawBoxDetection>
     ) {
         val labelsTensor = (result.get("labels").orElse(result[0])) as OnnxTensor
@@ -411,8 +420,8 @@ class OgkaluDetector @Inject constructor(
             val label = labels[q].toInt()
             val score = scores[q]
             val threshold = when (label) {
-                CLASS_BUBBLE -> DEFAULT_BUBBLE_SCORE_THRESHOLD
-                CLASS_TEXT_BUBBLE, CLASS_TEXT_FREE -> DEFAULT_TEXT_SCORE_THRESHOLD
+                CLASS_BUBBLE -> bubbleScoreThreshold
+                CLASS_TEXT_BUBBLE, CLASS_TEXT_FREE -> textScoreThreshold
                 else -> continue
             }
             if (score < threshold) continue

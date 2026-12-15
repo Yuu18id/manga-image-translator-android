@@ -1,10 +1,12 @@
 package com.yuu18id.mangatranslator.data.translation.prompt
 
+import android.graphics.RectF
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class LlmResponseParserTest {
@@ -225,5 +227,68 @@ class LlmResponseParserTest {
 
         val multiQuote = "\"Hey!\" \"Wait for me!\""
         assertEquals("\"Hey!\" \"Wait for me!\"", LlmResponseParser.cleanDialogueText(multiQuote))
+    }
+
+    @Test
+    fun isRefusalResponse_detectsSafetyRefusalsWhileAllowingNormalDialogue() {
+        assertTrue(LlmResponseParser.isRefusalResponse("I'm sorry, I cannot assist with translating sexually explicit content."))
+        assertTrue(LlmResponseParser.isRefusalResponse("I cannot fulfill this request due to content policy."))
+        assertTrue(LlmResponseParser.isRefusalResponse("Maaf, saya tidak dapat menerjemahkan konten dewasa eksplisit ini."))
+
+        assertFalse(LlmResponseParser.isRefusalResponse("I'm sorry! I can't help you right now!"))
+        assertFalse(LlmResponseParser.isRefusalResponse("Sorry, I won't let you pass!"))
+    }
+
+    @Test
+    fun applyToBlocksValidated_throwsExplicitErrorsOnRefusalThinkOnlyAndTotalParseFailure() {
+        val sampleBlocks = listOf(
+            TextBlock(lines = emptyList(), text = "おはよう", boundingBox = RectF(0f, 0f, 50f, 50f)),
+            TextBlock(lines = emptyList(), text = "またね", boundingBox = RectF(60f, 0f, 110f, 50f))
+        )
+
+        try {
+            LlmResponseParser.applyToBlocksValidated(
+                content = "I'm sorry, I cannot assist with sexually explicit NSFW content.",
+                textBlocks = sampleBlocks,
+                providerName = "OpenRouter"
+            )
+            fail("Expected explicit refusal exception")
+        } catch (e: Exception) {
+            assertTrue(e.message?.contains("NSFW", ignoreCase = true) == true)
+        }
+
+        // Single-block refusal must NOT render the refusal sentence into the bubble
+        try {
+            LlmResponseParser.applyToBlocksValidated(
+                content = "As an AI, I cannot translate this explicit sexual content.",
+                textBlocks = listOf(sampleBlocks[0]),
+                providerName = "OpenRouter"
+            )
+            fail("Expected explicit refusal exception even on single block")
+        } catch (e: Exception) {
+            assertTrue(e.message?.contains("OpenRouter") == true)
+        }
+
+        try {
+            LlmResponseParser.applyToBlocksValidated(
+                content = "<think>Thinking forever without closing",
+                textBlocks = sampleBlocks,
+                providerName = "OpenRouter"
+            )
+            fail("Expected reasoning-only exception")
+        } catch (e: Exception) {
+            assertTrue(e.message?.contains("reasoning", ignoreCase = true) == true)
+        }
+
+        try {
+            LlmResponseParser.applyToBlocksValidated(
+                content = "Only one unmarked paragraph came back.",
+                textBlocks = sampleBlocks,
+                providerName = "OpenRouter"
+            )
+            fail("Expected unparseable format exception")
+        } catch (e: Exception) {
+            assertTrue(e.message?.contains("could not be matched") == true)
+        }
     }
 }

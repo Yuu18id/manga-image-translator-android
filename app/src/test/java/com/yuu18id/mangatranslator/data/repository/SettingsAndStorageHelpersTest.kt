@@ -2,7 +2,6 @@ package com.yuu18id.mangatranslator.data.repository
 
 import android.graphics.PointF
 import android.graphics.RectF
-import com.yuu18id.mangatranslator.domain.model.DetectorType
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.ui.translate.editor.EditableBox
@@ -57,12 +56,11 @@ class SettingsAndStorageHelpersTest {
     }
 
     @Test
-    fun parseStoredDetectorType_mapsValidAndLegacyValuesSafely() {
-        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType(null))
-        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType(""))
-        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType("DBNET"))
-        assertEquals(DetectorType.CTD, SettingsRepositoryImpl.parseStoredDetectorType("CTD"))
-        assertEquals(DetectorType.OGKALU, SettingsRepositoryImpl.parseStoredDetectorType("OGKALU"))
+    fun editableBoxFromRect_marksManualBoxesAsBlockLevel() {
+        val box = EditableBox.fromRect(id = 3, rect = RectF(10f, 20f, 110f, 200f))
+        val quad = box.toQuadrilateral()
+        assertEquals(true, quad.isBlockLevel)
+        assertEquals(true, quad.isVertical)
     }
 
     @Test

@@ -10,7 +10,6 @@ import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.BracketBalancer
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.ReadingOrderSorter
-import com.yuu18id.mangatranslator.data.textline.TextlineMerger
 import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
 import kotlinx.coroutines.CancellationException
@@ -35,7 +34,6 @@ import javax.inject.Singleton
 class TranslateImageUseCase @Inject constructor(
     private val textDetector: TextDetector,
     private val ocrEngine: OcrEngine,
-    private val textlineMerger: TextlineMerger,
     private val readingOrderSorter: ReadingOrderSorter,
     private val bracketBalancer: BracketBalancer,
     private val translationBlockProcessor: TranslationBlockProcessor,
@@ -48,6 +46,24 @@ class TranslateImageUseCase @Inject constructor(
         private const val TAG = "MangaTranslator"
         private val RTL_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT)
         private val languageDetector = LanguageDetector()
+
+        internal fun wrapQuadsAsBlocks(textlines: List<Quadrilateral>): List<TextBlock> {
+            if (textlines.isEmpty()) return emptyList()
+            return textlines.map { quad ->
+                TextBlock(
+                    lines = listOf(quad),
+                    text = quad.text.trim(),
+                    translatedText = "",
+                    language = null,
+                    fgColor = quad.fgColor,
+                    bgColor = quad.bgColor,
+                    boundingBox = quad.boundingRect(),
+                    angle = quad.angle,
+                    isVertical = quad.isVertical,
+                    bubbleBounds = quad.bubbleBounds
+                )
+            }
+        }
 
         internal fun resolveReadingOrderRtl(sourceLang: Language?, blocks: List<TextBlock>): Boolean {
             if (sourceLang != null) {
@@ -95,7 +111,7 @@ class TranslateImageUseCase @Inject constructor(
                 return@flow
             }
 
-            executePipelineInternal(image, detections.textlines, detections.mask, config, startTime).collect {
+            executePipelineInternal(image, detections.textlines, config, startTime).collect {
                 emit(it)
             }
         } catch (t: Throwable) {
@@ -109,8 +125,7 @@ class TranslateImageUseCase @Inject constructor(
     fun executeFromDetections(
         image: Bitmap,
         customTextlines: List<Quadrilateral>,
-        config: TranslationConfig,
-        rawMask: Bitmap? = null
+        config: TranslationConfig
     ): Flow<PipelineState> = flow {
         val startTime = System.currentTimeMillis()
         Log.i(TAG, "==================================================")
@@ -123,7 +138,7 @@ class TranslateImageUseCase @Inject constructor(
         }
 
         try {
-            executePipelineInternal(image, customTextlines, rawMask, config, startTime).collect {
+            executePipelineInternal(image, customTextlines, config, startTime).collect {
                 emit(it)
             }
         } catch (t: Throwable) {
@@ -137,30 +152,15 @@ class TranslateImageUseCase @Inject constructor(
     private fun executePipelineInternal(
         image: Bitmap,
         textlines: List<Quadrilateral>,
-        rawMask: Bitmap?,
         config: TranslationConfig,
         startTime: Long
     ): Flow<PipelineState> = flow {
         coroutineScope {
-            // Cluster textlines into speech bubbles before block-level Hayai OCR.
-            // Whole-block detectors (ogkalu) already output grouped text blocks, so bypass line-merging.
+            // Wrap ogkalu block-level detections directly into TextBlocks for Hayai OCR.
             var currentStage = PipelineStage.TEXTLINE_MERGE
-            emit(PipelineState.Progress(currentStage, 0.25f, "Clustering text bubbles..."))
-            val isBlockDetector = config.detector.detectorType == com.yuu18id.mangatranslator.domain.model.DetectorType.OGKALU ||
-                textlines.all { it.isBlockLevel }
-            val initialBlocks = if (isBlockDetector) {
-                textlineMerger.wrapAsIndividualBlocks(textlines)
-            } else {
-                textlineMerger.merge(textlines)
-            }
-            Log.i(
-                TAG,
-                if (isBlockDetector) {
-                    "✓ [PRE-OCR BYPASS] Preserved ${initialBlocks.size} block-level detections from ${config.detector.detectorType}"
-                } else {
-                    "✓ [PRE-OCR MERGE] Clustered ${textlines.size} textlines into ${initialBlocks.size} speech bubbles"
-                }
-            )
+            emit(PipelineState.Progress(currentStage, 0.25f, "Preparing text blocks..."))
+            val initialBlocks = wrapQuadsAsBlocks(textlines)
+            Log.i(TAG, "✓ [PRE-OCR] Prepared ${initialBlocks.size} block-level detections")
 
             // Recognize whole bubbles directly with Hayai OCR v2.7 (INT8)
             currentStage = PipelineStage.OCR
@@ -184,7 +184,7 @@ class TranslateImageUseCase @Inject constructor(
             currentStage = PipelineStage.TRANSLATION
             emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${config.translator.translatorType.displayName}..."))
             val activeInpaintingDeferred = async(Dispatchers.Default) {
-                performInpainting(image, textlines, rawMask, config.inpainter, isAsync = true)
+                performInpainting(image, textlines, config.inpainter, isAsync = true)
             }
             val transStart = System.currentTimeMillis()
             val translator = translatorFactory.getTranslator(config.translator.translatorType)
@@ -256,23 +256,18 @@ class TranslateImageUseCase @Inject constructor(
     private suspend fun performInpainting(
         image: Bitmap,
         textlines: List<Quadrilateral>,
-        rawMask: Bitmap?,
         config: com.yuu18id.mangatranslator.domain.model.InpaintConfig,
         isAsync: Boolean
     ): Bitmap {
         val mode = if (isAsync) "ASYNC" else "SEQUENTIAL"
         val maskStart = System.currentTimeMillis()
         val refinedMask = maskRefinement.refine(
-            rawMask = rawMask,
             textlines = textlines,
             config = config,
             fallbackWidth = image.width,
             fallbackHeight = image.height,
             sourceImage = image
         )
-        if (rawMask != null && !rawMask.isRecycled) {
-            try { rawMask.recycle() } catch (_: Throwable) {}
-        }
         Log.i(TAG, "✓ [$mode MASK REFINEMENT] Completed in ${System.currentTimeMillis() - maskStart}ms")
 
         val inpaintStart = System.currentTimeMillis()

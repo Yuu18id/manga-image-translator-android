@@ -80,5 +80,13 @@ class CloudTranslatorsEdgeCaseTest {
 
         val claudeThinkingJson = """{"content":[{"type":"thinking","text":"internal"},{"type":"text","text":"1: Watch out!"}]}"""
         assertEquals("1: Watch out!", ClaudeTranslator.parseClaudeResponse(claudeThinkingJson))
+
+        val promptFeedbackJson = """{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}"""
+        try {
+            GeminiTranslator.parseGeminiResponse(promptFeedbackJson)
+            fail("Expected explicit promptFeedback block error")
+        } catch (e: Exception) {
+            assertTrue(e.message?.contains("PROHIBITED_CONTENT") == true)
+        }
     }
 }

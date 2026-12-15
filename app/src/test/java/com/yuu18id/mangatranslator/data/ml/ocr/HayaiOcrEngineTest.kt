@@ -104,4 +104,118 @@ class HayaiOcrEngineTest {
             HayaiOcrEngine.mergeOverlappingLines(listOf("Hello", "world"), isVertical = false)
         )
     }
+
+    @Test
+    fun planDenseMaskChunks_splitsHorizontalLinesTopToBottomWithoutCuttingLines() {
+        val width = 700
+        val height = 420
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width)
+        // Continuous horizontal span across 40..660 so vertical projection is 1 wide band
+        for (x in 40..660) colCounts[x] = 120
+        // 4 separated horizontal text rows
+        val lineRanges = listOf(30..80, 120..170, 210..260, 300..350)
+        for (r in lineRanges) {
+            for (y in r) rowCounts[y] = 280
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = false
+        )
+
+        assertTrue("Expected >= 2 horizontal sub-chunks, got ${chunks.size}", chunks.size >= 2)
+        assertFalse(chunks.first().isVertical)
+        for (i in 0 until chunks.size - 1) {
+            assertTrue("Horizontal chunks must be ordered top-to-bottom", chunks[i].top < chunks[i + 1].top)
+        }
+    }
+
+    @Test
+    fun planDenseMaskChunks_splitsVerticalColumnsRightToLeftAndSkipsSingleBlob() {
+        val width = 460
+        val height = 520
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width)
+        for (y in 40..480) rowCounts[y] = 150
+        // 4 separated vertical text columns
+        val colRanges = listOf(40..90, 140..190, 250..300, 360..410)
+        for (c in colRanges) {
+            for (x in c) colCounts[x] = 280
+        }
+
+        val vChunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = true
+        )
+
+        assertTrue("Expected >= 2 vertical sub-chunks, got ${vChunks.size}", vChunks.size >= 2)
+        assertTrue(vChunks.first().isVertical)
+        for (i in 0 until vChunks.size - 1) {
+            assertTrue("Vertical chunks must be ordered right-to-left", vChunks[i].left > vChunks[i + 1].left)
+        }
+
+        // Single continuous title blob must NOT be split
+        val singleRow = IntArray(300) { if (it in 50..250) 200 else 0 }
+        val singleCol = IntArray(600) { if (it in 40..560) 150 else 0 }
+        assertTrue(
+            HayaiOcrEngine.planDenseMaskChunks(singleRow, singleCol, width = 600, height = 300, hintIsVertical = false)
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun planDenseMaskChunks_separatesLinesDespiteSmallNoiseBridgesAndKeepsFullOrthogonalWidth() {
+        val width = 500
+        val height = 280
+        // Simulate stray 6px mask pixels bridging gaps while peak line density is 220px
+        val rowCounts = IntArray(height) { 6 }
+        val colCounts = IntArray(width) { 40 }
+        for (y in 20..70) rowCounts[y] = 220
+        for (y in 95..145) rowCounts[y] = 210
+        for (y in 170..220) rowCounts[y] = 225
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = false
+        )
+
+        assertTrue("Peak-relative threshold should separate lines despite 6px gap bridges", chunks.size >= 2)
+        // Must retain full orthogonal width so faint edge characters outside mask bounds are never clipped
+        assertEquals(0, chunks.first().left)
+        assertEquals(width, chunks.first().right)
+    }
+
+    @Test
+    fun planDenseMaskChunks_bisectsTightlyPackedSingleMergedBandAlongInteriorValley() {
+        val width = 340
+        val height = 320
+        val rowCounts = IntArray(height)
+        val colCounts = IntArray(width) { if (it in 20..320) 180 else 0 }
+        // Solid merged block across 20..300 with an internal 30px dip at 145..175 (~15% of peak)
+        for (y in 20..300) {
+            rowCounts[y] = if (y in 145..175) 28 else 210
+        }
+
+        val chunks = HayaiOcrEngine.planDenseMaskChunks(
+            rowCounts = rowCounts,
+            colCounts = colCounts,
+            width = width,
+            height = height,
+            hintIsVertical = false
+        )
+
+        assertEquals(2, chunks.size)
+        assertTrue("Overlapping bisection should overlap slightly around the valley", chunks[0].bottom > chunks[1].top)
+        assertTrue(chunks[0].top < chunks[1].top)
+    }
 }

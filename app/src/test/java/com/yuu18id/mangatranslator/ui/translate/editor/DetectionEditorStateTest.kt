@@ -44,7 +44,7 @@ class DetectionEditorStateTest {
     }
 
     @Test
-    fun rotatedBy_usesVisualEdgeTiltBaselineForTiltedCtdQuad() {
+    fun rotatedBy_usesVisualEdgeTiltBaselineForTiltedQuad() {
         // 30-degree tilted quad loaded with default quad.angle = 0f from detector
         val baseRect = EditableBox.fromRect(1, RectF(100f, 100f, 260f, 140f))
         val tiltedPts = baseRect.pts.map { Quadrilateral.rotatePoint(it, baseRect.center(), 30f) }

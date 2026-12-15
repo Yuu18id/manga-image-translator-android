@@ -2,7 +2,9 @@ package com.yuu18id.mangatranslator.domain.usecase
 
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,5 +48,28 @@ class TranslateImageUseCaseTest {
             isVertical = true
         )
         assertFalse(TranslateImageUseCase.resolveReadingOrderRtl(null, listOf(narrowEnglishBlock)))
+    }
+
+    @Test
+    fun wrapQuadsAsBlocks_preservesAdjacentDetectionsAsSeparateBlocks() {
+        val leftQuad = Quadrilateral.fromBlockBounds(
+            left = 100f,
+            top = 100f,
+            right = 200f,
+            bottom = 260f,
+            bubbleBounds = RectF(80f, 80f, 220f, 280f)
+        )
+        val rightQuad = Quadrilateral.fromBlockBounds(
+            left = 205f,
+            top = 100f,
+            right = 310f,
+            bottom = 260f
+        )
+
+        val blocks = TranslateImageUseCase.wrapQuadsAsBlocks(listOf(leftQuad, rightQuad))
+        assertEquals(2, blocks.size)
+        assertEquals(80f, blocks[0].bubbleBounds!!.left, 0.01f)
+        assertEquals(205f, blocks[1].boundingBox.left, 0.01f)
+        assertTrue(blocks[0].isVertical)
     }
 }
