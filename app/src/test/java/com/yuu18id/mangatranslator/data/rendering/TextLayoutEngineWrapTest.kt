@@ -1,6 +1,8 @@
 package com.yuu18id.mangatranslator.data.rendering
 
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -99,5 +101,128 @@ class TextLayoutEngineWrapTest {
         )
         assertEquals(listOf("APA", "MENYEBALKAN"), tinyFallback.lines)
         assertEquals(6f, tinyFallback.fontSize, 0.01f)
+    }
+
+    @Test
+    fun isCharacterWrapFont_onlyEnablesMango() {
+        assertTrue(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.MANGO))
+        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.WILD_WORDS))
+        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.BADABOOM))
+    }
+
+    @Test
+    fun wrapCharacterLines_ignoresWordBoundariesCleansEdgeSpacesAndHonorsNewlines() {
+        val codePointMeasurer: (String) -> Float = { s -> s.codePointCount(0, s.length) * 10f }
+
+        // Splits directly at maxSpan regardless of spaces/word boundaries
+        assertEquals(
+            listOf("OH MY G", "OD"),
+            TextLayoutEngine.wrapCharacterLines("OH MY GOD", 70f, codePointMeasurer)
+        )
+
+        // Drops trailing/leading spaces cleanly when break lands on or adjacent to space
+        assertEquals(
+            listOf("OH MY", "GOD"),
+            TextLayoutEngine.wrapCharacterLines("OH MY GOD", 60f, codePointMeasurer)
+        )
+        assertEquals(
+            listOf("OH MY", "GOD"),
+            TextLayoutEngine.wrapCharacterLines("OH MY GOD", 50f, codePointMeasurer)
+        )
+
+        // Breaks single long SFX word letter-by-letter to follow narrow box width
+        assertEquals(
+            listOf("BAA", "AMM", "M"),
+            TextLayoutEngine.wrapCharacterLines("BAAAMMM", 30f, codePointMeasurer)
+        )
+
+        // Respects explicit manual line breaks and keeps supplementary emoji code points intact
+        assertEquals(
+            listOf("GO😂", "NOW"),
+            TextLayoutEngine.wrapCharacterLines("GO😂\nNOW", 30f, codePointMeasurer)
+        )
+    }
+
+    @Test
+    fun searchOptimalHorizontalLayout_withCharacterWrapping_wrapsDownIntoNarrowBox() {
+        val proportionalMeasurer: (String, Float) -> Float = { s, size -> s.length * size * 0.6f }
+
+        // 1. Wide box: scales up as 1 line filling box bounds
+        val wideBoxFit = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "BAAAMMM", // 7 chars
+            minSize = 12f,
+            maxSize = TextLayoutEngine.computeMaxAllowedHorizontalFontSize(
+                cleanText = "BAAAMMM",
+                maxAvailableHeight = 118f,
+                estimatedOriginalFontSize = 20f,
+                useCharacterWrapping = true
+            ),
+            maxWidth = 420f,
+            maxHeight = 118f,
+            useCharacterWrapping = true,
+            measureAtFontSize = proportionalMeasurer
+        )
+        assertEquals(listOf("BAAAMMM"), wideBoxFit.lines)
+        assertTrue("Wide box Mango layout should scale past 50pt (${wideBoxFit.fontSize})", wideBoxFit.fontSize > 50f)
+        assertTrue(wideBoxFit.totalWidth <= 420f * 1.05f)
+        assertTrue(wideBoxFit.totalHeight <= 118f)
+
+        // 2. Narrow tall box: breaks single word into multiple lines going downward instead of shrinking into 1 tiny line
+        val narrowTallFit = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "BAAAMMM",
+            minSize = 12f,
+            maxSize = TextLayoutEngine.computeMaxAllowedHorizontalFontSize(
+                cleanText = "BAAAMMM",
+                maxAvailableHeight = 240f,
+                estimatedOriginalFontSize = 20f,
+                useCharacterWrapping = true
+            ),
+            maxWidth = 70f,
+            maxHeight = 240f,
+            useCharacterWrapping = true,
+            measureAtFontSize = proportionalMeasurer
+        )
+        assertTrue("Narrow box must wrap single word into multiple lines downwards (${narrowTallFit.lines})", narrowTallFit.lines.size >= 3)
+        assertEquals("BAAAMMM", narrowTallFit.lines.joinToString(""))
+        assertTrue("Font should stay large while stacking downwards (${narrowTallFit.fontSize})", narrowTallFit.fontSize > 25f)
+        assertTrue(narrowTallFit.totalWidth <= 70f * 1.05f)
+        assertTrue(narrowTallFit.totalHeight <= 240f)
+
+        // 3. Narrowed multi-word phrase: breaks at character boundary ignoring spaces and wraps downward
+        val multiWordNarrowFit = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "OH MY GOD",
+            minSize = 12f,
+            maxSize = TextLayoutEngine.computeMaxAllowedHorizontalFontSize(
+                cleanText = "OH MY GOD",
+                maxAvailableHeight = 150f,
+                estimatedOriginalFontSize = 20f,
+                useCharacterWrapping = true
+            ),
+            maxWidth = 90f,
+            maxHeight = 150f,
+            useCharacterWrapping = true,
+            measureAtFontSize = proportionalMeasurer
+        )
+        assertTrue("Multi-word narrowed box should wrap downward (${multiWordNarrowFit.lines})", multiWordNarrowFit.lines.size >= 2)
+        assertTrue(multiWordNarrowFit.totalWidth <= 90f * 1.05f)
+        assertTrue(multiWordNarrowFit.totalHeight <= 150f)
+    }
+
+    @Test
+    fun computeMaxAllowedHorizontalFontSize_unlocksHeightForCharacterWrapButKeepsDialogueCapped() {
+        val dialogueCap = TextLayoutEngine.computeMaxAllowedHorizontalFontSize(
+            cleanText = "ONE TWO THREE FOUR",
+            maxAvailableHeight = 200f,
+            estimatedOriginalFontSize = 20f,
+            useCharacterWrapping = false
+        )
+        val mangoCap = TextLayoutEngine.computeMaxAllowedHorizontalFontSize(
+            cleanText = "ONE TWO THREE FOUR",
+            maxAvailableHeight = 200f,
+            estimatedOriginalFontSize = 20f,
+            useCharacterWrapping = true
+        )
+        assertEquals(30f, dialogueCap, 0.01f)
+        assertEquals(200f / 1.18f, mangoCap, 0.01f)
     }
 }

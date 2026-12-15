@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.rendering
 import android.graphics.Paint
 import android.graphics.Rect
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
@@ -33,7 +34,7 @@ class TextLayoutEngine @Inject constructor(
         config: RenderConfig,
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
-        fontFamily: com.yuu18id.mangatranslator.domain.model.CustomFontFamily = com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+        fontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS
     ): LayoutResult {
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
@@ -64,22 +65,31 @@ class TextLayoutEngine @Inject constructor(
 
         val minAllowedFontSize = max(11f, if (config.fontSizeMinimum > 0) config.fontSizeMinimum.toFloat() else 12f)
 
-        // Dynamic maximum font size allows roomy balloons to stay neatly proportioned
-        val words = cleanText.split(Regex("\\s+")).filter { it.isNotBlank() }
-        val maxAllowedFontSize = when {
-            words.size <= 2 -> min(maxAvailableHeight * 0.50f, max(36f, estimatedOriginalFontSize * 1.50f))
-            words.size <= 5 -> min(maxAvailableHeight * 0.40f, max(30f, estimatedOriginalFontSize * 1.30f))
-            words.size <= 10 -> min(maxAvailableHeight * 0.32f, max(26f, estimatedOriginalFontSize * 1.15f))
-            else -> min(maxAvailableHeight * 0.28f, max(23f, estimatedOriginalFontSize * 1.05f))
-        }
+        val useCharacterWrapping = !isVerticalLayout && isCharacterWrapFont(fontFamily)
+        val maxAllowedFontSize = computeMaxAllowedHorizontalFontSize(
+            cleanText = cleanText,
+            maxAvailableHeight = maxAvailableHeight,
+            estimatedOriginalFontSize = estimatedOriginalFontSize,
+            useCharacterWrapping = useCharacterWrapping
+        )
 
         val minSize = (minAllowedFontSize + offset).coerceAtLeast(10f)
-        val maxSize = (maxAllowedFontSize + offset).coerceAtLeast(minSize + 2f)
+        val effectiveOffsetForMax = if (useCharacterWrapping) 0f else offset
+        val maxSize = (maxAllowedFontSize + effectiveOffsetForMax).coerceAtLeast(minSize + 2f)
 
         return if (isVerticalLayout) {
             layoutVertical(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight, fontFallback)
         } else {
-            layoutHorizontalBinarySearch(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight, fontFallback)
+            layoutHorizontalBinarySearch(
+                text = cleanText,
+                paint = paint,
+                minSize = minSize,
+                maxSize = maxSize,
+                maxWidth = maxAvailableWidth,
+                maxHeight = maxAvailableHeight,
+                fontFallback = fontFallback,
+                useCharacterWrapping = useCharacterWrapping
+            )
         }
     }
 
@@ -92,7 +102,7 @@ class TextLayoutEngine @Inject constructor(
         config: RenderConfig,
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
-        fontFamily: com.yuu18id.mangatranslator.domain.model.CustomFontFamily = com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+        fontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS
     ): LayoutResult {
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
@@ -130,8 +140,9 @@ class TextLayoutEngine @Inject constructor(
             val lineHeights = List(lines.size) { fontSize * 1.15f }
             LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
         } else {
-            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback)
-            val lineSpacing = fontSize * 1.18f
+            val useCharacterWrapping = isCharacterWrapFont(fontFamily)
+            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback, useCharacterWrapping)
+            val lineSpacing = fontSize * LINE_HEIGHT_MULTIPLIER
             val totalH = lines.size * lineSpacing
             val totalW = lines.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint, fontFallback) } ?: 0f
             val lineHeights = List(lines.size) { lineSpacing }
@@ -146,7 +157,8 @@ class TextLayoutEngine @Inject constructor(
         maxSize: Float,
         maxWidth: Float,
         maxHeight: Float,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        useCharacterWrapping: Boolean = false
     ): LayoutResult {
         return searchOptimalHorizontalLayout(
             text = text,
@@ -154,7 +166,8 @@ class TextLayoutEngine @Inject constructor(
             maxSize = maxSize,
             hardMinSize = min(minSize, HARD_MIN_HORIZONTAL_FONT_SIZE),
             maxWidth = maxWidth,
-            maxHeight = maxHeight
+            maxHeight = maxHeight,
+            useCharacterWrapping = useCharacterWrapping
         ) { line, fontSize ->
             paint.textSize = fontSize
             MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
@@ -165,8 +178,14 @@ class TextLayoutEngine @Inject constructor(
         text: String,
         paint: Paint,
         maxSpan: Float,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        useCharacterWrapping: Boolean = false
     ): List<String> {
+        if (useCharacterWrapping) {
+            return wrapCharacterLines(text, maxSpan) { line ->
+                MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
+            }
+        }
         return wrapHorizontalLines(text, maxSpan) { line ->
             MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
         }
@@ -250,6 +269,41 @@ class TextLayoutEngine @Inject constructor(
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
         private const val HARD_MIN_HORIZONTAL_FONT_SIZE = 6.0f
+        internal const val LINE_HEIGHT_MULTIPLIER = 1.18f
+
+        internal fun isCharacterWrapFont(fontFamily: CustomFontFamily): Boolean =
+            fontFamily == CustomFontFamily.MANGO
+
+        /**
+         * Splits [text] strictly on explicit newline characters (`\n`), dropping blank lines.
+         */
+        internal fun splitExplicitLines(text: String): List<String> {
+            val lines = text.split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            return if (lines.isEmpty()) listOf(text) else lines
+        }
+
+        internal fun computeMaxAllowedHorizontalFontSize(
+            cleanText: String,
+            maxAvailableHeight: Float,
+            estimatedOriginalFontSize: Float,
+            useCharacterWrapping: Boolean
+        ): Float {
+            if (useCharacterWrapping) {
+                // Allow character-wrapped display fonts (e.g. Mango) to scale freely to the box dimensions
+                val lineCount = splitExplicitLines(cleanText).size.coerceAtLeast(1)
+                return maxAvailableHeight / (lineCount * LINE_HEIGHT_MULTIPLIER)
+            }
+            // Dynamic maximum font size allows roomy dialogue balloons to stay neatly proportioned
+            val words = cleanText.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+            return when {
+                words.size <= 2 -> min(maxAvailableHeight * 0.50f, max(36f, estimatedOriginalFontSize * 1.50f))
+                words.size <= 5 -> min(maxAvailableHeight * 0.40f, max(30f, estimatedOriginalFontSize * 1.30f))
+                words.size <= 10 -> min(maxAvailableHeight * 0.32f, max(26f, estimatedOriginalFontSize * 1.15f))
+                else -> min(maxAvailableHeight * 0.28f, max(23f, estimatedOriginalFontSize * 1.05f))
+            }
+        }
 
         internal fun containsCjkScript(token: String): Boolean {
             for (ch in token) {
@@ -279,13 +333,18 @@ class TextLayoutEngine @Inject constructor(
             hardMinSize: Float = min(minSize, HARD_MIN_HORIZONTAL_FONT_SIZE),
             maxWidth: Float,
             maxHeight: Float,
+            useCharacterWrapping: Boolean = false,
             measureAtFontSize: (line: String, fontSize: Float) -> Float
         ): LayoutResult {
             val allowedMaxWidth = maxWidth * 1.05f
 
             fun evaluateAt(size: Float): LayoutResult {
-                val wrapped = wrapHorizontalLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
-                val lineSpacing = size * 1.18f
+                val wrapped = if (useCharacterWrapping) {
+                    wrapCharacterLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
+                } else {
+                    wrapHorizontalLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
+                }
+                val lineSpacing = size * LINE_HEIGHT_MULTIPLIER
                 val totalH = wrapped.size * lineSpacing
                 val totalW = wrapped.maxOfOrNull { measureAtFontSize(it, size) } ?: 0f
                 return LayoutResult(wrapped, size, totalW, totalH, List(wrapped.size) { lineSpacing })
@@ -325,6 +384,54 @@ class TextLayoutEngine @Inject constructor(
             }
 
             return evaluateAt(effectiveHardMin)
+        }
+
+        /**
+         * Character-wraps [text] within [maxSpan], ignoring word boundaries so lines break
+         * wherever characters reach the box edge while respecting explicit `\n` line breaks.
+         */
+        internal fun wrapCharacterLines(
+            text: String,
+            maxSpan: Float,
+            measureWidth: (String) -> Float
+        ): List<String> {
+            val lines = mutableListOf<String>()
+            val paragraphs = splitExplicitLines(text)
+
+            for (paragraph in paragraphs) {
+                val activeBuffer = StringBuilder()
+                var index = 0
+                while (index < paragraph.length) {
+                    val codePoint = paragraph.codePointAt(index)
+                    val charCount = Character.charCount(codePoint)
+                    val ch = paragraph.substring(index, index + charCount)
+                    index += charCount
+
+                    if (ch.isBlank() && activeBuffer.isEmpty()) {
+                        continue
+                    }
+
+                    val candidate = activeBuffer.toString() + ch
+                    if (measureWidth(candidate) > maxSpan && activeBuffer.isNotEmpty()) {
+                        val completed = activeBuffer.toString().trimEnd()
+                        if (completed.isNotEmpty()) {
+                            lines.add(completed)
+                        }
+                        activeBuffer.setLength(0)
+                        if (!ch.isBlank()) {
+                            activeBuffer.append(ch)
+                        }
+                    } else {
+                        activeBuffer.append(ch)
+                    }
+                }
+                val trailing = activeBuffer.toString().trimEnd()
+                if (trailing.isNotEmpty()) {
+                    lines.add(trailing)
+                }
+            }
+
+            return if (lines.isEmpty()) listOf(text) else lines
         }
 
         /**

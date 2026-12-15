@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.data.rendering.FontManager
+import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
@@ -58,6 +59,8 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+private const val MAX_MANUAL_FONT_SIZE = 160f
 
 private enum class ColorEditTarget {
     TEXT,
@@ -75,7 +78,13 @@ fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
     val len = text.length.coerceAtLeast(1)
     val area = maxAllowedWidth * maxAllowedHeight
     val charArea = area / len
-    return sqrt(charArea * 0.70f).coerceIn(10f, 42f)
+    val areaEstimate = sqrt(charArea * 0.70f)
+    if (TextLayoutEngine.isCharacterWrapFont(block.customFontFamily)) {
+        val explicitLines = TextLayoutEngine.splitExplicitLines(text)
+        val heightCap = maxAllowedHeight / (explicitLines.size * TextLayoutEngine.LINE_HEIGHT_MULTIPLIER)
+        return min(areaEstimate, heightCap).coerceIn(8f, MAX_MANUAL_FONT_SIZE)
+    }
+    return areaEstimate.coerceIn(10f, 42f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -498,7 +507,7 @@ fun RenderEditorDialog(
                                                     IconButton(
                                                         onClick = {
                                                             val cur = computeEffectiveFontSize(selectedBlock)
-                                                            val updated = selectedBlock.copy(customFontSize = (cur + 2f).coerceAtMost(60f))
+                                                            val updated = selectedBlock.copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE))
                                                             blocks = blocks.map { if (it.id == updated.id) updated else it }
                                                         },
                                                         modifier = Modifier.size(32.dp)

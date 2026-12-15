@@ -10,6 +10,7 @@ import android.util.Log
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
@@ -106,6 +107,17 @@ class CanvasTextRenderer @Inject constructor(
             val cx = cu * u.x + cv * v.x
             val cy = cu * u.y + cv * v.y
             return RectF(cx - localW * 0.5f, cy - localH * 0.5f, cx + localW * 0.5f, cy + localH * 0.5f)
+        }
+
+        internal fun isEligibleDialogueForHarmonization(
+            block: TextBlock,
+            fittedFontSize: Float,
+            renderedText: String
+        ): Boolean {
+            if (block.customFontFamily == CustomFontFamily.MANGO) return false
+            if (block.customFontSize != null) return false
+            if (fittedFontSize !in 13f..38f) return false
+            return renderedText.split(Regex("\\s+")).filter { it.isNotBlank() }.size >= 2
         }
 
         internal fun canApplyHarmonizedLayout(
@@ -369,9 +381,11 @@ class CanvasTextRenderer @Inject constructor(
         // Global Page Typography Harmonization:
         // Lift slightly smaller font sizes up towards median, but NEVER downscale spacious bubbles
         val standardDialogues = candidates.filter { c ->
-            c.block.customFontSize == null &&
-            c.layoutResult.fontSize in 13f..38f &&
-            c.textToRender.split(Regex("\\s+")).filter { it.isNotBlank() }.size >= 2
+            isEligibleDialogueForHarmonization(
+                block = c.block,
+                fittedFontSize = c.layoutResult.fontSize,
+                renderedText = c.textToRender
+            )
         }
 
         if (standardDialogues.size >= 2) {

@@ -3,11 +3,13 @@ package com.yuu18id.mangatranslator.data.rendering
 import android.graphics.PointF
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextDirection
 import com.yuu18id.mangatranslator.ui.translate.editor.EditableRenderBlock
+import com.yuu18id.mangatranslator.ui.translate.editor.computeEffectiveFontSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -367,5 +369,59 @@ class CanvasTextRendererFallbackTest {
         )
         assertTrue(finalRect.right > finalRect.left)
         assertTrue(finalRect.bottom > finalRect.top)
+    }
+
+    @Test
+    fun isEligibleDialogueForHarmonization_excludesMangoDisplayBlocks() {
+        val standardBlock = TextBlock(
+            lines = emptyList(),
+            text = "Hello world",
+            boundingBox = RectF(0f, 0f, 100f, 100f),
+            customFontFamily = CustomFontFamily.WILD_WORDS
+        )
+        val mangoBlock = standardBlock.copy(customFontFamily = CustomFontFamily.MANGO)
+
+        assertTrue(
+            CanvasTextRenderer.isEligibleDialogueForHarmonization(
+                block = standardBlock,
+                fittedFontSize = 20f,
+                renderedText = "Hello world"
+            )
+        )
+        assertFalse(
+            CanvasTextRenderer.isEligibleDialogueForHarmonization(
+                block = mangoBlock,
+                fittedFontSize = 20f,
+                renderedText = "Hello world"
+            )
+        )
+    }
+
+    @Test
+    fun computeEffectiveFontSize_scalesMangoHigherThanDialogueCapOnLargeBox() {
+        val base = EditableRenderBlock(
+            id = 1,
+            originalText = "ドン",
+            translatedText = "BAM",
+            bounds = RectF(0f, 0f, 600f, 150f),
+            language = Language.ENG,
+            isVertical = false,
+            customFontFamily = CustomFontFamily.WILD_WORDS
+        )
+        val dialogueEstimate = computeEffectiveFontSize(base)
+        val mangoEstimate = computeEffectiveFontSize(base.copy(customFontFamily = CustomFontFamily.MANGO))
+
+        assertEquals(42f, dialogueEstimate, 0.01f)
+        assertTrue("Mango auto estimate should scale past 42pt cap on big SFX box ($mangoEstimate)", mangoEstimate > 90f)
+
+        // Narrow tall Mango box uses area-aware estimate rather than collapsing to 1-line width
+        val narrowTallMango = computeEffectiveFontSize(
+            base.copy(
+                translatedText = "OH MY GOD",
+                bounds = RectF(0f, 0f, 80f, 300f),
+                customFontFamily = CustomFontFamily.MANGO
+            )
+        )
+        assertTrue("Narrow tall Mango box estimate should stay readable ($narrowTallMango)", narrowTallMango > 30f)
     }
 }
