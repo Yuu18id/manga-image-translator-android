@@ -247,7 +247,14 @@ class TranslateImageUseCase @Inject constructor(
     ): Bitmap {
         val mode = if (isAsync) "ASYNC" else "SEQUENTIAL"
         val maskStart = System.currentTimeMillis()
-        val refinedMask = maskRefinement.refine(rawMask, textlines, config, image.width, image.height)
+        val refinedMask = maskRefinement.refine(
+            rawMask = rawMask,
+            textlines = textlines,
+            config = config,
+            fallbackWidth = image.width,
+            fallbackHeight = image.height,
+            sourceImage = image
+        )
         if (rawMask != null && !rawMask.isRecycled) {
             try { rawMask.recycle() } catch (_: Throwable) {}
         }

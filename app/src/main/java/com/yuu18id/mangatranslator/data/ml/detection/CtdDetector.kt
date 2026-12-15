@@ -67,7 +67,7 @@ class CtdDetector @Inject constructor(
         try {
             mat = Mat()
             Utils.bitmapToMat(image, mat)
-            Imgproc.cvtColor(mat, mat, Imgproc.COLOR_RGBA2RGB)
+            Imgproc.cvtColor(mat, mat, Imgproc.COLOR_RGBA2BGR)
 
             resizedMat = Mat()
             Imgproc.resize(mat, resizedMat, Size(newW.toDouble(), newH.toDouble()))
@@ -75,7 +75,7 @@ class CtdDetector @Inject constructor(
             val dw = targetSize - newW
             val dh = targetSize - newH
             paddedMat = Mat()
-            Core.copyMakeBorder(resizedMat, paddedMat, 0, dh, 0, dw, Core.BORDER_CONSTANT, org.opencv.core.Scalar(127.5, 127.5, 127.5))
+            Core.copyMakeBorder(resizedMat, paddedMat, 0, dh, 0, dw, Core.BORDER_CONSTANT, org.opencv.core.Scalar(0.0, 0.0, 0.0))
 
             val byteBuffer = java.nio.ByteBuffer.allocateDirect(3 * targetSize * targetSize * 4)
                 .order(java.nio.ByteOrder.nativeOrder())
@@ -85,16 +85,16 @@ class CtdDetector @Inject constructor(
             val bytes = ByteArray(planeSize * 3)
             paddedMat.get(0, 0, bytes)
 
-            // Bulk-fill planar NCHW FloatArray in Kotlin and push once to direct FloatBuffer
+            // Bulk-fill planar NCHW BGR FloatArray in Kotlin matching upstream CTD preprocessing
             val planarFloats = FloatArray(3 * planeSize)
             val planeG = planeSize
-            val planeB = 2 * planeSize
+            val planeR = 2 * planeSize
             val inv255 = 1.0f / 255.0f
             for (pixelIdx in 0 until planeSize) {
                 val baseIdx = pixelIdx * 3
                 planarFloats[pixelIdx] = (bytes[baseIdx].toInt() and 0xFF) * inv255
                 planarFloats[planeG + pixelIdx] = (bytes[baseIdx + 1].toInt() and 0xFF) * inv255
-                planarFloats[planeB + pixelIdx] = (bytes[baseIdx + 2].toInt() and 0xFF) * inv255
+                planarFloats[planeR + pixelIdx] = (bytes[baseIdx + 2].toInt() and 0xFF) * inv255
             }
             floatBuffer.put(planarFloats)
             floatBuffer.position(0)
