@@ -76,18 +76,19 @@ Designed for comics in CJK and English (Japanese, Chinese, Korean, English) tran
 ## Features
 
 ### On-Device Vision Pipeline
-* **Text Detection (`ctd_detector.onnx`):** Comic Text Detector (CTD) segments text regions and produces textline boxes plus an inpainting mask.
-* **OCR (`hayai_prefill_int8.onnx` + `hayai_decode_int8.onnx`):** Uses **Hayai OCR v2.7 Supernova (INT8)** as the sole built-in OCR engine (SigLIP2 NaFlex visual prefill encoder + KV-cached 12-layer causal GQA decoder). Textlines are grouped into speech bubbles first so each bubble is decoded in one pass, with line-by-line fallback for large dense multi-column blocks.
-* **Inpainting (`aot_inpainter.onnx`):** AOT-GAN erases detected text strokes to produce a clean background layer before rendering.
+* **Text & Bubble Detection (`ogkalu_detector_v4_s_int8.onnx`):** Uses **ogkalu RT-DETR-v2 (INT8)** (`ogkalu/comic-text-and-bubble-detector`) to detect speech bubbles (`bubble`), bubble text (`text_bubble`), and floating text (`text_free`).
+* **OCR (`hayai_prefill_int8.onnx` + `hayai_decode_int8.onnx`):** Uses **Hayai OCR v2.7 Supernova (INT8)** (SigLIP2 NaFlex encoder + KV-cached causal decoder). Adjacent or merged speech balloons use neighbor-aware crop clamping and overlap masking so neighboring columns don't bleed into the crop, while dense multi-line blocks are split along projection valleys.
+* **Text Masking & Inpainting (`comic_text_mask.onnx` + `aot_inpainter.onnx`):** Uniform bubbles extract text strokes directly via local intensity thresholding; textured backgrounds, screentones, and full-color CG artwork fall back to lazy ROI pixel segmentation (`comic_text_mask.onnx`) before AOT-GAN erases the strokes.
 
 ### Interactive Editors
-* **Bubble Review (`Review & Translate`):** Pinch-to-zoom and pan canvas to add missed boxes, drag corners to resize, or delete false detections (such as SFX) prior to OCR.
-* **Typeset Editor (`Customize Comic Text`):** Edit translated strings directly on top of the inpainted image, switch fonts (**Wild Words** or **Badaboom BB**), toggle bold/italic, adjust alignment and font size, reposition boxes, and save updates back to local storage.
+* **Bubble Review (`Review & Translate`):** Pinch-to-zoom and pan canvas to add missed boxes, drag corners or rotate handles to adjust boxes, or delete false detections (such as SFX) prior to OCR.
+* **Typeset Editor (`Edit Text & Bubbles`):** Edit translated text directly over the inpainted image, pick fonts (**Wild Words**, **Badaboom BB**, or **Mango**), toggle bold/italic and text outlines per block, adjust alignment and font size, reposition boxes, and save changes back to history.
 
 ### Batch Processing & Gallery
-* Select multiple pages from storage or gallery and sort by filename.
-* Sequential chapter translation with per-stage progress reporting.
-* View results grouped by chapter or individual pages, toggle original vs. translated view, batch delete, share/export to gallery, and re-translate using another provider without re-running detection, OCR, or inpainting.
+* Select multiple pages from storage or pick a folder via SAF and sort naturally by filename.
+* Sequential chapter translation with per-stage progress notifications via foreground service.
+* Built-in failure recovery: if a translation API call fails (timeout, rate limit, or content filter), OCR blocks and the inpainted background are kept (in memory for single pages, temporary cache for batch) so retrying or switching providers skips detection, OCR, and inpainting.
+* View results grouped by chapter or individual pages, toggle original vs. translated view, batch delete, share/export to gallery, and re-translate later with a different engine or target language.
 
 ### Translation Providers
 * **Supported APIs:** Claude, GLM, DeepL, Google Gemini, OpenAI, DeepSeek, Groq, OpenRouter, Naver Papago, and custom OpenAI-compatible endpoints.
@@ -133,30 +134,30 @@ Follows a layered MVVM + Clean Architecture layout:
 
 ```mermaid
 graph TD
-    A[Manga Image] --> B[CTD Text Detection]
+    A[Manga Image] --> B["ogkalu RT-DETR-v2 Detection"]
     B --> C{Review Mode?}
     C -- Yes --> D[Bubble Review Editor]
-    C -- No --> E[Merge Textlines into Blocks]
+    C -- No --> E[Block Preparation]
     D --> E
-    E --> F["Hayai OCR v2.7 (INT8)"]
+    E --> F["Neighbor-Aware Crop & Hayai OCR v2.7"]
     F --> G[Reading Order Sort & Bracket Balance]
     G --> H[Translation Provider]
-    G --> I[AOT-GAN Inpainting]
-    H --> J[Canvas Text Renderer]
-    I --> J
-    J --> K{Manual Edit?}
-    K -- Yes --> L[Typeset Editor]
-    K -- No --> M[Output Image]
-    L --> M
+    G --> I["Mask Refinement (Uniform / comic_text_mask)"]
+    I --> J[AOT-GAN Inpainting]
+    H --> K[Canvas Text Renderer]
+    J --> K
+    K --> L{Manual Edit?}
+    L -- Yes --> M[Typeset Editor]
+    L -- No --> N[Output Image]
+    M --> N
 ```
 
-1. **Detection:** CTD generates textline bounding polygons and a segmentation mask.
-2. **Bubble Review (Optional):** User edits or filters boxes before grouping.
-3. **Textline Merging:** Groups nearby textlines into speech-bubble `TextBlock`s.
-4. **OCR:** `HayaiOcrEngine` decodes each bubble block (or individual lines for dense blocks), then applies reading-order sorting and bracket balancing.
-5. **Translation & Inpainting:** Translation API calls and AOT-GAN inpainting run concurrently after OCR finishes.
-6. **Rendering:** Wraps text inside each block's bounds and draws strokes/fills with *CC Wild Words Roman* or *Badaboom BB*.
-7. **Typeset Editor (Optional):** User adjusts wording, layout, or typography on the rendered result.
+1. **Detection:** `OgkaluDetector` predicts `bubble`, `text_bubble`, and `text_free` boxes directly (with vertical sliding-window tiling on tall strips).
+2. **Bubble Review (Optional):** User adjusts, adds, rotates, or deletes boxes before OCR.
+3. **Block Preparation & OCR:** Blocks go directly to `HayaiOcrEngine`, using neighbor-aware crop clamping/masking on adjacent bubbles and projection splitting on dense blocks, followed by reading-order sorting and bracket balancing.
+4. **Translation & Inpainting:** Translation API calls run concurrently with mask refinement (`extractCleanUniformStrokeMask` or `comic_text_mask.onnx` for complex backgrounds) and AOT-GAN inpainting. On translation failure, OCR results and the inpainted layer are kept for retry.
+5. **Rendering:** Fits and draws text inside matched bubble bounds (or detected text bounds) using the selected comic font.
+6. **Typeset Editor (Optional):** User adjusts wording, layout, or styling on the rendered result.
 
 ---
 
@@ -179,19 +180,22 @@ The `.onnx` weights are excluded by `.gitignore` due to file size, while the tok
 ```text
 app/src/main/assets/
 ├── fonts/
-│   ├── cc-wild-words-roman.ttf   # Default dialogue font
-│   └── BADABB__.TTF              # Action / shouting font
+│   ├── cc-wild-words-roman.ttf          # Default dialogue font
+│   ├── BADABB__.TTF                     # Action / shouting font
+│   ├── Mango.otf                        # Hand-lettered style font
+│   └── YourHighschoolCrush-Regular.otf  # Glyph fallback for Mango
 └── models/
-    ├── ctd_detector.onnx         # Comic Text Detector (FP32)
-    ├── aot_inpainter.onnx        # AOT-GAN Inpainting (FP32)
-    ├── hayai_prefill_int8.onnx   # Hayai OCR v2.7 NaFlex encoder (INT8)
-    ├── hayai_decode_int8.onnx    # Hayai OCR v2.7 KV-cached decoder (INT8)
-    ├── hayai_onnx_config.json    # Model & token ID metadata
-    ├── hayai_pos_embedding.npy   # NaFlex positional embedding grid
-    └── hayai_tokenizer.json      # Tokenizer vocabulary & merges
+    ├── ogkalu_detector_v4_s_int8.onnx   # ogkalu RT-DETR-v2 detector (INT8)
+    ├── comic_text_mask.onnx             # Lazy ROI stroke segmentation model
+    ├── aot_inpainter.onnx               # AOT-GAN inpainting
+    ├── hayai_prefill_int8.onnx          # Hayai OCR v2.7 NaFlex encoder (INT8)
+    ├── hayai_decode_int8.onnx           # Hayai OCR v2.7 KV-cached decoder (INT8)
+    ├── hayai_onnx_config.json           # Model & token ID metadata
+    ├── hayai_pos_embedding.npy          # NaFlex positional embedding grid
+    └── hayai_tokenizer.json             # Tokenizer vocabulary & merges
 ```
 
-Hayai OCR v2.7 INT8 files come from [JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx). Helper scripts for exporting CTD and AOT models live under `models/`.
+Detection weights come from [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), stroke segmentation weights from [DeWoke/comic-text-mask-onnx](https://huggingface.co/DeWoke/comic-text-mask-onnx) (`TareHimself/comic-text-mask`), and Hayai OCR v2.7 INT8 files from [JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx). Legacy model export scripts live under `models/`.
 
 ### 3. Build & Test
 ```bash
@@ -213,7 +217,7 @@ APK outputs:
 
 ## Settings
 
-OCR runs exclusively with the built-in **Hayai OCR v2.7 (INT8)** engine, so there is no OCR model selector in Settings. Configurable options in **Settings**:
+Text detection (**ogkalu RT-DETR-v2**) and OCR (**Hayai OCR v2.7 INT8**) are fixed built-in engines, so Settings only exposes translation and storage options:
 * **Default Target Language:** Default output language for translations.
 * **Default Translator Provider:** Translation backend used for new jobs.
 * **API Keys & Base URLs:** Credentials and endpoints for each provider.
@@ -226,9 +230,10 @@ OCR runs exclusively with the built-in **Hayai OCR v2.7 (INT8)** engine, so ther
 
 * [zyddnys/manga-image-translator](https://github.com/zyddnys/manga-image-translator) — original project architecture and pipeline.
 * [JustANormalTinkerer/hayai-ocr-v2.7-supernova](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova) ([ONNX weights](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx)) — Hayai OCR v2.7 Supernova model.
-* [dmMaze/ComicTextDetector](https://github.com/dmMaze/ComicTextDetector) — Comic Text Detector (CTD).
+* [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) — RT-DETR-v2 comic text and speech bubble detector.
+* [TareHimself/comic-text-mask](https://huggingface.co/TareHimself/comic-text-mask) ([ONNX](https://huggingface.co/DeWoke/comic-text-mask-onnx)) — pixel-level text stroke segmentation model.
 * [researchmm/AOT-GAN-for-Inpainting](https://github.com/researchmm/AOT-GAN-for-Inpainting) — AOT-GAN inpainting model.
-* *CC Wild Words Roman* and *Badaboom BB* fonts.
+* *CC Wild Words Roman*, *Badaboom BB*, *Mango*, and *YourHighschoolCrush* fonts.
 
 ---
 
