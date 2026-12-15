@@ -151,6 +151,22 @@
     <string name="typeset_outline_label">Outline Teks</string>
     <string name="typeset_outline_enable">Aktifkan outline teks</string>
     <string name="typeset_outline_disable">Nonaktifkan outline teks</string>
+    <string name="typeset_action_inpaint_mode">Mode Inpainting</string>
+    <string name="typeset_inpaint_applying">Memproses inpainting...</string>
+    <string name="typeset_inpaint_tool_clean">Bersihkan</string>
+    <string name="typeset_inpaint_tool_restore">Pulihkan</string>
+    <string name="typeset_inpaint_tool_brush">Kuas</string>
+    <string name="typeset_inpaint_tool_eraser">Hapus</string>
+    <string name="typeset_inpaint_text_overlay">Tampilan teks</string>
+    <string name="typeset_inpaint_text_dim">Redup</string>
+    <string name="typeset_inpaint_text_hide">Sembunyi</string>
+    <string name="typeset_inpaint_text_show">Teks</string>
+    <string name="typeset_inpaint_undo">Undo</string>
+    <string name="typeset_inpaint_redo">Redo</string>
+    <string name="typeset_inpaint_clear">Hapus Mask</string>
+    <string name="typeset_inpaint_done">Selesai</string>
+    <string name="typeset_inpaint_apply_clean">Bersihkan</string>
+    <string name="typeset_inpaint_apply_restore">Pulihkan</string>
 
     <!-- Layar Galeri -->
     <string name="gallery_title">Galeri</string>

@@ -458,8 +458,10 @@ fun BatchScreen(
             RenderEditorDialog(
                 originalBitmap = uiState.renderEditorOriginalBitmap,
                 inpaintedBitmap = uiState.renderEditorInpaintedBitmap!!,
+                canRunAiInpaint = true,
                 initialBlocks = uiState.renderEditorBlocks,
                 onDismiss = viewModel::dismissRenderEditor,
+                onApplyAiInpaint = viewModel::cleanInpaintRegion,
                 onConfirmBlocks = viewModel::applyEditedRender
             )
         }

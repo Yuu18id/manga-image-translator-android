@@ -151,6 +151,22 @@
     <string name="typeset_outline_label">Text Outline</string>
     <string name="typeset_outline_enable">Enable text outline</string>
     <string name="typeset_outline_disable">Disable text outline</string>
+    <string name="typeset_action_inpaint_mode">Inpaint Touch-Up</string>
+    <string name="typeset_inpaint_applying">Applying touch-up...</string>
+    <string name="typeset_inpaint_tool_clean">Clean</string>
+    <string name="typeset_inpaint_tool_restore">Restore</string>
+    <string name="typeset_inpaint_tool_brush">Brush</string>
+    <string name="typeset_inpaint_tool_eraser">Erase</string>
+    <string name="typeset_inpaint_text_overlay">Text visibility</string>
+    <string name="typeset_inpaint_text_dim">Dim</string>
+    <string name="typeset_inpaint_text_hide">Hide</string>
+    <string name="typeset_inpaint_text_show">Text</string>
+    <string name="typeset_inpaint_undo">Undo</string>
+    <string name="typeset_inpaint_redo">Redo</string>
+    <string name="typeset_inpaint_clear">Clear</string>
+    <string name="typeset_inpaint_done">Done</string>
+    <string name="typeset_inpaint_apply_clean">Clean Area</string>
+    <string name="typeset_inpaint_apply_restore">Restore Area</string>
 
     <!-- Gallery Screen -->
     <string name="gallery_title">Gallery</string>

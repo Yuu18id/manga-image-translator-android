@@ -151,6 +151,22 @@
     <string name="typeset_outline_label">文字の縁取り</string>
     <string name="typeset_outline_enable">文字の縁取りを有効にする</string>
     <string name="typeset_outline_disable">文字の縁取りを無効にする</string>
+    <string name="typeset_action_inpaint_mode">消去修正モード</string>
+    <string name="typeset_inpaint_applying">修正を適用中...</string>
+    <string name="typeset_inpaint_tool_clean">消去</string>
+    <string name="typeset_inpaint_tool_restore">復元</string>
+    <string name="typeset_inpaint_tool_brush">ブラシ</string>
+    <string name="typeset_inpaint_tool_eraser">消しゴム</string>
+    <string name="typeset_inpaint_text_overlay">テキスト表示</string>
+    <string name="typeset_inpaint_text_dim">半透明</string>
+    <string name="typeset_inpaint_text_hide">非表示</string>
+    <string name="typeset_inpaint_text_show">表示</string>
+    <string name="typeset_inpaint_undo">元に戻す</string>
+    <string name="typeset_inpaint_redo">やり直す</string>
+    <string name="typeset_inpaint_clear">クリア</string>
+    <string name="typeset_inpaint_done">完了</string>
+    <string name="typeset_inpaint_apply_clean">領域を消去</string>
+    <string name="typeset_inpaint_apply_restore">元画像を復元</string>
 
     <!-- Gallery Screen -->
     <string name="gallery_title">ギャラリー</string>

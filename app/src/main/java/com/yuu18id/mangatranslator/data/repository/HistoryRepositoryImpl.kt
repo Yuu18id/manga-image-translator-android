@@ -157,7 +157,11 @@ class HistoryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun updateTranslation(id: Long, result: TranslationResult): Long = withContext(Dispatchers.IO) {
+    override suspend fun updateTranslation(
+        id: Long,
+        result: TranslationResult,
+        replaceInpaintedImage: Boolean
+    ): Long = withContext(Dispatchers.IO) {
         val existing = historyDao.getById(id)
             ?: return@withContext saveTranslation(result)
 
@@ -172,15 +176,16 @@ class HistoryRepositoryImpl @Inject constructor(
             // 1. Write new files BEFORE touching existing files so failed writes never lose history
             saveBitmap(result.translatedImage, newTransFile)
 
-            val inpaintPath = if (result.inpaintedImage != null) {
-                if (!existing.inpaintedPath.isNullOrBlank() && File(existing.inpaintedPath).exists()) {
-                    existing.inpaintedPath
-                } else {
-                    File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
-                        newInpaintFile = it
-                        saveBitmap(result.inpaintedImage, it)
-                    }.absolutePath
-                }
+            val shouldWriteInpaint = result.inpaintedImage != null && (
+                replaceInpaintedImage ||
+                    existing.inpaintedPath.isNullOrBlank() ||
+                    !File(existing.inpaintedPath).exists()
+                )
+            val inpaintPath = if (shouldWriteInpaint) {
+                File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
+                    newInpaintFile = it
+                    saveBitmap(result.inpaintedImage!!, it)
+                }.absolutePath
             } else {
                 existing.inpaintedPath
             }
@@ -209,6 +214,9 @@ class HistoryRepositoryImpl @Inject constructor(
             // 3. Delete superseded files only after DB commit succeeds
             if (existing.resultPath.isNotBlank() && existing.resultPath != newTransFile.absolutePath) {
                 runCatching { File(existing.resultPath).delete() }
+            }
+            if (!existing.inpaintedPath.isNullOrBlank() && existing.inpaintedPath != inpaintPath) {
+                runCatching { File(existing.inpaintedPath).delete() }
             }
             if (!existing.blocksJsonPath.isNullOrBlank() && existing.blocksJsonPath != blocksPath) {
                 runCatching { File(existing.blocksJsonPath).delete() }

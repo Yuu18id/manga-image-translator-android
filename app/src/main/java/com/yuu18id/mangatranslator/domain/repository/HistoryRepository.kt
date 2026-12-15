@@ -26,7 +26,11 @@ interface HistoryRepository {
         batchName: String? = null,
         pageIndex: Int = 0
     ): Long
-    suspend fun updateTranslation(id: Long, result: TranslationResult): Long
+    suspend fun updateTranslation(
+        id: Long,
+        result: TranslationResult,
+        replaceInpaintedImage: Boolean = false
+    ): Long
     suspend fun updateBatchName(batchId: String, newName: String)
     suspend fun updateBatchNameByIds(ids: List<Long>, newName: String)
     suspend fun deleteTranslation(id: Long)

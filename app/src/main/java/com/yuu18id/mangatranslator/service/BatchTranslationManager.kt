@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.asImageBitmap
 import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
+import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.storage.SafImageFolderScanner
@@ -41,6 +42,7 @@ import javax.inject.Singleton
 @Singleton
 class BatchTranslationManager @Inject constructor(
     private val translateImageUseCase: TranslateImageUseCase,
+    private val inpainter: Inpainter,
     private val textRenderer: TextRenderer,
     private val settingsRepository: SettingsRepository,
     private val historyRepository: HistoryRepository,
@@ -362,11 +364,32 @@ class BatchTranslationManager @Inject constructor(
         currentEditingOriginalBitmap = null
     }
 
-    fun applyEditedRender(updatedBlocks: List<TextBlock>) {
+    suspend fun cleanInpaintRegion(baseBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
+        val savedConfig = settingsRepository.getTranslationConfig().first()
+        return withContext(Dispatchers.Default) {
+            inpainter.inpaint(baseBitmap, maskBitmap, savedConfig.inpainter)
+        }
+    }
+
+    fun applyEditedRender(
+        updatedBlocks: List<TextBlock>,
+        updatedInpaintedBitmap: Bitmap? = null
+    ) {
         // Snapshot both editing bitmaps BEFORE dismissRenderEditor() clears their references.
-        val inpainted = currentEditingInpaintedBitmap ?: return
+        val origInpainted = currentEditingInpaintedBitmap ?: run {
+            if (updatedInpaintedBitmap != null && !updatedInpaintedBitmap.isRecycled) {
+                runCatching { updatedInpaintedBitmap.recycle() }
+            }
+            return
+        }
+        val inpainted = updatedInpaintedBitmap ?: origInpainted
         val original = currentEditingOriginalBitmap ?: inpainted
-        val historyId = _uiState.value.editingHistoryId ?: return
+        val historyId = _uiState.value.editingHistoryId ?: run {
+            if (updatedInpaintedBitmap != null && updatedInpaintedBitmap !== origInpainted && !updatedInpaintedBitmap.isRecycled) {
+                runCatching { updatedInpaintedBitmap.recycle() }
+            }
+            return
+        }
         val pageIndex = _uiState.value.editingPageIndex
 
         dismissRenderEditor()
@@ -390,7 +413,11 @@ class BatchTranslationManager @Inject constructor(
                     processingTimeMs = 0L,
                     inpaintedImage = inpainted
                 )
-                historyRepository.updateTranslation(historyId, updatedResult)
+                historyRepository.updateTranslation(
+                    id = historyId,
+                    result = updatedResult,
+                    replaceInpaintedImage = updatedInpaintedBitmap != null
+                )
 
                 if (pageIndex in _uiState.value.pages.indices) {
                     _uiState.update { current ->
@@ -406,15 +433,13 @@ class BatchTranslationManager @Inject constructor(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _uiState.update { it.copy(error = "Typeset update error: ${e.message}") }
             } finally {
-                if (newFinalImage != null && newFinalImage !== inpainted && !newFinalImage.isRecycled) {
-                    runCatching { newFinalImage.recycle() }
-                }
-                if (original !== inpainted && !original.isRecycled) {
-                    runCatching { original.recycle() }
-                }
-                if (!inpainted.isRecycled) {
-                    runCatching { inpainted.recycle() }
-                }
+                listOfNotNull(newFinalImage, original, origInpainted, updatedInpaintedBitmap)
+                    .distinct()
+                    .forEach { bmp ->
+                        if (!bmp.isRecycled) {
+                            runCatching { bmp.recycle() }
+                        }
+                    }
             }
         }
     }

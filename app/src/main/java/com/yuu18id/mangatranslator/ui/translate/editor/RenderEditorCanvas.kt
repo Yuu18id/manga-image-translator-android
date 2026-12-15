@@ -24,6 +24,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintOperation
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTextOverlayMode
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTouchUpHelper
+import com.yuu18id.mangatranslator.data.ml.inpainting.MaskPoint
+import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.rendering.LayoutResult
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper
@@ -100,6 +105,13 @@ fun RenderEditorCanvas(
     showOriginal: Boolean = false,
     isEyedropperActive: Boolean = false,
     onColorSampled: ((Int) -> Unit)? = null,
+    isInpaintMode: Boolean = false,
+    inpaintOperation: InpaintOperation = InpaintOperation.AI_CLEAN,
+    isInpaintEraser: Boolean = false,
+    inpaintBrushRadiusPx: Float = 24f,
+    stagedMaskStrokes: List<StagedMaskStroke> = emptyList(),
+    onAddMaskStroke: (StagedMaskStroke) -> Unit = {},
+    inpaintTextOverlayMode: InpaintTextOverlayMode = InpaintTextOverlayMode.DIMMED,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -134,10 +146,26 @@ fun RenderEditorCanvas(
     val currentIsEyedropperActive by rememberUpdatedState(isEyedropperActive)
     val currentOnColorSampled by rememberUpdatedState(onColorSampled)
     val currentShowOriginal by rememberUpdatedState(showOriginal)
+    val currentIsInpaintMode by rememberUpdatedState(isInpaintMode)
+    val currentInpaintOperation by rememberUpdatedState(inpaintOperation)
+    val currentIsInpaintEraser by rememberUpdatedState(isInpaintEraser)
+    val currentBrushRadiusPx by rememberUpdatedState(inpaintBrushRadiusPx)
+    val currentStagedMaskStrokes by rememberUpdatedState(stagedMaskStrokes)
+    val currentOnAddMaskStroke by rememberUpdatedState(onAddMaskStroke)
+    val currentInpaintTextOverlayMode by rememberUpdatedState(inpaintTextOverlayMode)
 
     var eyedropperScreenPos by remember { mutableStateOf<Offset?>(null) }
     var eyedropperImgPt by remember { mutableStateOf<PointF?>(null) }
     var sampledColorInt by remember { mutableStateOf<Int?>(null) }
+    val liveMaskPoints = remember { mutableStateListOf<MaskPoint>() }
+    var brushCursorImgPt by remember { mutableStateOf<MaskPoint?>(null) }
+
+    DisposableEffect(isInpaintMode) {
+        onDispose {
+            liveMaskPoints.clear()
+            brushCursorImgPt = null
+        }
+    }
 
     val sampleSourceBitmap = (originalBitmap ?: inpaintedBitmap).asAndroidBitmap()
 
@@ -198,6 +226,21 @@ fun RenderEditorCanvas(
             color = android.graphics.Color.rgb(0x4C, 0xAF, 0x50)
         }
     }
+    val maskLayerPaint = remember {
+        Paint().apply { alpha = 128 }
+    }
+    val brushRingOuterPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = android.graphics.Color.argb(235, 255, 255, 255)
+        }
+    }
+    val brushRingInnerPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = android.graphics.Color.argb(210, 20, 20, 20)
+        }
+    }
 
     fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset {
         val maxOffsetX = max(0f, (fitW * s - viewW) / 2f)
@@ -212,7 +255,7 @@ fun RenderEditorCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF181818))
-            .pointerInput(imageWidth, imageHeight, isEyedropperActive) {
+            .pointerInput(imageWidth, imageHeight, isEyedropperActive, isInpaintMode) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     val canvasW = size.width.toFloat()
@@ -294,6 +337,76 @@ fun RenderEditorCanvas(
                                 downPointers[0].consume()
                             }
                         }
+                        return@awaitEachGesture
+                    }
+
+                    if (currentIsInpaintMode) {
+                        val startPos = firstDown.position
+                        val startImgPt = screenToImage(startPos, scale, offset)
+                        val startMaskPt = MaskPoint(startImgPt.x, startImgPt.y)
+                        val gestureStartMs = System.currentTimeMillis()
+                        var strokeDistancePx = 0f
+                        var lastScreenPos = startPos
+                        var cancelledForZoom = false
+
+                        liveMaskPoints.clear()
+                        liveMaskPoints.add(startMaskPt)
+                        brushCursorImgPt = startMaskPt
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val downPointers = event.changes.filter { it.pressed }
+                            if (downPointers.isEmpty()) break
+
+                            if (downPointers.size >= 2) {
+                                if (!cancelledForZoom &&
+                                    (strokeDistancePx < 16f || (System.currentTimeMillis() - gestureStartMs) < 140L)
+                                ) {
+                                    liveMaskPoints.clear()
+                                    cancelledForZoom = true
+                                }
+                                brushCursorImgPt = null
+
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                val zoom = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                val oldScale = scale
+                                val newScale = (scale * zoom).coerceIn(1.0f, 5.0f)
+
+                                val center = Offset(canvasW / 2f, canvasH / 2f)
+                                val centroidFromCenter = centroid - center
+                                val scaleFactor = newScale / oldScale
+                                val unClampedOffset = (offset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
+
+                                scale = newScale
+                                offset = clampOffset(unClampedOffset, newScale, canvasW, canvasH, fitWidth, fitHeight)
+                                event.changes.forEach { it.consume() }
+                            } else if (downPointers.size == 1 && !cancelledForZoom) {
+                                val change = downPointers[0]
+                                val delta = (change.position - lastScreenPos).getDistance()
+                                if (delta >= 2.0f) {
+                                    strokeDistancePx += delta
+                                    lastScreenPos = change.position
+                                    val pt = screenToImage(change.position, scale, offset)
+                                    val maskPt = MaskPoint(pt.x, pt.y)
+                                    liveMaskPoints.add(maskPt)
+                                    brushCursorImgPt = maskPt
+                                }
+                                change.consume()
+                            }
+                        }
+
+                        if (!cancelledForZoom && liveMaskPoints.isNotEmpty()) {
+                            currentOnAddMaskStroke(
+                                StagedMaskStroke(
+                                    points = liveMaskPoints.toList(),
+                                    radiusPx = currentBrushRadiusPx,
+                                    isEraser = currentIsInpaintEraser
+                                )
+                            )
+                        }
+                        liveMaskPoints.clear()
+                        brushCursorImgPt = null
                         return@awaitEachGesture
                     }
 
@@ -546,7 +659,14 @@ fun RenderEditorCanvas(
                 nativeCanvas.drawBitmap(nativeBitmap, 0f, 0f, null)
 
                 // 2. Render Text Blocks using the Unified Layout Engine (100% WYSIWYG match to final render)
-                if (!currentShowOriginal || currentIsEyedropperActive) {
+                val hideBlocksForInpaint = currentIsInpaintMode &&
+                    currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
+                if ((!currentShowOriginal || currentIsEyedropperActive) && !hideBlocksForInpaint) {
+                    val overlayAlpha = when {
+                        currentIsEyedropperActive -> 45
+                        currentIsInpaintMode && currentInpaintTextOverlayMode == InpaintTextOverlayMode.DIMMED -> 88
+                        else -> 255
+                    }
                     if (layoutCache.size > blocks.size * 2) {
                         val currentIds = blocks.map { it.id }.toSet()
                         layoutCache.keys.retainAll(currentIds)
@@ -565,8 +685,8 @@ fun RenderEditorCanvas(
                         }
 
                         if (block.customBgColor != null) {
-                            val effectiveBgColor = if (currentIsEyedropperActive) {
-                                (block.customBgColor and 0x00FFFFFF) or (45 shl 24)
+                            val effectiveBgColor = if (overlayAlpha < 255) {
+                                (block.customBgColor and 0x00FFFFFF) or (overlayAlpha shl 24)
                             } else {
                                 block.customBgColor
                             }
@@ -593,13 +713,8 @@ fun RenderEditorCanvas(
                             fillPaint.color = blockTextColor
                             strokePaint.color = blockStrokeColor
 
-                            if (currentIsEyedropperActive) {
-                                fillPaint.alpha = 45
-                                strokePaint.alpha = 45
-                            } else {
-                                fillPaint.alpha = 255
-                                strokePaint.alpha = 255
-                            }
+                            fillPaint.alpha = overlayAlpha
+                            strokePaint.alpha = overlayAlpha
 
                             val isCJK = effectiveLang in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
                             val isEffectiveVertical = isCJK && block.isVertical
@@ -811,6 +926,60 @@ fun RenderEditorCanvas(
                     )
                     nativeCanvas.drawRect(drawRect, newBoxFillPaint)
                     nativeCanvas.drawRect(drawRect, newBoxStrokePaint)
+                }
+
+                // 2b. Staged brush mask overlay + live brush cursor for Inpaint Mode
+                if (currentIsInpaintMode && !currentShowOriginal) {
+                    val activeStroke = if (liveMaskPoints.isNotEmpty()) {
+                        StagedMaskStroke(
+                            points = liveMaskPoints.toList(),
+                            radiusPx = currentBrushRadiusPx,
+                            isEraser = currentIsInpaintEraser
+                        )
+                    } else null
+
+                    val allMaskStrokes = if (activeStroke != null) {
+                        currentStagedMaskStrokes + activeStroke
+                    } else {
+                        currentStagedMaskStrokes
+                    }
+
+                    val strokeBounds = InpaintTouchUpHelper.computeDirtyStrokeBounds(
+                        strokes = allMaskStrokes,
+                        imageWidth = imageWidth.toInt(),
+                        imageHeight = imageHeight.toInt(),
+                        extraPaddingPx = 8
+                    )
+                    if (strokeBounds != null) {
+                        val maskTintColor = when (currentInpaintOperation) {
+                            InpaintOperation.AI_CLEAN -> android.graphics.Color.rgb(229, 57, 53)
+                            InpaintOperation.RESTORE_ORIGINAL -> android.graphics.Color.rgb(0, 172, 193)
+                        }
+                        val saveCount = nativeCanvas.saveLayer(
+                            strokeBounds.left.toFloat(),
+                            strokeBounds.top.toFloat(),
+                            strokeBounds.right.toFloat(),
+                            strokeBounds.bottom.toFloat(),
+                            maskLayerPaint
+                        )
+                        InpaintTouchUpHelper.drawStrokesToCanvas(
+                            canvas = nativeCanvas,
+                            strokes = allMaskStrokes,
+                            originX = 0f,
+                            originY = 0f,
+                            paintColor = maskTintColor,
+                            useClearEraser = true
+                        )
+                        nativeCanvas.restoreToCount(saveCount)
+                    }
+
+                    brushCursorImgPt?.let { cursorPt ->
+                        val strokePx = 2.dp.toPx() / currentDisplayScale
+                        brushRingInnerPaint.strokeWidth = strokePx * 1.8f
+                        brushRingOuterPaint.strokeWidth = strokePx
+                        nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingInnerPaint)
+                        nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingOuterPaint)
+                    }
                 }
 
                 nativeCanvas.restore()

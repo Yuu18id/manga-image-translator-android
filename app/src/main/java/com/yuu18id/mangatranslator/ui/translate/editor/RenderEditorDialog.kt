@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
+import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -19,9 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintOperation
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintPatchHistoryEntry
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTextOverlayMode
+import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTouchUpHelper
+import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
@@ -55,7 +64,12 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -92,11 +106,13 @@ fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
 fun RenderEditorDialog(
     originalBitmap: ImageBitmap? = null,
     inpaintedBitmap: ImageBitmap,
+    canRunAiInpaint: Boolean = true,
     initialBlocks: List<TextBlock>,
     onDismiss: () -> Unit,
-    onConfirmBlocks: (List<TextBlock>) -> Unit
+    onApplyAiInpaint: (suspend (baseBitmap: Bitmap, maskBitmap: Bitmap) -> Bitmap)? = null,
+    onConfirmBlocks: (updatedBlocks: List<TextBlock>, updatedInpaintedBitmap: Bitmap?) -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
+    val coroutineScope = rememberCoroutineScope()
 
     val mapInitialBlocks: () -> List<EditableRenderBlock> = {
         initialBlocks.mapIndexed { idx, b ->
@@ -119,6 +135,108 @@ fun RenderEditorDialog(
     var eyedropperTarget by remember { mutableStateOf(ColorEditTarget.TEXT) }
     var eyedropperSampledColor by remember { mutableStateOf<Int?>(null) }
     var showOriginalImage by remember { mutableStateOf(false) }
+
+    val initialRawInpainted = remember(inpaintedBitmap) { inpaintedBitmap.asAndroidBitmap() }
+    val originalRawBitmap = remember(originalBitmap) { originalBitmap?.asAndroidBitmap() }
+
+    var workingInpaintedBitmap by remember(initialRawInpainted) { mutableStateOf(initialRawInpainted) }
+    var workingInpaintedUi by remember(initialRawInpainted) { mutableStateOf(inpaintedBitmap) }
+    val appliedUndoStack = remember { mutableStateListOf<InpaintPatchHistoryEntry>() }
+    val appliedRedoStack = remember { mutableStateListOf<InpaintPatchHistoryEntry>() }
+    var hasEvictedUndoHistory by remember { mutableStateOf(false) }
+    var currentRevision by remember { mutableIntStateOf(0) }
+    var deliveredFinalBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val minBrushRadius = remember(inpaintedBitmap) {
+        (min(inpaintedBitmap.width, inpaintedBitmap.height) * 0.008f).coerceIn(6f, 16f)
+    }
+    val maxBrushRadius = remember(inpaintedBitmap) {
+        (max(inpaintedBitmap.width, inpaintedBitmap.height) * 0.08f).coerceIn(64f, 160f)
+    }
+    val defaultBrushRadius = remember(inpaintedBitmap) {
+        (min(inpaintedBitmap.width, inpaintedBitmap.height) * 0.025f).coerceIn(minBrushRadius, 48f)
+    }
+
+    var isInpaintMode by remember { mutableStateOf(false) }
+    var inpaintOperation by remember { mutableStateOf(InpaintOperation.AI_CLEAN) }
+    var isInpaintEraser by remember { mutableStateOf(false) }
+    var inpaintBrushRadiusPx by remember(defaultBrushRadius) { mutableFloatStateOf(defaultBrushRadius) }
+    var inpaintTextOverlayMode by remember { mutableStateOf(InpaintTextOverlayMode.DIMMED) }
+    val stagedMaskStrokes = remember { mutableStateListOf<StagedMaskStroke>() }
+    val undoneMaskStrokes = remember { mutableStateListOf<StagedMaskStroke>() }
+    var isApplyingInpaint by remember { mutableStateOf(false) }
+    var inpaintErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val canUseAiClean = canRunAiInpaint && onApplyAiInpaint != null
+    val canUseRestore = originalRawBitmap != null &&
+        originalRawBitmap.width == workingInpaintedBitmap.width &&
+        originalRawBitmap.height == workingInpaintedBitmap.height
+    val canEnterInpaintMode = canUseAiClean || canUseRestore
+
+    fun commitWorkingBitmapUpdate(
+        nextBitmap: Bitmap,
+        pushUndoEntry: InpaintPatchHistoryEntry? = null,
+        clearRedo: Boolean = false
+    ) {
+        val previous = workingInpaintedBitmap
+        if (pushUndoEntry != null) {
+            if (appliedUndoStack.size >= InpaintTouchUpHelper.MAX_PATCH_HISTORY_STEPS) {
+                val evicted = appliedUndoStack.removeAt(0)
+                if (!evicted.patchBitmap.isRecycled) {
+                    runCatching { evicted.patchBitmap.recycle() }
+                }
+                hasEvictedUndoHistory = true
+            }
+            appliedUndoStack.add(pushUndoEntry)
+        }
+        if (clearRedo) {
+            appliedRedoStack.forEach { entry ->
+                if (!entry.patchBitmap.isRecycled) runCatching { entry.patchBitmap.recycle() }
+            }
+            appliedRedoStack.clear()
+        }
+        workingInpaintedBitmap = nextBitmap
+        workingInpaintedUi = nextBitmap.asImageBitmap()
+        if (previous !== initialRawInpainted && previous !== nextBitmap && !previous.isRecycled) {
+            coroutineScope.launch {
+                withFrameNanos { }
+                withFrameNanos { }
+                if (!previous.isRecycled &&
+                    workingInpaintedBitmap !== previous &&
+                    deliveredFinalBitmap !== previous
+                ) {
+                    runCatching { previous.recycle() }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            appliedUndoStack.forEach { entry ->
+                if (!entry.patchBitmap.isRecycled) runCatching { entry.patchBitmap.recycle() }
+            }
+            appliedRedoStack.forEach { entry ->
+                if (!entry.patchBitmap.isRecycled) runCatching { entry.patchBitmap.recycle() }
+            }
+            val cur = workingInpaintedBitmap
+            if (cur !== initialRawInpainted && cur !== deliveredFinalBitmap && !cur.isRecycled) {
+                runCatching { cur.recycle() }
+            }
+        }
+    }
+
+    BackHandler {
+        when {
+            isApplyingInpaint -> {}
+            isInpaintMode -> isInpaintMode = false
+            isEyedropperActive -> {
+                isEyedropperActive = false
+                eyedropperSampledColor = null
+            }
+            else -> onDismiss()
+        }
+    }
 
     val context = LocalContext.current
     val fontManager = remember(context) {
@@ -180,11 +298,39 @@ fun RenderEditorDialog(
                             }
                         }
 
+                        if (canEnterInpaintMode) {
+                            FilledIconToggleButton(
+                                checked = isInpaintMode,
+                                enabled = !isApplyingInpaint,
+                                onCheckedChange = { enabled ->
+                                    isInpaintMode = enabled
+                                    inpaintErrorMessage = null
+                                    if (enabled) {
+                                        selectedBlockId = null
+                                        isAddBoxMode = false
+                                        isEyedropperActive = false
+                                        eyedropperSampledColor = null
+                                        showColorPicker = false
+                                        if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
+                                            inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (isInpaintMode) Icons.Default.Check else Icons.Default.Brush,
+                                    contentDescription = stringResource(R.string.typeset_action_inpaint_mode)
+                                )
+                            }
+                        }
+
                         FilledIconToggleButton(
                             checked = isAddBoxMode,
+                            enabled = !isApplyingInpaint,
                             onCheckedChange = { enabled ->
                                 isAddBoxMode = enabled
                                 if (enabled) {
+                                    isInpaintMode = false
                                     selectedBlockId = null
                                     isEyedropperActive = false
                                     eyedropperSampledColor = null
@@ -198,7 +344,7 @@ fun RenderEditorDialog(
                             )
                         }
 
-                        if (selectedBlock != null) {
+                        if (selectedBlock != null && !isInpaintMode) {
                             IconButton(
                                 onClick = {
                                     blocks = blocks.filter { it.id != selectedBlockId }
@@ -325,6 +471,155 @@ fun RenderEditorDialog(
                             }
                         }
                     }
+                } else if (isInpaintMode) {
+                    InpaintModeBottomPanel(
+                        operation = inpaintOperation,
+                        canUseAiClean = canUseAiClean,
+                        canUseRestore = canUseRestore,
+                        isEraser = isInpaintEraser,
+                        brushRadiusPx = inpaintBrushRadiusPx,
+                        minBrushRadius = minBrushRadius,
+                        maxBrushRadius = maxBrushRadius,
+                        textOverlayMode = inpaintTextOverlayMode,
+                        hasStagedPaintStrokes = stagedMaskStrokes.any { !it.isEraser },
+                        hasAnyStagedStrokes = stagedMaskStrokes.isNotEmpty(),
+                        canUndo = (stagedMaskStrokes.isNotEmpty() || appliedUndoStack.isNotEmpty()) && !isApplyingInpaint,
+                        canRedo = (undoneMaskStrokes.isNotEmpty() || appliedRedoStack.isNotEmpty()) && !isApplyingInpaint,
+                        isApplying = isApplyingInpaint,
+                        errorMessage = inpaintErrorMessage,
+                        onSelectOperation = { op ->
+                            if (inpaintOperation != op) {
+                                inpaintOperation = op
+                                isInpaintEraser = false
+                            }
+                        },
+                        onToggleEraser = { eraser -> isInpaintEraser = eraser },
+                        onBrushRadiusChange = { r -> inpaintBrushRadiusPx = r },
+                        onCycleTextOverlay = {
+                            inpaintTextOverlayMode = when (inpaintTextOverlayMode) {
+                                InpaintTextOverlayMode.DIMMED -> InpaintTextOverlayMode.HIDDEN
+                                InpaintTextOverlayMode.HIDDEN -> InpaintTextOverlayMode.FULL
+                                InpaintTextOverlayMode.FULL -> InpaintTextOverlayMode.DIMMED
+                            }
+                        },
+                        onUndo = {
+                            inpaintErrorMessage = null
+                            if (stagedMaskStrokes.isNotEmpty()) {
+                                val last = stagedMaskStrokes.removeAt(stagedMaskStrokes.lastIndex)
+                                undoneMaskStrokes.add(last)
+                            } else if (appliedUndoStack.isNotEmpty() && !isApplyingInpaint) {
+                                isApplyingInpaint = true
+                                coroutineScope.launch {
+                                    try {
+                                        val entry = appliedUndoStack.removeAt(appliedUndoStack.lastIndex)
+                                        val res = withContext(Dispatchers.Default) {
+                                            InpaintTouchUpHelper.applyPatchToBitmap(
+                                                baseBitmap = workingInpaintedBitmap,
+                                                rect = entry.dirtyRect,
+                                                patchBitmap = entry.patchBitmap
+                                            )
+                                        }
+                                        if (!entry.patchBitmap.isRecycled) {
+                                            runCatching { entry.patchBitmap.recycle() }
+                                        }
+                                        appliedRedoStack.add(
+                                            InpaintPatchHistoryEntry(res.dirtyRect, res.beforePatch)
+                                        )
+                                        currentRevision--
+                                        commitWorkingBitmapUpdate(res.updatedBitmap)
+                                    } finally {
+                                        isApplyingInpaint = false
+                                    }
+                                }
+                            }
+                        },
+                        onRedo = {
+                            inpaintErrorMessage = null
+                            if (undoneMaskStrokes.isNotEmpty()) {
+                                val restored = undoneMaskStrokes.removeAt(undoneMaskStrokes.lastIndex)
+                                stagedMaskStrokes.add(restored)
+                            } else if (appliedRedoStack.isNotEmpty() && !isApplyingInpaint) {
+                                isApplyingInpaint = true
+                                coroutineScope.launch {
+                                    try {
+                                        val entry = appliedRedoStack.removeAt(appliedRedoStack.lastIndex)
+                                        val res = withContext(Dispatchers.Default) {
+                                            InpaintTouchUpHelper.applyPatchToBitmap(
+                                                baseBitmap = workingInpaintedBitmap,
+                                                rect = entry.dirtyRect,
+                                                patchBitmap = entry.patchBitmap
+                                            )
+                                        }
+                                        if (!entry.patchBitmap.isRecycled) {
+                                            runCatching { entry.patchBitmap.recycle() }
+                                        }
+                                        currentRevision++
+                                        commitWorkingBitmapUpdate(
+                                            nextBitmap = res.updatedBitmap,
+                                            pushUndoEntry = InpaintPatchHistoryEntry(res.dirtyRect, res.beforePatch),
+                                            clearRedo = false
+                                        )
+                                    } finally {
+                                        isApplyingInpaint = false
+                                    }
+                                }
+                            }
+                        },
+                        onClearStaged = {
+                            inpaintErrorMessage = null
+                            stagedMaskStrokes.clear()
+                            undoneMaskStrokes.clear()
+                        },
+                        onApply = {
+                            if (isApplyingInpaint) return@InpaintModeBottomPanel
+                            val strokesSnapshot = stagedMaskStrokes.toList()
+                            if (strokesSnapshot.none { !it.isEraser }) return@InpaintModeBottomPanel
+                            inpaintErrorMessage = null
+                            isApplyingInpaint = true
+                            coroutineScope.launch {
+                                try {
+                                    val result = when (inpaintOperation) {
+                                        InpaintOperation.AI_CLEAN -> {
+                                            val aiRunner = onApplyAiInpaint ?: return@launch
+                                            withContext(Dispatchers.Default) {
+                                                InpaintTouchUpHelper.applyAiCleanStrokes(
+                                                    baseBitmap = workingInpaintedBitmap,
+                                                    strokes = strokesSnapshot,
+                                                    runAiInpaint = aiRunner
+                                                )
+                                            }
+                                        }
+                                        InpaintOperation.RESTORE_ORIGINAL -> {
+                                            val origBmp = originalRawBitmap ?: return@launch
+                                            withContext(Dispatchers.Default) {
+                                                InpaintTouchUpHelper.applyRestoreOriginalStrokes(
+                                                    baseBitmap = workingInpaintedBitmap,
+                                                    originalBitmap = origBmp,
+                                                    strokes = strokesSnapshot
+                                                )
+                                            }
+                                        }
+                                    }
+                                    stagedMaskStrokes.clear()
+                                    undoneMaskStrokes.clear()
+                                    if (result != null) {
+                                        currentRevision++
+                                        commitWorkingBitmapUpdate(
+                                            nextBitmap = result.updatedBitmap,
+                                            pushUndoEntry = InpaintPatchHistoryEntry(result.dirtyRect, result.beforePatch),
+                                            clearRedo = true
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is CancellationException) throw e
+                                    inpaintErrorMessage = e.message ?: "Inpaint failed"
+                                } finally {
+                                    isApplyingInpaint = false
+                                }
+                            }
+                        },
+                        onDoneMode = { isInpaintMode = false }
+                    )
                 } else {
                     Surface(
                         modifier = Modifier
@@ -724,11 +1019,14 @@ fun RenderEditorDialog(
                         // Primary Confirmation Action Button
                         Button(
                             onClick = {
-                                val updatedTextBlocks = blocks.map { 
+                                val updatedTextBlocks = blocks.map {
                                     val tb = it.toTextBlock()
                                     tb.copy(translatedText = TextPostProcessor.processText(tb.translatedText, tb.text))
                                 }
-                                onConfirmBlocks(updatedTextBlocks)
+                                val hasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
+                                val modifiedInpaintBitmap = if (hasInpaintChanges) workingInpaintedBitmap else null
+                                deliveredFinalBitmap = modifiedInpaintBitmap
+                                onConfirmBlocks(updatedTextBlocks, modifiedInpaintBitmap)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -754,7 +1052,7 @@ fun RenderEditorDialog(
                     .padding(paddingValues)
             ) {
                 RenderEditorCanvas(
-                    inpaintedBitmap = inpaintedBitmap,
+                    inpaintedBitmap = workingInpaintedUi,
                     originalBitmap = originalBitmap,
                     showOriginal = showOriginalImage,
                     blocks = blocks,
@@ -768,7 +1066,7 @@ fun RenderEditorDialog(
                     },
                     isAddBoxMode = isAddBoxMode,
                     onAddNewBox = { rect ->
-                        val sampledBg = EditableRenderBlock.samplePerimeterBackgroundColor(inpaintedBitmap.asAndroidBitmap(), rect)
+                        val sampledBg = EditableRenderBlock.samplePerimeterBackgroundColor(workingInpaintedBitmap, rect)
                         val contrastingText = if (EditableRenderBlock.isDarkColor(sampledBg)) android.graphics.Color.WHITE else null
                         val newBlock = EditableRenderBlock.createManualBlock(
                             id = nextBlockId++,
@@ -787,8 +1085,53 @@ fun RenderEditorDialog(
                     },
                     isEyedropperActive = isEyedropperActive,
                     onColorSampled = { eyedropperSampledColor = it },
+                    isInpaintMode = isInpaintMode,
+                    inpaintOperation = inpaintOperation,
+                    isInpaintEraser = isInpaintEraser,
+                    inpaintBrushRadiusPx = inpaintBrushRadiusPx,
+                    stagedMaskStrokes = stagedMaskStrokes,
+                    onAddMaskStroke = { stroke ->
+                        if (!isApplyingInpaint) {
+                            stagedMaskStrokes.add(stroke)
+                            undoneMaskStrokes.clear()
+                            inpaintErrorMessage = null
+                        }
+                    },
+                    inpaintTextOverlayMode = inpaintTextOverlayMode,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                if (isApplyingInpaint) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.25f))
+                            .clickable(enabled = false) {},
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            tonalElevation = 8.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.5.dp
+                                )
+                                Text(
+                                    text = stringResource(R.string.typeset_inpaint_applying),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1638,6 +1981,359 @@ private fun OutlineTogglePill(
                 overflow = TextOverflow.Ellipsis,
                 color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun InpaintModeBottomPanel(
+    operation: InpaintOperation,
+    canUseAiClean: Boolean,
+    canUseRestore: Boolean,
+    isEraser: Boolean,
+    brushRadiusPx: Float,
+    minBrushRadius: Float,
+    maxBrushRadius: Float,
+    textOverlayMode: InpaintTextOverlayMode,
+    hasStagedPaintStrokes: Boolean,
+    hasAnyStagedStrokes: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    isApplying: Boolean,
+    errorMessage: String?,
+    onSelectOperation: (InpaintOperation) -> Unit,
+    onToggleEraser: (Boolean) -> Unit,
+    onBrushRadiusChange: (Float) -> Unit,
+    onCycleTextOverlay: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onClearStaged: () -> Unit,
+    onApply: () -> Unit,
+    onDoneMode: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding(),
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp,
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Row 1: Operation mode (AI Clean / Restore), Brush/Eraser toggle, and Text Overlay cycle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val isClean = operation == InpaintOperation.AI_CLEAN
+                        Surface(
+                            onClick = { if (canUseAiClean && !isApplying) onSelectOperation(InpaintOperation.AI_CLEAN) },
+                            enabled = canUseAiClean && !isApplying,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isClean) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = when {
+                                        !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        isClean -> MaterialTheme.colorScheme.onErrorContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.typeset_inpaint_tool_clean),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isClean) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = when {
+                                        !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        isClean -> MaterialTheme.colorScheme.onErrorContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+
+                        if (canUseRestore) {
+                            val isRestore = operation == InpaintOperation.RESTORE_ORIGINAL
+                            Surface(
+                                onClick = { if (!isApplying) onSelectOperation(InpaintOperation.RESTORE_ORIGINAL) },
+                                enabled = !isApplying,
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isRestore) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Restore,
+                                        contentDescription = null,
+                                        tint = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.typeset_inpaint_tool_restore),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isRestore) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Brush / Mask Eraser toggle pill
+                Surface(
+                    onClick = { if (!isApplying) onToggleEraser(!isEraser) },
+                    enabled = !isApplying,
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isEraser) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isEraser) Icons.Default.AutoFixOff else Icons.Default.Brush,
+                            contentDescription = stringResource(R.string.typeset_inpaint_tool_eraser),
+                            tint = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(if (isEraser) R.string.typeset_inpaint_tool_eraser else R.string.typeset_inpaint_tool_brush),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Translated Text Visibility Cycle (Dim -> Hide -> Show)
+                Surface(
+                    onClick = onCycleTextOverlay,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = when (textOverlayMode) {
+                                InpaintTextOverlayMode.HIDDEN -> Icons.Default.LayersClear
+                                InpaintTextOverlayMode.DIMMED -> Icons.Default.Opacity
+                                InpaintTextOverlayMode.FULL -> Icons.Default.TextFields
+                            },
+                            contentDescription = stringResource(R.string.typeset_inpaint_text_overlay),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                when (textOverlayMode) {
+                                    InpaintTextOverlayMode.DIMMED -> R.string.typeset_inpaint_text_dim
+                                    InpaintTextOverlayMode.HIDDEN -> R.string.typeset_inpaint_text_hide
+                                    InpaintTextOverlayMode.FULL -> R.string.typeset_inpaint_text_show
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Row 2: Brush Size Slider + Visual Preview Dot
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val previewDp = ((brushRadiusPx / maxBrushRadius.coerceAtLeast(1f)) * 18f + 6f).dp
+                val previewTint = when {
+                    isEraser -> MaterialTheme.colorScheme.secondary
+                    operation == InpaintOperation.AI_CLEAN -> Color(0xFFE53935)
+                    else -> Color(0xFF00ACC1)
+                }
+                Box(
+                    modifier = Modifier.size(26.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(previewDp)
+                            .background(previewTint.copy(alpha = 0.75f), CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    )
+                }
+
+                Slider(
+                    value = brushRadiusPx.coerceIn(minBrushRadius, maxBrushRadius),
+                    onValueChange = onBrushRadiusChange,
+                    valueRange = minBrushRadius..maxBrushRadius,
+                    enabled = !isApplying,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Text(
+                    text = "${(brushRadiusPx * 2f).roundToInt()} px",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(min = 48.dp)
+                )
+            }
+
+            // Row 3: Undo, Redo, Clear, Done & Primary Apply CTA
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = onUndo,
+                        enabled = canUndo,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = stringResource(R.string.typeset_inpaint_undo)
+                        )
+                    }
+                    IconButton(
+                        onClick = onRedo,
+                        enabled = canRedo,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Redo,
+                            contentDescription = stringResource(R.string.typeset_inpaint_redo)
+                        )
+                    }
+                    TextButton(
+                        onClick = onClearStaged,
+                        enabled = hasAnyStagedStrokes && !isApplying,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.typeset_inpaint_clear),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDoneMode,
+                        enabled = !isApplying,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.typeset_inpaint_done),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    val canApply = hasStagedPaintStrokes && !isApplying &&
+                        (operation != InpaintOperation.AI_CLEAN || canUseAiClean)
+                    Button(
+                        onClick = onApply,
+                        enabled = canApply,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        if (isApplying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (operation == InpaintOperation.AI_CLEAN) R.string.typeset_inpaint_apply_clean
+                                else R.string.typeset_inpaint_apply_restore
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
     }
 }

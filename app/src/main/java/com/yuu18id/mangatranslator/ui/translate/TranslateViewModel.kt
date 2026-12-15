@@ -33,6 +33,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
+import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.TextBlock
@@ -73,6 +74,7 @@ data class TranslateProgressState(
 @HiltViewModel
 class TranslateViewModel @Inject constructor(
     private val translateImageUseCase: TranslateImageUseCase,
+    private val inpainter: Inpainter,
     private val textRenderer: TextRenderer,
     private val textPostProcessor: TextPostProcessor,
     private val settingsRepository: SettingsRepository,
@@ -384,8 +386,20 @@ class TranslateViewModel @Inject constructor(
         _uiState.update { it.copy(isShowingRenderEditor = false) }
     }
 
-    fun applyEditedRender(updatedBlocks: List<TextBlock>) {
-        val inpainted = _inpaintedBitmap ?: _translatedBitmap ?: _originalBitmap ?: return
+    suspend fun cleanInpaintRegion(baseBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
+        val savedConfig = settingsRepository.getTranslationConfig().first()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            inpainter.inpaint(baseBitmap, maskBitmap, savedConfig.inpainter)
+        }
+    }
+
+    fun applyEditedRender(
+        updatedBlocks: List<TextBlock>,
+        updatedInpaintedBitmap: Bitmap? = null
+    ) {
+        val prevInpainted = _inpaintedBitmap
+        val prevTranslated = _translatedBitmap
+        val inpainted = updatedInpaintedBitmap ?: _inpaintedBitmap ?: _translatedBitmap ?: _originalBitmap ?: return
         _uiState.update { it.copy(isShowingRenderEditor = false) }
 
         viewModelScope.launch {
@@ -403,6 +417,7 @@ class TranslateViewModel @Inject constructor(
                     textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, savedConfig.render)
                 }
                 _translatedBitmap = newFinalImage
+                _inpaintedBitmap = inpainted
                 _currentTextBlocks = finalizedBlocks
 
                 val original = _originalBitmap ?: inpainted
@@ -417,7 +432,11 @@ class TranslateViewModel @Inject constructor(
                 )
                 val currentHistoryId = _uiState.value.savedHistoryId
                 val historyId = if (currentHistoryId != null) {
-                    historyRepository.updateTranslation(currentHistoryId, updatedResult)
+                    historyRepository.updateTranslation(
+                        id = currentHistoryId,
+                        result = updatedResult,
+                        replaceInpaintedImage = updatedInpaintedBitmap != null
+                    )
                 } else {
                     historyRepository.saveTranslation(updatedResult)
                 }
@@ -437,6 +456,20 @@ class TranslateViewModel @Inject constructor(
                         savedHistoryId = historyId
                     )
                 }
+
+                // Wait briefly so Compose RenderThread finishes drawing the previous frame before recycling
+                kotlinx.coroutines.delay(150)
+                listOfNotNull(prevInpainted, prevTranslated)
+                    .distinct()
+                    .forEach { oldBmp ->
+                        if (oldBmp !== _originalBitmap &&
+                            oldBmp !== _translatedBitmap &&
+                            oldBmp !== _inpaintedBitmap &&
+                            !oldBmp.isRecycled
+                        ) {
+                            runCatching { oldBmp.recycle() }
+                        }
+                    }
             } catch (e: Exception) {
                 _progressState.update {
                     it.copy(

@@ -151,6 +151,22 @@
     <string name="typeset_outline_label">文字描边</string>
     <string name="typeset_outline_enable">开启文字描边</string>
     <string name="typeset_outline_disable">关闭文字描边</string>
+    <string name="typeset_action_inpaint_mode">修补模式</string>
+    <string name="typeset_inpaint_applying">正在修补...</string>
+    <string name="typeset_inpaint_tool_clean">擦除清理</string>
+    <string name="typeset_inpaint_tool_restore">还原原图</string>
+    <string name="typeset_inpaint_tool_brush">画笔</string>
+    <string name="typeset_inpaint_tool_eraser">橡皮擦</string>
+    <string name="typeset_inpaint_text_overlay">文字显示</string>
+    <string name="typeset_inpaint_text_dim">半透</string>
+    <string name="typeset_inpaint_text_hide">隐藏</string>
+    <string name="typeset_inpaint_text_show">显示</string>
+    <string name="typeset_inpaint_undo">撤销</string>
+    <string name="typeset_inpaint_redo">重做</string>
+    <string name="typeset_inpaint_clear">清除</string>
+    <string name="typeset_inpaint_done">完成</string>
+    <string name="typeset_inpaint_apply_clean">清理区域</string>
+    <string name="typeset_inpaint_apply_restore">还原区域</string>
 
     <!-- 图库屏幕 -->
     <string name="gallery_title">图库</string>

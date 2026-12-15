@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.batch
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import com.yuu18id.mangatranslator.domain.model.BatchUiState
@@ -58,8 +59,13 @@ class BatchViewModel @Inject constructor(
 
     fun dismissRenderEditor() = batchTranslationManager.dismissRenderEditor()
 
-    fun applyEditedRender(updatedBlocks: List<TextBlock>) =
-        batchTranslationManager.applyEditedRender(updatedBlocks)
+    suspend fun cleanInpaintRegion(baseBitmap: Bitmap, maskBitmap: Bitmap): Bitmap =
+        batchTranslationManager.cleanInpaintRegion(baseBitmap, maskBitmap)
+
+    fun applyEditedRender(
+        updatedBlocks: List<TextBlock>,
+        updatedInpaintedBitmap: Bitmap? = null
+    ) = batchTranslationManager.applyEditedRender(updatedBlocks, updatedInpaintedBitmap)
 
     fun startBatchTranslation(singlePageIndex: Int? = null) =
         batchTranslationManager.startBatchTranslation(singlePageIndex)

@@ -231,10 +231,13 @@ fun TranslateScreen(
             com.yuu18id.mangatranslator.ui.translate.editor.RenderEditorDialog(
                 originalBitmap = uiState.originalImage,
                 inpaintedBitmap = editorBaseImage,
+                canRunAiInpaint = uiState.inpaintedImage != null &&
+                    (uiState.inpaintedImage !== uiState.translatedImage || uiState.currentTextBlocks.isEmpty()),
                 initialBlocks = uiState.currentTextBlocks,
                 onDismiss = viewModel::dismissRenderEditor,
-                onConfirmBlocks = { updatedBlocks ->
-                    viewModel.applyEditedRender(updatedBlocks)
+                onApplyAiInpaint = viewModel::cleanInpaintRegion,
+                onConfirmBlocks = { updatedBlocks, updatedInpaintedBitmap ->
+                    viewModel.applyEditedRender(updatedBlocks, updatedInpaintedBitmap)
                 }
             )
         }
