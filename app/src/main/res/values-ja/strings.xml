@@ -147,6 +147,9 @@
     <string name="typeset_outline_label">文字の縁取り</string>
     <string name="typeset_outline_enable">文字の縁取りを有効にする</string>
     <string name="typeset_outline_disable">文字の縁取りを無効にする</string>
+    <string name="typeset_outline_picker_title">縁取りの色</string>
+    <string name="typeset_outline_color_auto">自動（コントラスト）</string>
+    <string name="typeset_outline_color_select">縁取りの色を選択</string>
     <string name="typeset_action_inpaint_mode">消去修正モード</string>
     <string name="typeset_inpaint_applying">修正を適用中...</string>
     <string name="typeset_inpaint_tool_clean">消去</string>

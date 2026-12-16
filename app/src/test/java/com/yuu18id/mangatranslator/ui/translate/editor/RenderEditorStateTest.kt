@@ -394,4 +394,48 @@ class RenderEditorStateTest {
         assertEquals(CustomFontFamily.SYSTEM_DEFAULT, badaboomDomain.customFontFamily)
         assertNull(badaboomDomain.customImportedFontId)
     }
+
+    @Test
+    fun customOutlineColor_roundTripsThroughEditableAndTextBlockDto() {
+        val json = Json { ignoreUnknownKeys = true }
+        val customRed = 0xFFE53935.toInt()
+
+        val defaultEditable = EditableRenderBlock(
+            id = 31,
+            originalText = "あ",
+            translatedText = "Ah",
+            bounds = RectF(0f, 0f, 100f, 50f)
+        )
+        assertNull(defaultEditable.customOutlineColor)
+        assertEquals(android.graphics.Color.WHITE, defaultEditable.getEffectiveStrokeColor())
+        assertEquals(
+            android.graphics.Color.BLACK,
+            defaultEditable.copy(customTextColor = android.graphics.Color.WHITE).getEffectiveStrokeColor()
+        )
+
+        val coloredEditable = defaultEditable.copy(
+            customTextColor = android.graphics.Color.WHITE,
+            customOutlineColor = customRed
+        )
+        assertEquals(customRed, coloredEditable.getEffectiveStrokeColor())
+
+        val domainColored = coloredEditable.toTextBlock()
+        assertEquals(customRed, domainColored.customOutlineColor)
+        assertEquals(customRed, domainColored.getEffectiveStrokeColor())
+        assertNotEquals(domainColored, domainColored.copy(customOutlineColor = null))
+        assertNotEquals(domainColored.hashCode(), domainColored.copy(customOutlineColor = null).hashCode())
+
+        val encoded = json.encodeToString(listOf(TextBlockDto.fromDomain(domainColored)))
+        val decoded = json.decodeFromString<List<TextBlockDto>>(encoded).single().toDomain()
+        assertEquals(customRed, decoded.customOutlineColor)
+
+        val restored = EditableRenderBlock.fromTextBlock(31, decoded)
+        assertEquals(customRed, restored.customOutlineColor)
+        assertEquals(customRed, restored.getEffectiveStrokeColor())
+
+        val legacyJson = """[{"text":"あ","translatedText":"Ah","left":0.0,"top":0.0,"right":100.0,"bottom":50.0}]"""
+        val legacyDecoded = json.decodeFromString<List<TextBlockDto>>(legacyJson).single().toDomain()
+        assertNull(legacyDecoded.customOutlineColor)
+        assertEquals(android.graphics.Color.WHITE, legacyDecoded.getEffectiveStrokeColor())
+    }
 }

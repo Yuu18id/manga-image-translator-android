@@ -27,6 +27,7 @@ data class EditableRenderBlock(
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
     val isOutlineEnabled: Boolean = true,
+    val customOutlineColor: Int? = null,
     val isVertical: Boolean = false,
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
@@ -163,7 +164,7 @@ data class EditableRenderBlock(
     }
 
     fun getEffectiveStrokeColor(textColor: Int = getEffectiveTextColor()): Int {
-        return TextBlock.computeContrastingStrokeColor(textColor)
+        return customOutlineColor ?: TextBlock.computeContrastingStrokeColor(textColor)
     }
 
     fun isAllUppercase(locale: Locale = Locale.getDefault()): Boolean {
@@ -219,6 +220,7 @@ data class EditableRenderBlock(
             customBgColor = customBgColor,
             isManualBounds = true,
             customOutlineEnabled = isOutlineEnabled,
+            customOutlineColor = customOutlineColor,
             bubbleBounds = lines.firstNotNullOfOrNull { it.bubbleBounds }
         )
     }
@@ -249,6 +251,7 @@ data class EditableRenderBlock(
                 customTextColor = block.customTextColor,
                 customBgColor = block.customBgColor,
                 isOutlineEnabled = block.isOutlineEffective(defaultDisableFontBorder),
+                customOutlineColor = block.customOutlineColor,
                 isVertical = block.isVertical,
                 language = block.language,
                 fgColor = block.fgColor,
@@ -318,6 +321,7 @@ data class EditableRenderBlock(
             customBgColor: Int? = Color.WHITE,
             customTextColor: Int? = null,
             isOutlineEnabled: Boolean = true,
+            customOutlineColor: Int? = null,
             customFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
             customImportedFontId: String? = null
         ): EditableRenderBlock {
@@ -334,7 +338,8 @@ data class EditableRenderBlock(
                 customImportedFontId = customImportedFontId,
                 customTextColor = customTextColor,
                 customBgColor = customBgColor,
-                isOutlineEnabled = isOutlineEnabled
+                isOutlineEnabled = isOutlineEnabled,
+                customOutlineColor = customOutlineColor
             )
         }
     }

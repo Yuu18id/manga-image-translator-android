@@ -76,9 +76,10 @@ import kotlin.math.sqrt
 
 private const val MAX_MANUAL_FONT_SIZE = 160f
 
-private enum class ColorEditTarget {
+enum class ColorEditTarget {
     TEXT,
-    BACKGROUND
+    BACKGROUND,
+    OUTLINE
 }
 
 fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
@@ -415,6 +416,7 @@ fun RenderEditorDialog(
                             ) {
                                 val sampleCol = eyedropperSampledColor ?: when (eyedropperTarget) {
                                     ColorEditTarget.BACKGROUND -> selectedBlock?.customBgColor ?: android.graphics.Color.WHITE
+                                    ColorEditTarget.OUTLINE -> selectedBlock?.getEffectiveStrokeColor() ?: android.graphics.Color.WHITE
                                     ColorEditTarget.TEXT -> selectedBlock?.getEffectiveTextColor() ?: android.graphics.Color.BLACK
                                 }
                                 val sampleColorObj = Color(sampleCol)
@@ -465,6 +467,10 @@ fun RenderEditorDialog(
                                         if (eyedropperSampledColor != null && selectedBlock != null) {
                                             val updated = when (eyedropperTarget) {
                                                 ColorEditTarget.BACKGROUND -> selectedBlock.copy(customBgColor = eyedropperSampledColor)
+                                                ColorEditTarget.OUTLINE -> selectedBlock.copy(
+                                                    customOutlineColor = eyedropperSampledColor,
+                                                    isOutlineEnabled = true
+                                                )
                                                 ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = eyedropperSampledColor)
                                             }
                                             blocks = blocks.map { if (it.id == updated.id) updated else it }
@@ -862,7 +868,7 @@ fun RenderEditorDialog(
                                         }
                                     }
 
-                                    // Row 4: Text Color + Eyedropper, Background Fill & Outline Toggle
+                                    // Row 4: Text Color + Eyedropper, Background Fill & Outline Toggle + Color
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -872,7 +878,7 @@ fun RenderEditorDialog(
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.surface,
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.weight(1.22f)
+                                            modifier = Modifier.weight(1.10f)
                                         ) {
                                             val effectiveColorInt = selectedBlock.getEffectiveTextColor()
                                             val isCustomColor = selectedBlock.customTextColor != null
@@ -894,7 +900,7 @@ fun RenderEditorDialog(
                                                             colorEditTarget = ColorEditTarget.TEXT
                                                             showColorPicker = true
                                                         }
-                                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                                        .padding(horizontal = 5.dp, vertical = 6.dp)
                                                 ) {
                                                     Box(
                                                         modifier = Modifier
@@ -906,7 +912,7 @@ fun RenderEditorDialog(
                                                                 shape = CircleShape
                                                             )
                                                     )
-                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
                                                         text = stringResource(R.string.typeset_color_text_short),
                                                         style = MaterialTheme.typography.labelSmall,
@@ -930,7 +936,7 @@ fun RenderEditorDialog(
                                                         isEyedropperActive = true
                                                         showColorPicker = false
                                                     },
-                                                    modifier = Modifier.size(32.dp)
+                                                    modifier = Modifier.size(30.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Colorize,
@@ -946,7 +952,7 @@ fun RenderEditorDialog(
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.surface,
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.weight(0.84f)
+                                            modifier = Modifier.weight(0.74f)
                                         ) {
                                             val bgColorInt = selectedBlock.customBgColor
                                             Row(
@@ -960,7 +966,7 @@ fun RenderEditorDialog(
                                                         colorEditTarget = ColorEditTarget.BACKGROUND
                                                         showColorPicker = true
                                                     }
-                                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 5.dp, vertical = 6.dp)
                                             ) {
                                                 if (bgColorInt != null) {
                                                     Box(
@@ -981,7 +987,7 @@ fun RenderEditorDialog(
                                                         modifier = Modifier.size(15.dp)
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     text = stringResource(R.string.typeset_bg_fill_short),
                                                     style = MaterialTheme.typography.labelSmall,
@@ -996,13 +1002,19 @@ fun RenderEditorDialog(
 
                                         OutlineTogglePill(
                                             isEnabled = selectedBlock.isOutlineEnabled,
+                                            effectiveOutlineColor = selectedBlock.getEffectiveStrokeColor(),
+                                            hasCustomColor = selectedBlock.customOutlineColor != null,
                                             onToggle = {
                                                 val updated = selectedBlock.copy(
                                                     isOutlineEnabled = !selectedBlock.isOutlineEnabled
                                                 )
                                                 blocks = blocks.map { if (it.id == updated.id) updated else it }
                                             },
-                                            modifier = Modifier.weight(0.94f)
+                                            onPickColor = {
+                                                colorEditTarget = ColorEditTarget.OUTLINE
+                                                showColorPicker = true
+                                            },
+                                            modifier = Modifier.weight(1.16f)
                                         )
                                     }
                                 }
@@ -1277,12 +1289,15 @@ fun RenderEditorDialog(
         }
 
         if (showColorPicker && selectedBlock != null) {
+            val autoContrastStroke = TextBlock.computeContrastingStrokeColor(selectedBlock.getEffectiveTextColor())
             TypesetColorPickerDialog(
                 currentColor = when (colorEditTarget) {
                     ColorEditTarget.BACKGROUND -> selectedBlock.customBgColor
+                    ColorEditTarget.OUTLINE -> selectedBlock.customOutlineColor
                     ColorEditTarget.TEXT -> selectedBlock.customTextColor
                 },
-                isBackgroundTarget = colorEditTarget == ColorEditTarget.BACKGROUND,
+                target = colorEditTarget,
+                autoFallbackColor = if (colorEditTarget == ColorEditTarget.OUTLINE) autoContrastStroke else null,
                 onDismiss = { showColorPicker = false },
                 onStartEyedropper = {
                     showColorPicker = false
@@ -1293,6 +1308,10 @@ fun RenderEditorDialog(
                 onColorSelected = { picked ->
                     val updated = when (colorEditTarget) {
                         ColorEditTarget.BACKGROUND -> selectedBlock.copy(customBgColor = picked)
+                        ColorEditTarget.OUTLINE -> selectedBlock.copy(
+                            customOutlineColor = picked,
+                            isOutlineEnabled = if (picked != null) true else selectedBlock.isOutlineEnabled
+                        )
                         ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = picked)
                     }
                     blocks = blocks.map { if (it.id == updated.id) updated else it }
@@ -1306,12 +1325,19 @@ fun RenderEditorDialog(
 @Composable
 fun TypesetColorPickerDialog(
     currentColor: Int?,
-    isBackgroundTarget: Boolean = false,
+    target: ColorEditTarget = ColorEditTarget.TEXT,
+    autoFallbackColor: Int? = null,
     onDismiss: () -> Unit,
     onStartEyedropper: () -> Unit,
     onColorSelected: (Int?) -> Unit
 ) {
-    val defaultPreviewBase = if (isBackgroundTarget) Color.White else Color.Black
+    val isBackgroundTarget = target == ColorEditTarget.BACKGROUND
+    val isOutlineTarget = target == ColorEditTarget.OUTLINE
+    val defaultPreviewBase = when (target) {
+        ColorEditTarget.BACKGROUND -> Color.White
+        ColorEditTarget.OUTLINE -> autoFallbackColor?.let { Color(it) } ?: Color.White
+        ColorEditTarget.TEXT -> Color.Black
+    }
     val initialColor = if (currentColor != null) Color(currentColor) else defaultPreviewBase
     var red by remember { mutableFloatStateOf(initialColor.red * 255f) }
     var green by remember { mutableFloatStateOf(initialColor.green * 255f) }
@@ -1362,7 +1388,13 @@ fun TypesetColorPickerDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = stringResource(if (isBackgroundTarget) R.string.typeset_bg_picker_title else R.string.typeset_color_picker_title),
+                    text = stringResource(
+                        when (target) {
+                            ColorEditTarget.BACKGROUND -> R.string.typeset_bg_picker_title
+                            ColorEditTarget.OUTLINE -> R.string.typeset_outline_picker_title
+                            ColorEditTarget.TEXT -> R.string.typeset_color_picker_title
+                        }
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1419,6 +1451,7 @@ fun TypesetColorPickerDialog(
                             Text(
                                 text = when {
                                     isDefault && isBackgroundTarget -> stringResource(R.string.typeset_bg_transparent)
+                                    isDefault && isOutlineTarget -> stringResource(R.string.typeset_outline_color_auto)
                                     isDefault -> stringResource(R.string.typeset_color_auto)
                                     else -> hexString(previewColor)
                                 },
@@ -1448,9 +1481,9 @@ fun TypesetColorPickerDialog(
                 OutlinedButton(
                     onClick = {
                         isDefault = true
-                        red = if (isBackgroundTarget) 255f else 0f
-                        green = if (isBackgroundTarget) 255f else 0f
-                        blue = if (isBackgroundTarget) 255f else 0f
+                        red = defaultPreviewBase.red * 255f
+                        green = defaultPreviewBase.green * 255f
+                        blue = defaultPreviewBase.blue * 255f
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -2049,12 +2082,16 @@ private fun TextAlignmentTogglePill(
 @Composable
 private fun OutlineTogglePill(
     isEnabled: Boolean,
+    effectiveOutlineColor: Int,
+    hasCustomColor: Boolean,
     onToggle: () -> Unit,
+    onPickColor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val actionDescription = stringResource(
         if (isEnabled) R.string.typeset_outline_disable else R.string.typeset_outline_enable
     )
+    val pickColorDescription = stringResource(R.string.typeset_outline_color_select)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isEnabled) {
@@ -2070,35 +2107,74 @@ private fun OutlineTogglePill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .toggleable(
-                    value = isEnabled,
-                    role = Role.Switch,
-                    onValueChange = { onToggle() }
-                )
-                .semantics { contentDescription = actionDescription }
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
-            Icon(
-                imageVector = if (isEnabled) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                contentDescription = null,
-                tint = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .toggleable(
+                        value = isEnabled,
+                        role = Role.Switch,
+                        onValueChange = { onToggle() }
+                    )
+                    .semantics { contentDescription = actionDescription }
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = if (isEnabled) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.typeset_outline_short),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            VerticalDivider(
+                modifier = Modifier.height(18.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = stringResource(R.string.typeset_outline_short),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onPickColor)
+                    .semantics { contentDescription = pickColorDescription }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(15.dp)
+                        .background(
+                            color = Color(effectiveOutlineColor).copy(alpha = if (isEnabled) 1f else 0.45f),
+                            shape = CircleShape
+                        )
+                        .border(
+                            width = if (hasCustomColor && isEnabled) 1.5.dp else 1.dp,
+                            color = if (hasCustomColor && isEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = CircleShape
+                        )
+                )
+            }
         }
     }
 }

@@ -147,6 +147,9 @@
     <string name="typeset_outline_label">Outline Teks</string>
     <string name="typeset_outline_enable">Aktifkan outline teks</string>
     <string name="typeset_outline_disable">Nonaktifkan outline teks</string>
+    <string name="typeset_outline_picker_title">Warna Outline</string>
+    <string name="typeset_outline_color_auto">Otomatis (Kontras)</string>
+    <string name="typeset_outline_color_select">Pilih warna outline</string>
     <string name="typeset_action_inpaint_mode">Mode Inpainting</string>
     <string name="typeset_inpaint_applying">Memproses inpainting...</string>
     <string name="typeset_inpaint_tool_clean">Bersihkan</string>

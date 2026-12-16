@@ -273,6 +273,15 @@ class CanvasTextRendererFallbackTest {
         assertFalse(base.copy(customOutlineEnabled = null).isOutlineEffective(disableFontBorder = true))
         assertFalse(base.copy(customOutlineEnabled = false).isOutlineEffective(disableFontBorder = false))
         assertTrue(base.copy(customOutlineEnabled = true).isOutlineEffective(disableFontBorder = true))
+
+        val crimsonOutline = 0xFF880E4F.toInt()
+        assertEquals(0xFFFFFFFF.toInt(), base.getEffectiveStrokeColor())
+        assertEquals(0xFF000000.toInt(), base.copy(customTextColor = 0xFFFFFFFF.toInt()).getEffectiveStrokeColor())
+        assertEquals(crimsonOutline, base.copy(customOutlineColor = crimsonOutline).getEffectiveStrokeColor())
+        assertEquals(
+            crimsonOutline,
+            base.copy(customTextColor = 0xFFFFFFFF.toInt(), customOutlineColor = crimsonOutline).getEffectiveStrokeColor()
+        )
     }
 
     @Test

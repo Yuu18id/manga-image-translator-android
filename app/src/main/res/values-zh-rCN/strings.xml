@@ -147,6 +147,9 @@
     <string name="typeset_outline_label">文字描边</string>
     <string name="typeset_outline_enable">开启文字描边</string>
     <string name="typeset_outline_disable">关闭文字描边</string>
+    <string name="typeset_outline_picker_title">描边颜色</string>
+    <string name="typeset_outline_color_auto">自动（高对比度）</string>
+    <string name="typeset_outline_color_select">选择描边颜色</string>
     <string name="typeset_action_inpaint_mode">修补模式</string>
     <string name="typeset_inpaint_applying">正在修补...</string>
     <string name="typeset_inpaint_tool_clean">擦除清理</string>

@@ -517,7 +517,9 @@ class CanvasTextRenderer @Inject constructor(
                     customFontFamily = matchingCandidate.block.customFontFamily ?: config.defaultFontFamily,
                     customImportedFontId = matchingCandidate.block.customImportedFontId ?: if (matchingCandidate.block.customFontFamily == null) config.defaultImportedFontId else null,
                     customTextColor = matchingCandidate.block.customTextColor,
+                    customBgColor = matchingCandidate.block.customBgColor,
                     customOutlineEnabled = matchingCandidate.block.customOutlineEnabled,
+                    customOutlineColor = matchingCandidate.block.customOutlineColor,
                     isManualBounds = true
                 )
             } else {

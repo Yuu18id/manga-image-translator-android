@@ -30,6 +30,7 @@ data class TextBlockDto(
     val bgColor: List<Int> = listOf(255, 255, 255),
     val isManualBounds: Boolean = false,
     val customOutlineEnabled: Boolean? = null,
+    val customOutlineColor: Int? = null,
     val bubbleLeft: Float? = null,
     val bubbleTop: Float? = null,
     val bubbleRight: Float? = null,
@@ -63,6 +64,7 @@ data class TextBlockDto(
             customBgColor = customBgColor,
             isManualBounds = isManualBounds,
             customOutlineEnabled = customOutlineEnabled,
+            customOutlineColor = customOutlineColor,
             bubbleBounds = parsedBubbleBounds
         )
     }
@@ -89,6 +91,7 @@ data class TextBlockDto(
             bgColor = block.bgColor.toList(),
             isManualBounds = block.isManualBounds,
             customOutlineEnabled = block.customOutlineEnabled,
+            customOutlineColor = block.customOutlineColor,
             bubbleLeft = block.bubbleBounds?.left,
             bubbleTop = block.bubbleBounds?.top,
             bubbleRight = block.bubbleBounds?.right,

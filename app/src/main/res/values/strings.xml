@@ -147,6 +147,9 @@
     <string name="typeset_outline_label">Text Outline</string>
     <string name="typeset_outline_enable">Enable text outline</string>
     <string name="typeset_outline_disable">Disable text outline</string>
+    <string name="typeset_outline_picker_title">Outline Color</string>
+    <string name="typeset_outline_color_auto">Auto (Contrast)</string>
+    <string name="typeset_outline_color_select">Select outline color</string>
     <string name="typeset_action_inpaint_mode">Inpaint Touch-Up</string>
     <string name="typeset_inpaint_applying">Applying touch-up...</string>
     <string name="typeset_inpaint_tool_clean">Clean</string>
