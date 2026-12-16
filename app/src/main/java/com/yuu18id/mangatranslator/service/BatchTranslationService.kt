@@ -124,7 +124,7 @@ class BatchTranslationService : Service() {
             }
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification_badge)
                 .setContentTitle(context.getString(R.string.notification_batch_title))
                 .setContentText(contentText)
                 .setProgress(100, progressPercent, false)
@@ -152,7 +152,7 @@ class BatchTranslationService : Service() {
             )
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification_badge)
                 .setContentTitle(context.getString(R.string.notification_batch_complete_title))
                 .setContentText(context.getString(R.string.notification_batch_complete_msg, completed, total))
                 .setContentIntent(contentPendingIntent)
