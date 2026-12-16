@@ -505,7 +505,7 @@ private fun BatchAlbumNameCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = albumName.ifBlank { "Chapter ($pageCount Pages)" },
+                        text = albumName.ifBlank { stringResource(R.string.batch_title) },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,

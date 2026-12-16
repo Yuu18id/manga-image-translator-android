@@ -12,6 +12,7 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -32,6 +33,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
+        private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
         internal const val SOURCE_LANG_AUTO = "AUTO"
 
         internal fun parseStoredSourceLang(rawValue: String?): Language? {
@@ -160,5 +162,13 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun saveUseCustomSystemPrompt(enabled: Boolean) {
         settingsDataStore.saveConfigBoolean(KEY_USE_CUSTOM_SYSTEM_PROMPT, enabled)
+    }
+
+    override suspend fun getNextBatchNumber(): Int {
+        return settingsDataStore.getConfigInt(KEY_NEXT_BATCH_NUMBER, 1).first().coerceAtLeast(1)
+    }
+
+    override suspend fun saveNextBatchNumber(nextNumber: Int) {
+        settingsDataStore.saveConfigInt(KEY_NEXT_BATCH_NUMBER, nextNumber.coerceAtLeast(1))
     }
 }

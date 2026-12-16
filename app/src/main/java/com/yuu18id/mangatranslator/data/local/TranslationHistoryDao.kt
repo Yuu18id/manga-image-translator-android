@@ -33,6 +33,9 @@ interface TranslationHistoryDao {
     @Query("UPDATE translation_history SET batchName = :newName WHERE id IN (:ids)")
     suspend fun updateBatchNameByIds(ids: List<Long>, newName: String)
 
+    @Query("SELECT DISTINCT batchName FROM translation_history WHERE batchName IS NOT NULL AND batchName != ''")
+    suspend fun getDistinctBatchNames(): List<String>
+
     @Query("DELETE FROM translation_history WHERE id = :id")
     suspend fun deleteOne(id: Long)
 

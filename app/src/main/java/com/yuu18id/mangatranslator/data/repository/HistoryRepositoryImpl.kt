@@ -230,6 +230,10 @@ class HistoryRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getDistinctBatchNames(): List<String> = withContext(Dispatchers.IO) {
+        historyDao.getDistinctBatchNames()
+    }
+
     override suspend fun updateBatchName(batchId: String, newName: String) = withContext(Dispatchers.IO) {
         historyDao.updateBatchName(batchId, newName)
     }

@@ -72,6 +72,8 @@ class BatchTranslationManager @Inject constructor(
     private var currentEditingOriginalBitmap: Bitmap? = null
     @Volatile
     private var clearCompletedOnExitOrReentry: Boolean = false
+    @Volatile
+    private var pendingGeneratedBatchNumber: Int? = null
 
     init {
         managerScope.launch {
@@ -102,15 +104,24 @@ class BatchTranslationManager @Inject constructor(
                 val resolvedName = queryFileName(uri) ?: "Page_${i + 1}.jpg"
                 uri.toString() to resolvedName
             }
+            val existingNames = historyRepository.getDistinctBatchNames()
+            val nextSeq = settingsRepository.getNextBatchNumber()
+            val (defaultName, usedSeq) = resolveNextDefaultBatchName(nextSeq, existingNames)
             _uiState.update { current ->
                 val result = appendUniquePages(
                     existingPages = current.pages,
                     entries = resolvedEntries,
                     existingBatchName = current.currentBatchName
                 )
+                val resolvedName = if (result.batchName.isBlank() && result.pages.isNotEmpty()) {
+                    pendingGeneratedBatchNumber = usedSeq
+                    defaultName
+                } else {
+                    result.batchName
+                }
                 current.copy(
                     pages = result.pages,
-                    currentBatchName = result.batchName
+                    currentBatchName = resolvedName
                 )
             }
         }
@@ -136,13 +147,34 @@ class BatchTranslationManager @Inject constructor(
                 }
 
                 val entries = scanResult.images.map { it.uriString to it.fileName }
+                val existingNames = historyRepository.getDistinctBatchNames()
+                val resolvedFolderName = scanResult.folderName?.let { raw ->
+                    resolveUniqueFolderBatchName(raw, existingNames)
+                }
+                val fallbackResolution = if (resolvedFolderName == null) {
+                    resolveNextDefaultBatchName(settingsRepository.getNextBatchNumber(), existingNames)
+                } else null
+
                 _uiState.update { current ->
                     val appendResult = appendUniquePages(
                         existingPages = current.pages,
                         entries = entries,
                         existingBatchName = current.currentBatchName,
-                        folderName = scanResult.folderName
+                        folderName = resolvedFolderName
                     )
+                    val resolvedName = when {
+                        appendResult.batchName.isNotBlank() -> {
+                            if (current.currentBatchName.isBlank()) {
+                                pendingGeneratedBatchNumber = null
+                            }
+                            appendResult.batchName
+                        }
+                        appendResult.pages.isNotEmpty() && fallbackResolution != null -> {
+                            pendingGeneratedBatchNumber = fallbackResolution.second
+                            fallbackResolution.first
+                        }
+                        else -> appendResult.batchName
+                    }
                     val noticeType = if (appendResult.addedCount > 0) {
                         BatchFolderNoticeType.ADDED_FROM_FOLDER
                     } else {
@@ -150,12 +182,12 @@ class BatchTranslationManager @Inject constructor(
                     }
                     current.copy(
                         pages = appendResult.pages,
-                        currentBatchName = appendResult.batchName,
+                        currentBatchName = resolvedName,
                         isScanningFolder = false,
                         folderNotice = BatchFolderNotice(
                             type = noticeType,
                             count = appendResult.addedCount,
-                            folderName = scanResult.folderName
+                            folderName = resolvedFolderName ?: scanResult.folderName
                         )
                     )
                 }
@@ -200,6 +232,9 @@ class BatchTranslationManager @Inject constructor(
             val remaining = current.pages
                 .filter { it.id != pageId }
                 .mapIndexed { i, p -> p.copy(orderIndex = i + 1) }
+            if (remaining.isEmpty()) {
+                pendingGeneratedBatchNumber = null
+            }
             removePageStateUpdate(current, remaining)
         }
     }
@@ -217,6 +252,7 @@ class BatchTranslationManager @Inject constructor(
 
     fun clearAll() {
         clearCompletedOnExitOrReentry = false
+        pendingGeneratedBatchNumber = null
         if (_uiState.value.isProcessing) {
             cancelBatchTranslation()
         }
@@ -267,6 +303,7 @@ class BatchTranslationManager @Inject constructor(
     fun updateAlbumName(newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return
+        pendingGeneratedBatchNumber = null
         val batchId = _uiState.value.currentBatchId
         val completedIds = _uiState.value.pages.mapNotNull { it.historyId }
 
@@ -491,11 +528,26 @@ class BatchTranslationManager @Inject constructor(
                 )
             )
 
+            val isNewBatchSession = _uiState.value.currentBatchId == null
             val currentBatchId = _uiState.value.currentBatchId ?: "batch_${System.currentTimeMillis()}"
-            val currentBatchName = if (_uiState.value.currentBatchName.isNotBlank()) {
-                _uiState.value.currentBatchName
+            var currentBatchName = _uiState.value.currentBatchName.trim()
+            val committedSequence: Int? = if (currentBatchName.isBlank()) {
+                val existingNames = withContext(Dispatchers.IO) { historyRepository.getDistinctBatchNames() }
+                val nextSeq = settingsRepository.getNextBatchNumber()
+                val (resolvedName, usedSeq) = resolveNextDefaultBatchName(nextSeq, existingNames)
+                currentBatchName = resolvedName
+                usedSeq
+            } else if (isNewBatchSession) {
+                pendingGeneratedBatchNumber
             } else {
-                "Chapter ($total Pages)"
+                null
+            }
+            if (committedSequence != null) {
+                val storedSeq = settingsRepository.getNextBatchNumber()
+                if (committedSequence >= storedSeq) {
+                    settingsRepository.saveNextBatchNumber(committedSequence + 1)
+                }
+                pendingGeneratedBatchNumber = null
             }
 
             _uiState.update {
@@ -918,6 +970,33 @@ class BatchTranslationManager @Inject constructor(
                     domain.copy(lines = listOf(syntheticQuad))
                 }
             }
+        }
+
+        internal fun resolveNextDefaultBatchName(
+            nextSequence: Int,
+            existingNames: Collection<String>
+        ): Pair<String, Int> {
+            val existingLower = existingNames.mapTo(HashSet()) { it.trim().lowercase() }
+            var num = nextSequence.coerceAtLeast(1)
+            while ("batch #$num" in existingLower) {
+                num++
+            }
+            return "Batch #$num" to num
+        }
+
+        internal fun resolveUniqueFolderBatchName(
+            folderName: String,
+            existingNames: Collection<String>
+        ): String {
+            val clean = folderName.trim()
+            if (clean.isEmpty()) return clean
+            val existingLower = existingNames.mapTo(HashSet()) { it.trim().lowercase() }
+            if (clean.lowercase() !in existingLower) return clean
+            var suffix = 2
+            while ("$clean ($suffix)".lowercase() in existingLower) {
+                suffix++
+            }
+            return "$clean ($suffix)"
         }
 
         internal data class AppendPagesResult(

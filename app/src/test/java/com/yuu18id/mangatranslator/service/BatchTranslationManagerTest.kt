@@ -311,6 +311,47 @@ class BatchTranslationManagerTest {
         assertEquals(60f, restored[1].lines.first().localHeight(), 0.5f)
     }
 
+    @Test
+    fun testResolveNextDefaultBatchNameGeneratesUniqueBatchNumberAndSkipsCollisions() {
+        val first = BatchTranslationManager.resolveNextDefaultBatchName(
+            nextSequence = 1,
+            existingNames = emptyList()
+        )
+        assertEquals("Batch #1" to 1, first)
+
+        val skipped = BatchTranslationManager.resolveNextDefaultBatchName(
+            nextSequence = 2,
+            existingNames = listOf("Batch #1", "batch #2", "BATCH #3")
+        )
+        assertEquals("Batch #4" to 4, skipped)
+
+        // Monotonic counter never reuses deleted earlier slots (e.g., #1 deleted when counter is 4)
+        val afterDeletion = BatchTranslationManager.resolveNextDefaultBatchName(
+            nextSequence = 4,
+            existingNames = listOf("Batch #2", "Batch #3")
+        )
+        assertEquals("Batch #4" to 4, afterDeletion)
+    }
+
+    @Test
+    fun testResolveUniqueFolderBatchNameDeduplicatesExistingFolderTitles() {
+        assertEquals(
+            "Chapter 1",
+            BatchTranslationManager.resolveUniqueFolderBatchName("Chapter 1", listOf("Batch #1"))
+        )
+        assertEquals(
+            "Chapter 1 (2)",
+            BatchTranslationManager.resolveUniqueFolderBatchName("Chapter 1", listOf("chapter 1"))
+        )
+        assertEquals(
+            "Chapter 1 (3)",
+            BatchTranslationManager.resolveUniqueFolderBatchName(
+                "  Chapter 1 ",
+                listOf("Chapter 1", "chapter 1 (2)")
+            )
+        )
+    }
+
     private fun assertNotNullCompat(value: Any?) {
         org.junit.Assert.assertNotNull(value)
     }

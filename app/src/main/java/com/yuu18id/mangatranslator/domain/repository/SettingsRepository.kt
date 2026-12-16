@@ -29,4 +29,7 @@ interface SettingsRepository {
 
     fun getUseCustomSystemPrompt(): Flow<Boolean>
     suspend fun saveUseCustomSystemPrompt(enabled: Boolean)
+
+    suspend fun getNextBatchNumber(): Int
+    suspend fun saveNextBatchNumber(nextNumber: Int)
 }

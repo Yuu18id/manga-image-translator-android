@@ -31,6 +31,7 @@ interface HistoryRepository {
         result: TranslationResult,
         replaceInpaintedImage: Boolean = false
     ): Long
+    suspend fun getDistinctBatchNames(): List<String>
     suspend fun updateBatchName(batchId: String, newName: String)
     suspend fun updateBatchNameByIds(ids: List<Long>, newName: String)
     suspend fun deleteTranslation(id: Long)
