@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,9 +12,21 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -23,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintOperation
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTextOverlayMode
@@ -51,6 +65,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import java.util.Locale
 
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -241,15 +256,14 @@ fun RenderEditorCanvas(
             color = android.graphics.Color.argb(210, 20, 20, 20)
         }
     }
-
-    fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset {
-        val maxOffsetX = max(0f, (fitW * s - viewW) / 2f)
-        val maxOffsetY = max(0f, (fitH * s - viewH) / 2f)
-        return Offset(
-            x = off.x.coerceIn(-maxOffsetX, maxOffsetX),
-            y = off.y.coerceIn(-maxOffsetY, maxOffsetY)
-        )
+    val macroPixelPaint = remember {
+        Paint().apply {
+            isFilterBitmap = false
+        }
     }
+
+    fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset =
+        clampCanvasOffset(off, s, viewW, viewH, fitW, fitH)
 
     Box(
         modifier = modifier
@@ -266,6 +280,7 @@ fun RenderEditorCanvas(
                     val baseScale = min(canvasW / imageWidth, canvasH / imageHeight)
                     val fitWidth = imageWidth * baseScale
                     val fitHeight = imageHeight * baseScale
+                    val maxZoomScale = maxEditorZoomScale(baseScale)
 
                     fun screenToImageUnclamped(pos: Offset, s: Float, off: Offset): PointF {
                         val cX = canvasW / 2f + off.x
@@ -309,19 +324,20 @@ fun RenderEditorCanvas(
                             if (downPointers.isEmpty()) break
 
                             if (downPointers.size >= 2) {
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
-                                val oldScale = scale
-                                val newScale = (scale * zoom).coerceIn(1.0f, 5.0f)
-
-                                val center = Offset(canvasW / 2f, canvasH / 2f)
-                                val centroidFromCenter = centroid - center
-                                val scaleFactor = newScale / oldScale
-                                val unClampedOffset = (offset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
-
+                                val (newScale, newOffset) = computePinchZoomPan(
+                                    currentScale = scale,
+                                    currentOffset = offset,
+                                    zoom = event.calculateZoom(),
+                                    pan = event.calculatePan(),
+                                    centroid = event.calculateCentroid(useCurrent = false),
+                                    canvasW = canvasW,
+                                    canvasH = canvasH,
+                                    fitWidth = fitWidth,
+                                    fitHeight = fitHeight,
+                                    maxScale = maxZoomScale
+                                )
                                 scale = newScale
-                                offset = clampOffset(unClampedOffset, newScale, canvasW, canvasH, fitWidth, fitHeight)
+                                offset = newOffset
 
                                 event.changes.forEach { it.consume() }
                             } else if (downPointers.size == 1) {
@@ -367,19 +383,20 @@ fun RenderEditorCanvas(
                                 }
                                 brushCursorImgPt = null
 
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
-                                val oldScale = scale
-                                val newScale = (scale * zoom).coerceIn(1.0f, 5.0f)
-
-                                val center = Offset(canvasW / 2f, canvasH / 2f)
-                                val centroidFromCenter = centroid - center
-                                val scaleFactor = newScale / oldScale
-                                val unClampedOffset = (offset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
-
+                                val (newScale, newOffset) = computePinchZoomPan(
+                                    currentScale = scale,
+                                    currentOffset = offset,
+                                    zoom = event.calculateZoom(),
+                                    pan = event.calculatePan(),
+                                    centroid = event.calculateCentroid(useCurrent = false),
+                                    canvasW = canvasW,
+                                    canvasH = canvasH,
+                                    fitWidth = fitWidth,
+                                    fitHeight = fitHeight,
+                                    maxScale = maxZoomScale
+                                )
                                 scale = newScale
-                                offset = clampOffset(unClampedOffset, newScale, canvasW, canvasH, fitWidth, fitHeight)
+                                offset = newOffset
                                 event.changes.forEach { it.consume() }
                             } else if (downPointers.size == 1 && !cancelledForZoom) {
                                 val change = downPointers[0]
@@ -481,19 +498,20 @@ fun RenderEditorCanvas(
 
                         if (downPointers.size >= 2) {
                             // Two-finger gesture: Focal Centroid Zoom & Pan
-                            val centroid = event.calculateCentroid(useCurrent = false)
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            val oldScale = scale
-                            val newScale = (scale * zoom).coerceIn(1.0f, 5.0f)
-
-                            val center = Offset(canvasW / 2f, canvasH / 2f)
-                            val centroidFromCenter = centroid - center
-                            val scaleFactor = newScale / oldScale
-                            val unClampedOffset = (offset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
-
+                            val (newScale, newOffset) = computePinchZoomPan(
+                                currentScale = scale,
+                                currentOffset = offset,
+                                zoom = event.calculateZoom(),
+                                pan = event.calculatePan(),
+                                centroid = event.calculateCentroid(useCurrent = false),
+                                canvasW = canvasW,
+                                canvasH = canvasH,
+                                fitWidth = fitWidth,
+                                fitHeight = fitHeight,
+                                maxScale = maxZoomScale
+                            )
                             scale = newScale
-                            offset = clampOffset(unClampedOffset, newScale, canvasW, canvasH, fitWidth, fitHeight)
+                            offset = newOffset
 
                             event.changes.forEach { it.consume() }
                             dragMode = CanvasDragMode.NONE
@@ -656,7 +674,8 @@ fun RenderEditorCanvas(
                 // 1. Draw Background Bitmap (Original when showOriginal or in eyedropper mode, otherwise Inpainted)
                 val sourceImageBitmap = if (currentShowOriginal || currentIsEyedropperActive) (originalBitmap ?: inpaintedBitmap) else inpaintedBitmap
                 val nativeBitmap = sourceImageBitmap.asAndroidBitmap()
-                nativeCanvas.drawBitmap(nativeBitmap, 0f, 0f, null)
+                val bitmapPaint = if (currentIsInpaintMode && currentDisplayScale >= 4.0f) macroPixelPaint else null
+                nativeCanvas.drawBitmap(nativeBitmap, 0f, 0f, bitmapPaint)
 
                 // 2. Render Text Blocks using the Unified Layout Engine (100% WYSIWYG match to final render)
                 val hideBlocksForInpaint = currentIsInpaintMode &&
@@ -1113,7 +1132,82 @@ fun RenderEditorCanvas(
                 }
             }
         }
+
+        if (scale > 1.05f && !isEyedropperActive) {
+            Surface(
+                onClick = {
+                    scale = 1f
+                    offset = Offset.Zero
+                },
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xCC1C1C1E),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "${String.format(Locale.US, "%.1f", scale)}×",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
     }
+}
+
+internal fun maxEditorZoomScale(baseScale: Float): Float {
+    // Target ~24 screen px per image px for precise brushwork across small crops and tall webtoons.
+    return (24f / baseScale.coerceAtLeast(0.05f)).coerceIn(16.0f, 64.0f)
+}
+
+private fun clampCanvasOffset(
+    off: Offset,
+    scale: Float,
+    viewW: Float,
+    viewH: Float,
+    fitW: Float,
+    fitH: Float
+): Offset {
+    val maxOffsetX = max(0f, (fitW * scale - viewW) / 2f)
+    val maxOffsetY = max(0f, (fitH * scale - viewH) / 2f)
+    return Offset(
+        x = off.x.coerceIn(-maxOffsetX, maxOffsetX),
+        y = off.y.coerceIn(-maxOffsetY, maxOffsetY)
+    )
+}
+
+internal fun computePinchZoomPan(
+    currentScale: Float,
+    currentOffset: Offset,
+    zoom: Float,
+    pan: Offset,
+    centroid: Offset,
+    canvasW: Float,
+    canvasH: Float,
+    fitWidth: Float,
+    fitHeight: Float,
+    maxScale: Float
+): Pair<Float, Offset> {
+    val newScale = (currentScale * zoom).coerceIn(1.0f, maxScale)
+    val center = Offset(canvasW / 2f, canvasH / 2f)
+    val centroidFromCenter = centroid - center
+    val scaleFactor = newScale / currentScale
+    val unclamped = (currentOffset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
+    return newScale to clampCanvasOffset(unclamped, newScale, canvasW, canvasH, fitWidth, fitHeight)
 }
 
 private fun drawHorizontalTextOnCanvas(

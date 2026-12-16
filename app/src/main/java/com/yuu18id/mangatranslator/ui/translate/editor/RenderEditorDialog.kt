@@ -147,9 +147,7 @@ fun RenderEditorDialog(
     var currentRevision by remember { mutableIntStateOf(0) }
     var deliveredFinalBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    val minBrushRadius = remember(inpaintedBitmap) {
-        (min(inpaintedBitmap.width, inpaintedBitmap.height) * 0.008f).coerceIn(6f, 16f)
-    }
+    val minBrushRadius = 2f
     val maxBrushRadius = remember(inpaintedBitmap) {
         (max(inpaintedBitmap.width, inpaintedBitmap.height) * 0.08f).coerceIn(64f, 160f)
     }
@@ -2206,7 +2204,10 @@ private fun InpaintModeBottomPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val previewDp = ((brushRadiusPx / maxBrushRadius.coerceAtLeast(1f)) * 18f + 6f).dp
+                val radiusSpan = (maxBrushRadius - minBrushRadius).coerceAtLeast(1f)
+                val clampedRadius = brushRadiusPx.coerceIn(minBrushRadius, maxBrushRadius)
+                val sliderProgress = sqrt(((clampedRadius - minBrushRadius) / radiusSpan).coerceIn(0f, 1f))
+                val previewDp = (sliderProgress * 18f + 6f).dp
                 val previewTint = when {
                     isEraser -> MaterialTheme.colorScheme.secondary
                     operation == InpaintOperation.AI_CLEAN -> Color(0xFFE53935)
@@ -2225,9 +2226,12 @@ private fun InpaintModeBottomPanel(
                 }
 
                 Slider(
-                    value = brushRadiusPx.coerceIn(minBrushRadius, maxBrushRadius),
-                    onValueChange = onBrushRadiusChange,
-                    valueRange = minBrushRadius..maxBrushRadius,
+                    value = sliderProgress,
+                    onValueChange = { t ->
+                        val nextRadius = minBrushRadius + radiusSpan * (t * t)
+                        onBrushRadiusChange(nextRadius.coerceIn(minBrushRadius, maxBrushRadius))
+                    },
+                    valueRange = 0f..1f,
                     enabled = !isApplying,
                     modifier = Modifier.weight(1f)
                 )
