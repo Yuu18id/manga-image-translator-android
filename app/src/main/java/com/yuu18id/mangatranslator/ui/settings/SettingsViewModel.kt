@@ -1,11 +1,15 @@
 package com.yuu18id.mangatranslator.ui.settings
 
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
+import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -28,7 +32,8 @@ data class SettingsUiState(
     val cachedModels: Map<TranslatorType, List<AiModelInfo>> = emptyMap(),
     val isFetchingModels: Map<TranslatorType, Boolean> = emptyMap(),
     val fetchError: Map<TranslatorType, String?> = emptyMap(),
-    val customBaseUrl: String = "http://localhost:11434/v1"
+    val customBaseUrl: String = "http://localhost:11434/v1",
+    val importedFonts: List<ImportedFontInfo> = emptyList()
 ) {
     // Backwards-compatible convenience properties
     val openAiKey: String get() = apiKeys[TranslatorType.OPENAI] ?: ""
@@ -48,7 +53,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val historyRepository: HistoryRepository,
-    private val modelFetcherService: ModelFetcherService
+    private val modelFetcherService: ModelFetcherService,
+    private val fontManager: FontManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -56,6 +62,11 @@ class SettingsViewModel @Inject constructor(
 
     init {
         loadSettings()
+        viewModelScope.launch {
+            fontManager.importedFonts.collect { fonts ->
+                _uiState.update { it.copy(importedFonts = fonts) }
+            }
+        }
     }
 
     private fun loadSettings() {
@@ -142,6 +153,45 @@ class SettingsViewModel @Inject constructor(
     fun resetCustomSystemPrompt() {
         updateCustomSystemPrompt(LlmPromptConfig.getDefaultTemplate())
     }
+
+    fun updateDefaultFont(family: CustomFontFamily, importedFontId: String?) {
+        viewModelScope.launch {
+            val current = _uiState.value.config
+            val updatedConfig = current.copy(
+                render = current.render.copy(
+                    defaultFontFamily = family,
+                    defaultImportedFontId = importedFontId
+                )
+            )
+            settingsRepository.saveTranslationConfig(updatedConfig)
+            _uiState.update { it.copy(config = updatedConfig) }
+        }
+    }
+
+    suspend fun importCustomFonts(uris: List<Uri>): Result<List<ImportedFontInfo>> {
+        return fontManager.importFonts(uris)
+    }
+
+    fun deleteImportedFont(fontId: String) {
+        viewModelScope.launch {
+            fontManager.deleteImportedFont(fontId)
+            val current = _uiState.value.config
+            if (current.render.defaultImportedFontId == fontId) {
+                val updatedConfig = current.copy(
+                    render = current.render.copy(
+                        defaultFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+                        defaultImportedFontId = null
+                    )
+                )
+                settingsRepository.saveTranslationConfig(updatedConfig)
+                _uiState.update { it.copy(config = updatedConfig) }
+            }
+        }
+    }
+
+    fun getTypefaceForFamily(family: CustomFontFamily) = fontManager.getTypefaceForFamily(family)
+
+    fun getTypefaceForImportedFont(fontId: String?) = fontManager.getTypefaceForImportedFont(fontId)
 
     fun saveApiKey(translatorType: TranslatorType, key: String) {
         viewModelScope.launch {

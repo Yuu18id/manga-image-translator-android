@@ -233,13 +233,13 @@ class RenderEditorStateTest {
 
     @Test
     fun allFontFamilies_resolveExistingUniqueAssetsAndRoundTripThroughDto() {
-        assertEquals(3, CustomFontFamily.entries.size)
+        assertEquals(2, CustomFontFamily.entries.size)
+        assertEquals("Default", CustomFontFamily.SYSTEM_DEFAULT.displayName)
+        assertNull(FontManager.assetPathFor(CustomFontFamily.SYSTEM_DEFAULT))
         assertEquals("Mango", CustomFontFamily.MANGO.displayName)
         assertEquals("fonts/Mango.otf", FontManager.assetPathFor(CustomFontFamily.MANGO))
-        assertEquals("fonts/cc-wild-words-roman.ttf", FontManager.assetPathFor(CustomFontFamily.WILD_WORDS))
-        assertEquals("fonts/BADABB__.TTF", FontManager.assetPathFor(CustomFontFamily.BADABOOM))
 
-        val assetPaths = CustomFontFamily.entries.map { FontManager.assetPathFor(it) }
+        val assetPaths = CustomFontFamily.entries.mapNotNull { FontManager.assetPathFor(it) }
         assertEquals("Each font family must map to a unique asset file", assetPaths.size, assetPaths.distinct().size)
 
         val assetsRoot = listOf(
@@ -360,5 +360,38 @@ class RenderEditorStateTest {
         assertEquals(10f, decodedBubble.bubbleBounds!!.left, 0.01f)
         assertEquals(150f, decodedBubble.bubbleBounds!!.bottom, 0.01f)
         assertNull(legacyDomain.bubbleBounds)
+    }
+
+    @Test
+    fun importedFontId_roundTripsThroughEditableAndTextBlockDtoAndMapsLegacyFonts() {
+        val json = Json { ignoreUnknownKeys = true }
+
+        val customBlock = EditableRenderBlock(
+            id = 21,
+            originalText = "セリフ",
+            translatedText = "Dialogue",
+            bounds = RectF(0f, 0f, 160f, 80f),
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+            customImportedFontId = "custom_manga_dialogue.ttf"
+        )
+        val domainBlock = customBlock.toTextBlock()
+        assertEquals("custom_manga_dialogue.ttf", domainBlock.customImportedFontId)
+
+        val encoded = json.encodeToString(listOf(TextBlockDto.fromDomain(domainBlock)))
+        val decoded = json.decodeFromString<List<TextBlockDto>>(encoded).single().toDomain()
+        assertEquals("custom_manga_dialogue.ttf", decoded.customImportedFontId)
+
+        val restored = EditableRenderBlock.fromTextBlock(21, decoded)
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, restored.customFontFamily)
+        assertEquals("custom_manga_dialogue.ttf", restored.customImportedFontId)
+
+        val legacyWildWordsJson = """[{"text":"A","translatedText":"A","left":0.0,"top":0.0,"right":50.0,"bottom":50.0,"customFontFamily":"WILD_WORDS"}]"""
+        val legacyBadaboomJson = """[{"text":"B","translatedText":"B","left":0.0,"top":0.0,"right":50.0,"bottom":50.0,"customFontFamily":"BADABOOM"}]"""
+        val wildWordsDomain = json.decodeFromString<List<TextBlockDto>>(legacyWildWordsJson).single().toDomain()
+        val badaboomDomain = json.decodeFromString<List<TextBlockDto>>(legacyBadaboomJson).single().toDomain()
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, wildWordsDomain.customFontFamily)
+        assertNull(wildWordsDomain.customImportedFontId)
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, badaboomDomain.customFontFamily)
+        assertNull(badaboomDomain.customImportedFontId)
     }
 }

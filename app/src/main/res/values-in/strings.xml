@@ -102,12 +102,6 @@
     <string name="typeset_style_italic">Miring (Italic)</string>
     <string name="typeset_case_uppercase">Huruf Besar</string>
     <string name="typeset_case_lowercase">Huruf Kecil</string>
-    <string name="typeset_font_wild_words">Wild Words (Dialog Normal)</string>
-    <string name="typeset_font_badaboom">Badabb (Teriakan / Aksi)</string>
-    <string name="typeset_font_mango">Mango (SFX)</string>
-    <string name="typeset_font_role_dialog">Dialog Normal</string>
-    <string name="typeset_font_role_action">Teriakan / Aksi</string>
-    <string name="typeset_font_role_sfx">SFX</string>
     <string name="typeset_font_select">Pilih Font</string>
     <string name="typeset_color_picker_title">Warna Teks</string>
     <string name="typeset_color_auto">Default (Hitam)</string>
@@ -242,6 +236,21 @@
     <string name="settings_prompt_input_placeholder">cth: Terjemahkan dengan gaya bahasa santai dan gaul ke {target_lang}...</string>
     <string name="settings_prompt_load_template">Kembalikan ke Template Default</string>
     <string name="settings_prompt_placeholder_hint">Tips: Gunakan {target_lang} sebagai variabel dinamis bahasa tujuan.</string>
+
+    <!-- Pengaturan Font Kustom -->
+    <string name="settings_fonts_title">Font &amp; Tipografi</string>
+    <string name="settings_fonts_subtitle">Pilih font dialog default atau impor file .ttf / .otf Anda sendiri secara lokal.</string>
+    <string name="settings_fonts_default_label">Font Dialog Default</string>
+    <string name="settings_fonts_imported_title">Font Diimpor</string>
+    <string name="settings_fonts_imported_empty">Belum ada font kustom diimpor. Impor file .ttf atau .otf untuk dipakai di sini atau di editor balon.</string>
+    <string name="settings_fonts_default_badge">DEFAULT</string>
+    <string name="settings_fonts_set_default">Jadikan default</string>
+    <string name="font_import_action">Impor Font (.ttf / .otf)</string>
+    <string name="font_import_success_single">Berhasil mengimpor %1$s</string>
+    <string name="font_import_success_multi">Berhasil mengimpor %1$d font</string>
+    <string name="font_import_error_generic">Gagal mengimpor font</string>
+    <string name="font_delete_action">Hapus font</string>
+    <string name="font_deleted_msg">%1$s dihapus</string>
 
     <string name="settings_storage">Penyimpanan</string>
     <string name="settings_storage_subtitle">Hapus file gambar riwayat &amp; cache</string>

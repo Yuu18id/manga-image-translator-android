@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.rendering
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -20,7 +21,7 @@ class FontFallbackTest {
 
     @Test
     fun openTypeCmapReader_parsesMangoAndYourHighschoolCrushCoverageAccurately() {
-        val mangoCoverage = resolveFontFile(FontManager.assetPathFor(CustomFontFamily.MANGO))
+        val mangoCoverage = resolveFontFile(requireNotNull(FontManager.assetPathFor(CustomFontFamily.MANGO)))
             .inputStream()
             .use { OpenTypeCmapReader.readCoverage(it) }
 
@@ -58,7 +59,7 @@ class FontFallbackTest {
 
     @Test
     fun segmentLineForFontFallback_keepsLettersAndDigitsInMangoAndRoutesSymbolsAndHeartsToFallback() {
-        val mangoCoverage = resolveFontFile(FontManager.assetPathFor(CustomFontFamily.MANGO))
+        val mangoCoverage = resolveFontFile(requireNotNull(FontManager.assetPathFor(CustomFontFamily.MANGO)))
             .inputStream()
             .use { OpenTypeCmapReader.readCoverage(it) }
         val crushCoverage = resolveFontFile(FontManager.MANGO_FALLBACK_ASSET_PATH)
@@ -125,5 +126,36 @@ class FontFallbackTest {
             listOf(MangaTextDrawHelper.TextRun("♡♥♥", useFallbackFont = true)),
             MangaTextDrawHelper.segmentLineRuns("♡♥❤", mangoCoverage, crushCoverage)
         )
+    }
+
+    @Test
+    fun `OpenTypeNameReader reads Mango and fallback family names and rejects invalid bytes`() {
+        val assetsRoot = listOf("src/main/assets", "app/src/main/assets")
+            .map { java.io.File(it) }
+            .firstOrNull { java.io.File(it, "fonts/Mango.otf").exists() }
+            ?: error("Could not locate app assets directory")
+
+        val mangoBytes = java.io.File(assetsRoot, "fonts/Mango.otf").readBytes()
+        val crushBytes = java.io.File(assetsRoot, "fonts/YourHighschoolCrush-Regular.otf").readBytes()
+
+        assertTrue(OpenTypeNameReader.isValidSfntHeader(mangoBytes))
+        assertTrue(OpenTypeNameReader.isValidSfntHeader(crushBytes))
+        assertEquals("Mango", OpenTypeNameReader.readFamilyName(mangoBytes))
+        assertFalse(OpenTypeNameReader.readFamilyName(crushBytes).isNullOrBlank())
+
+        assertFalse(OpenTypeNameReader.isValidSfntHeader(ByteArray(0)))
+        assertFalse(OpenTypeNameReader.isValidSfntHeader("not a font file".toByteArray()))
+        assertNull(OpenTypeNameReader.readFamilyName("not a font file".toByteArray()))
+        assertNull(OpenTypeNameReader.readFamilyName(ByteArray(32)))
+    }
+
+    @Test
+    fun `CustomFontFamily fromStoredName maps legacy bundled fonts to SYSTEM_DEFAULT`() {
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName(null))
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName(""))
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName("WILD_WORDS"))
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName("BADABOOM"))
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName("SYSTEM_DEFAULT"))
+        assertEquals(CustomFontFamily.MANGO, CustomFontFamily.fromStoredName("MANGO"))
     }
 }

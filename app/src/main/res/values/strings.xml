@@ -102,12 +102,6 @@
     <string name="typeset_style_italic">Italic</string>
     <string name="typeset_case_uppercase">Uppercase</string>
     <string name="typeset_case_lowercase">Lowercase</string>
-    <string name="typeset_font_wild_words">Wild Words (Default Dialog)</string>
-    <string name="typeset_font_badaboom">Badabb (Shout / Action)</string>
-    <string name="typeset_font_mango">Mango (SFX)</string>
-    <string name="typeset_font_role_dialog">Default Dialog</string>
-    <string name="typeset_font_role_action">Shout / Action</string>
-    <string name="typeset_font_role_sfx">SFX</string>
     <string name="typeset_font_select">Select Font</string>
     <string name="typeset_color_picker_title">Text Color</string>
     <string name="typeset_color_auto">Default (Black)</string>
@@ -242,6 +236,21 @@
     <string name="settings_prompt_input_placeholder">e.g. Translate with natural conversational tone into {target_lang}...</string>
     <string name="settings_prompt_load_template">Reset to Default Template</string>
     <string name="settings_prompt_placeholder_hint">Tip: Use {target_lang} as a dynamic variable for the selected target language.</string>
+
+    <!-- Custom Fonts Settings -->
+    <string name="settings_fonts_title">Fonts &amp; Typography</string>
+    <string name="settings_fonts_subtitle">Choose the default dialogue font or import your own .ttf / .otf files locally.</string>
+    <string name="settings_fonts_default_label">Default Dialogue Font</string>
+    <string name="settings_fonts_imported_title">Imported Fonts</string>
+    <string name="settings_fonts_imported_empty">No custom fonts imported yet. Import .ttf or .otf files to use them here or in the bubble editor.</string>
+    <string name="settings_fonts_default_badge">DEFAULT</string>
+    <string name="settings_fonts_set_default">Set as default</string>
+    <string name="font_import_action">Import Font (.ttf / .otf)</string>
+    <string name="font_import_success_single">Imported %1$s</string>
+    <string name="font_import_success_multi">Imported %1$d fonts</string>
+    <string name="font_import_error_generic">Failed to import font</string>
+    <string name="font_delete_action">Remove font</string>
+    <string name="font_deleted_msg">Removed %1$s</string>
 
     <string name="settings_storage">Storage</string>
     <string name="settings_storage_subtitle">Delete saved translation images &amp; cache</string>

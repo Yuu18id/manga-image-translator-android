@@ -250,3 +250,105 @@ object OpenTypeCmapReader {
             (bytes[offset + 3].toInt() and 0xFF)
     }
 }
+
+object OpenTypeNameReader {
+    private const val TAG_NAME = 0x6E616D65 // 'name'
+    private const val SFNT_TRUETYPE_1 = 0x00010000
+    private const val SFNT_OTTO = 0x4F54544F
+    private const val SFNT_TRUE = 0x74727565
+    private const val SFNT_TYP1 = 0x74797031
+
+    fun isValidSfntHeader(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val version = readI32(bytes, 0)
+        return version == SFNT_TRUETYPE_1 ||
+            version == SFNT_OTTO ||
+            version == SFNT_TRUE ||
+            version == SFNT_TYP1
+    }
+
+    fun readFamilyName(bytes: ByteArray): String? {
+        if (!isValidSfntHeader(bytes)) return null
+        val numTables = readU16(bytes, 4)
+        var nameOffset = -1
+        var nameLength = 0
+        for (i in 0 until numTables) {
+            val rec = 12 + i * 16
+            if (rec + 16 > bytes.size) break
+            if (readI32(bytes, rec) == TAG_NAME) {
+                nameOffset = readU32(bytes, rec + 8).toInt()
+                nameLength = readU32(bytes, rec + 12).toInt()
+                break
+            }
+        }
+        if (nameOffset < 0 || nameOffset + 6 > bytes.size) return null
+        val tableEnd = minOf(bytes.size, nameOffset + maxOf(nameLength, 6))
+        val count = readU16(bytes, nameOffset + 2)
+        val stringOffset = readU16(bytes, nameOffset + 4)
+        val storageStart = nameOffset + stringOffset
+        if (storageStart < nameOffset || storageStart > tableEnd) return null
+
+        var bestText: String? = null
+        var bestScore = -1
+
+        for (i in 0 until count) {
+            val rec = nameOffset + 6 + i * 12
+            if (rec + 12 > tableEnd) break
+            val platformId = readU16(bytes, rec)
+            val nameId = readU16(bytes, rec + 6)
+            if (nameId != 1 && nameId != 16) continue
+            val len = readU16(bytes, rec + 8)
+            val off = readU16(bytes, rec + 10)
+            val start = storageStart + off
+            val end = start + len
+            if (len <= 0 || start < storageStart || end > bytes.size) continue
+
+            val decoded = runCatching {
+                val slice = bytes.copyOfRange(start, end)
+                if (platformId == 0 || platformId == 3) {
+                    String(slice, Charsets.UTF_16BE)
+                } else {
+                    String(slice, Charsets.ISO_8859_1)
+                }
+            }.getOrNull()
+                ?.replace("\r", " ")
+                ?.replace("\n", " ")
+                ?.replace(Regex("[\\u0000-\\u001F]"), "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: continue
+
+            val nameIdScore = if (nameId == 16) 10 else 0
+            val platformScore = when (platformId) {
+                3 -> 3
+                0 -> 2
+                1 -> 1
+                else -> 0
+            }
+            val totalScore = nameIdScore + platformScore
+            if (totalScore > bestScore) {
+                bestScore = totalScore
+                bestText = decoded
+            }
+        }
+        return bestText
+    }
+
+    private fun readU16(bytes: ByteArray, offset: Int): Int {
+        return ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+    }
+
+    private fun readU32(bytes: ByteArray, offset: Int): Long {
+        return ((bytes[offset].toLong() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+            (bytes[offset + 3].toLong() and 0xFF)
+    }
+
+    private fun readI32(bytes: ByteArray, offset: Int): Int {
+        return ((bytes[offset].toInt() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF)
+    }
+}

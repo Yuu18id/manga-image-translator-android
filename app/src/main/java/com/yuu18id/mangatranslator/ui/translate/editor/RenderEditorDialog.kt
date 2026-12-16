@@ -3,6 +3,8 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -41,12 +43,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +60,7 @@ import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
+import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import dagger.hilt.android.EntryPointAccessors
@@ -93,7 +93,7 @@ fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
     val area = maxAllowedWidth * maxAllowedHeight
     val charArea = area / len
     val areaEstimate = sqrt(charArea * 0.70f)
-    if (TextLayoutEngine.isCharacterWrapFont(block.customFontFamily)) {
+    if (TextLayoutEngine.isCharacterWrapFont(block.customFontFamily, block.customImportedFontId)) {
         val explicitLines = TextLayoutEngine.splitExplicitLines(text)
         val heightCap = maxAllowedHeight / (explicitLines.size * TextLayoutEngine.LINE_HEIGHT_MULTIPLIER)
         return min(areaEstimate, heightCap).coerceIn(8f, MAX_MANUAL_FONT_SIZE)
@@ -245,6 +245,20 @@ fun RenderEditorDialog(
             ).fontManager()
         }.getOrNull()
     }
+    val settingsRepository = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                EditorDependenciesEntryPoint::class.java
+            ).settingsRepository()
+        }.getOrNull()
+    }
+    val translationConfig by if (settingsRepository != null) {
+        settingsRepository.getTranslationConfig().collectAsState(initial = null)
+    } else {
+        remember { mutableStateOf(null) }
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val selectedBlock = blocks.find { it.id == selectedBlockId }
 
@@ -377,6 +391,7 @@ fun RenderEditorDialog(
                     }
                 }
             },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (isEyedropperActive) {
                     Surface(
@@ -740,10 +755,19 @@ fun RenderEditorDialog(
                                     ) {
                                         FontFamilyDropdown(
                                             selectedFontFamily = selectedBlock.customFontFamily,
+                                            selectedImportedFontId = selectedBlock.customImportedFontId,
                                             fontManager = fontManager,
-                                            onFontSelected = { family ->
-                                                val updated = selectedBlock.copy(customFontFamily = family)
+                                            onFontSelected = { family, importedId ->
+                                                val updated = selectedBlock.copy(
+                                                    customFontFamily = family,
+                                                    customImportedFontId = importedId
+                                                )
                                                 blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                            },
+                                            onFontImportFeedback = { message ->
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar(message)
+                                                }
                                             },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1068,7 +1092,9 @@ fun RenderEditorDialog(
                             id = nextBlockId++,
                             bounds = rect,
                             customBgColor = sampledBg,
-                            customTextColor = contrastingText
+                            customTextColor = contrastingText,
+                            customFontFamily = translationConfig?.render?.defaultFontFamily ?: CustomFontFamily.SYSTEM_DEFAULT,
+                            customImportedFontId = translationConfig?.render?.defaultImportedFontId
                         )
                         blocks = blocks + newBlock
                         selectedBlockId = newBlock.id
@@ -1621,20 +1647,53 @@ fun TypesetColorPickerDialog(
     )
 }
 
-private fun fontRoleLabelResId(family: CustomFontFamily): Int = when (family) {
-    CustomFontFamily.WILD_WORDS -> R.string.typeset_font_role_dialog
-    CustomFontFamily.BADABOOM -> R.string.typeset_font_role_action
-    CustomFontFamily.MANGO -> R.string.typeset_font_role_sfx
-}
-
 @Composable
 private fun FontFamilyDropdown(
     selectedFontFamily: CustomFontFamily,
+    selectedImportedFontId: String?,
     fontManager: FontManager?,
-    onFontSelected: (CustomFontFamily) -> Unit,
+    onFontSelected: (CustomFontFamily, String?) -> Unit,
+    onFontImportFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val importedFonts by if (fontManager != null) {
+        fontManager.importedFonts.collectAsState(initial = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty() && fontManager != null) {
+            scope.launch {
+                fontManager.importFonts(uris)
+                    .onSuccess { imported ->
+                        if (imported.isNotEmpty()) {
+                            onFontSelected(CustomFontFamily.SYSTEM_DEFAULT, imported.first().id)
+                            val msg = if (imported.size == 1) {
+                                context.getString(R.string.font_import_success_single, imported.first().displayName)
+                            } else {
+                                context.getString(R.string.font_import_success_multi, imported.size)
+                            }
+                            onFontImportFeedback(msg)
+                        }
+                    }
+                    .onFailure { err ->
+                        val msg = err.message?.takeIf { it.isNotBlank() }
+                            ?: context.getString(R.string.font_import_error_generic)
+                        onFontImportFeedback(msg)
+                    }
+            }
+        }
+    }
+
+    val activeImported = importedFonts.firstOrNull { it.id == selectedImportedFontId }
+    val activeLabel = activeImported?.displayName
+        ?: fontManager?.getImportedFontDisplayName(selectedImportedFontId)
+        ?: selectedFontFamily.displayName
 
     Box(modifier = modifier) {
         Surface(
@@ -1667,23 +1726,11 @@ private fun FontFamilyDropdown(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    val roleLabel = stringResource(fontRoleLabelResId(selectedFontFamily))
-                    val subtleRoleColor = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(
-                        text = buildAnnotatedString {
-                            append(selectedFontFamily.displayName)
-                            withStyle(
-                                SpanStyle(
-                                    color = subtleRoleColor,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 11.sp
-                                )
-                            ) {
-                                append(" · $roleLabel")
-                            }
-                        },
+                        text = activeLabel,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1700,10 +1747,12 @@ private fun FontFamilyDropdown(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.widthIn(min = 210.dp)
+            modifier = Modifier
+                .widthIn(min = 210.dp)
+                .heightIn(max = 360.dp)
         ) {
             CustomFontFamily.entries.forEach { family ->
-                val isSelected = family == selectedFontFamily
+                val isSelected = selectedImportedFontId == null && family == selectedFontFamily
                 val previewComposeFamily = remember(family, fontManager) {
                     fontManager?.getTypefaceForFamily(family)
                         ?.let { ComposeFontFamily(it) }
@@ -1727,19 +1776,14 @@ private fun FontFamilyDropdown(
                         }
                     },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = family.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(fontRoleLabelResId(family)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = family.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     trailingIcon = if (isSelected) {
                         {
@@ -1753,10 +1797,88 @@ private fun FontFamilyDropdown(
                     } else null,
                     onClick = {
                         expanded = false
-                        onFontSelected(family)
+                        onFontSelected(family, null)
                     }
                 )
             }
+
+            if (importedFonts.isNotEmpty()) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                importedFonts.forEach { imported ->
+                    val isSelected = selectedImportedFontId == imported.id
+                    val previewComposeFamily = remember(imported.id, imported.filePath, fontManager) {
+                        fontManager?.getTypefaceForImportedFont(imported.id)
+                            ?.let { ComposeFontFamily(it) }
+                            ?: ComposeFontFamily.Default
+                    }
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "Aa",
+                                        fontFamily = previewComposeFamily,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        },
+                        text = {
+                            Text(
+                                text = imported.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        trailingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            expanded = false
+                            onFontSelected(CustomFontFamily.SYSTEM_DEFAULT, imported.id)
+                        }
+                    )
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.font_import_action),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    fontPickerLauncher.launch(arrayOf("*/*"))
+                }
+            )
         }
     }
 }

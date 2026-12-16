@@ -22,7 +22,8 @@ data class EditableRenderBlock(
     val customFontSize: Float? = null,
     val customAlignment: TextAlignment = TextAlignment.CENTER,
     val customFontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
-    val customFontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS,
+    val customFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+    val customImportedFontId: String? = null,
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
     val isOutlineEnabled: Boolean = true,
@@ -213,6 +214,7 @@ data class EditableRenderBlock(
             customAlignment = customAlignment,
             customFontStyle = customFontStyle,
             customFontFamily = customFontFamily,
+            customImportedFontId = customImportedFontId,
             customTextColor = customTextColor,
             customBgColor = customBgColor,
             isManualBounds = true,
@@ -242,7 +244,8 @@ data class EditableRenderBlock(
                 customFontSize = block.customFontSize,
                 customAlignment = block.customAlignment ?: TextAlignment.CENTER,
                 customFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL,
-                customFontFamily = block.customFontFamily ?: CustomFontFamily.WILD_WORDS,
+                customFontFamily = block.customFontFamily ?: CustomFontFamily.SYSTEM_DEFAULT,
+                customImportedFontId = block.customImportedFontId,
                 customTextColor = block.customTextColor,
                 customBgColor = block.customBgColor,
                 isOutlineEnabled = block.isOutlineEffective(defaultDisableFontBorder),
@@ -314,7 +317,9 @@ data class EditableRenderBlock(
             language: Language? = null,
             customBgColor: Int? = Color.WHITE,
             customTextColor: Int? = null,
-            isOutlineEnabled: Boolean = true
+            isOutlineEnabled: Boolean = true,
+            customFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+            customImportedFontId: String? = null
         ): EditableRenderBlock {
             val cjkLangs = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
             val isVert = bounds.height() > bounds.width() * 1.3f && language in cjkLangs
@@ -325,6 +330,8 @@ data class EditableRenderBlock(
                 bounds = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom),
                 isVertical = isVert,
                 language = language,
+                customFontFamily = customFontFamily,
+                customImportedFontId = customImportedFontId,
                 customTextColor = customTextColor,
                 customBgColor = customBgColor,
                 isOutlineEnabled = isOutlineEnabled

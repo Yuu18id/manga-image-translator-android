@@ -377,7 +377,7 @@ class CanvasTextRendererFallbackTest {
             lines = emptyList(),
             text = "Hello world",
             boundingBox = RectF(0f, 0f, 100f, 100f),
-            customFontFamily = CustomFontFamily.WILD_WORDS
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT
         )
         val mangoBlock = standardBlock.copy(customFontFamily = CustomFontFamily.MANGO)
 
@@ -406,7 +406,7 @@ class CanvasTextRendererFallbackTest {
             bounds = RectF(0f, 0f, 600f, 150f),
             language = Language.ENG,
             isVertical = false,
-            customFontFamily = CustomFontFamily.WILD_WORDS
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT
         )
         val dialogueEstimate = computeEffectiveFontSize(base)
         val mangoEstimate = computeEffectiveFontSize(base.copy(customFontFamily = CustomFontFamily.MANGO))

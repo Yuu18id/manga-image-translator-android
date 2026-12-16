@@ -44,5 +44,7 @@ data class RenderConfig(
     val direction: TextDirection = TextDirection.AUTO,
     val fontSizeOffset: Int = 0,
     val fontSizeMinimum: Int = -1,
-    val disableFontBorder: Boolean = false
+    val disableFontBorder: Boolean = false,
+    val defaultFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+    val defaultImportedFontId: String? = null
 )

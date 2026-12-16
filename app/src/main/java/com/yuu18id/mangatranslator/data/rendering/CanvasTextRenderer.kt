@@ -114,7 +114,7 @@ class CanvasTextRenderer @Inject constructor(
             fittedFontSize: Float,
             renderedText: String
         ): Boolean {
-            if (block.customFontFamily == CustomFontFamily.MANGO) return false
+            if (block.customImportedFontId.isNullOrBlank() && block.customFontFamily == CustomFontFamily.MANGO) return false
             if (block.customFontSize != null) return false
             if (fittedFontSize !in 13f..38f) return false
             return renderedText.split(Regex("\\s+")).filter { it.isNotBlank() }.size >= 2
@@ -346,7 +346,8 @@ class CanvasTextRenderer @Inject constructor(
             )
 
             val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
-            val blockFontFamily = block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+            val blockFontFamily = block.customFontFamily ?: config.defaultFontFamily
+            val blockImportedFontId = block.customImportedFontId ?: if (block.customFontFamily == null) config.defaultImportedFontId else null
             val layoutResult = if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -357,7 +358,8 @@ class CanvasTextRenderer @Inject constructor(
                     config = customConfig,
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
-                    fontFamily = blockFontFamily
+                    fontFamily = blockFontFamily,
+                    importedFontId = blockImportedFontId
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -369,7 +371,8 @@ class CanvasTextRenderer @Inject constructor(
                     config = customConfig,
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
-                    fontFamily = blockFontFamily
+                    fontFamily = blockFontFamily,
+                    importedFontId = blockImportedFontId
                 )
             }
 
@@ -405,6 +408,8 @@ class CanvasTextRenderer @Inject constructor(
                         alignment = c.block.customAlignment ?: config.alignment,
                         disableFontBorder = candidateDisableBorder
                     )
+                    val candidateFontFamily = c.block.customFontFamily ?: config.defaultFontFamily
+                    val candidateImportedFontId = c.block.customImportedFontId ?: if (c.block.customFontFamily == null) config.defaultImportedFontId else null
                     val harmonized = layoutEngine.layoutWithFontSize(
                         text = c.textToRender,
                         targetWidth = c.bounds.width(),
@@ -414,7 +419,8 @@ class CanvasTextRenderer @Inject constructor(
                         config = candidateConfig,
                         isVertical = c.isVertical,
                         fontStyle = c.block.customFontStyle ?: CustomFontStyle.NORMAL,
-                        fontFamily = c.block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+                        fontFamily = candidateFontFamily,
+                        importedFontId = candidateImportedFontId
                     )
                     if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder)) {
                         Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
@@ -435,16 +441,19 @@ class CanvasTextRenderer @Inject constructor(
             val isVertical = c.isVertical
 
             val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
-            val blockFontFamily = block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS
+            val blockFontFamily = block.customFontFamily ?: config.defaultFontFamily
+            val blockImportedFontId = block.customImportedFontId ?: if (block.customFontFamily == null) config.defaultImportedFontId else null
             val targetTypeface = fontManager.getTypefaceForLanguage(
                 c.effectiveLanguage,
                 blockFontStyle,
-                blockFontFamily
+                blockFontFamily,
+                blockImportedFontId
             )
             val fontFallback = fontManager.getFallbackSpec(
                 c.effectiveLanguage,
                 blockFontStyle,
-                blockFontFamily
+                blockFontFamily,
+                blockImportedFontId
             )
 
             Log.i(TAG, "   Block ${c.index} RENDERING: text=\"${c.textToRender}\"")
@@ -505,7 +514,8 @@ class CanvasTextRenderer @Inject constructor(
                     customFontSize = matchingCandidate.layoutResult.fontSize,
                     customAlignment = matchingCandidate.block.customAlignment ?: config.alignment,
                     customFontStyle = matchingCandidate.block.customFontStyle ?: CustomFontStyle.NORMAL,
-                    customFontFamily = matchingCandidate.block.customFontFamily ?: com.yuu18id.mangatranslator.domain.model.CustomFontFamily.WILD_WORDS,
+                    customFontFamily = matchingCandidate.block.customFontFamily ?: config.defaultFontFamily,
+                    customImportedFontId = matchingCandidate.block.customImportedFontId ?: if (matchingCandidate.block.customFontFamily == null) config.defaultImportedFontId else null,
                     customTextColor = matchingCandidate.block.customTextColor,
                     customOutlineEnabled = matchingCandidate.block.customOutlineEnabled,
                     isManualBounds = true

@@ -106,8 +106,8 @@ class TextLayoutEngineWrapTest {
     @Test
     fun isCharacterWrapFont_onlyEnablesMango() {
         assertTrue(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.MANGO))
-        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.WILD_WORDS))
-        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.BADABOOM))
+        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.SYSTEM_DEFAULT))
+        assertFalse(TextLayoutEngine.isCharacterWrapFont(CustomFontFamily.MANGO, importedFontId = "imported_comic.ttf"))
     }
 
     @Test

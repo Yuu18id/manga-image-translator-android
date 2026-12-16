@@ -56,6 +56,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
+import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -77,6 +78,7 @@ import dagger.hilt.components.SingletonComponent
 interface EditorDependenciesEntryPoint {
     fun fontManager(): FontManager
     fun textLayoutEngine(): TextLayoutEngine
+    fun settingsRepository(): SettingsRepository
 }
 
 private data class LayoutCacheKey(
@@ -92,6 +94,7 @@ private data class LayoutCacheKey(
     val customAlignment: TextAlignment,
     val customFontStyle: CustomFontStyle,
     val customFontFamily: CustomFontFamily,
+    val customImportedFontId: String?,
     val isOutlineEnabled: Boolean
 )
 
@@ -717,12 +720,14 @@ fun RenderEditorCanvas(
                             val blockTypeface = fontManager.getTypefaceForLanguage(
                                 language = effectiveLang,
                                 fontStyle = block.customFontStyle,
-                                fontFamily = block.customFontFamily
+                                fontFamily = block.customFontFamily,
+                                importedFontId = block.customImportedFontId
                             )
                             val blockFallback = fontManager.getFallbackSpec(
                                 language = effectiveLang,
                                 fontStyle = block.customFontStyle,
-                                fontFamily = block.customFontFamily
+                                fontFamily = block.customFontFamily,
+                                importedFontId = block.customImportedFontId
                             )
                             fillPaint.typeface = blockTypeface
                             strokePaint.typeface = blockTypeface
@@ -751,6 +756,7 @@ fun RenderEditorCanvas(
                                 customAlignment = block.customAlignment,
                                 customFontStyle = block.customFontStyle,
                                 customFontFamily = block.customFontFamily,
+                                customImportedFontId = block.customImportedFontId,
                                 isOutlineEnabled = block.isOutlineEnabled
                             )
 
@@ -773,7 +779,8 @@ fun RenderEditorCanvas(
                                         config = renderConfig,
                                         isVertical = isEffectiveVertical,
                                         fontStyle = block.customFontStyle,
-                                        fontFamily = block.customFontFamily
+                                        fontFamily = block.customFontFamily,
+                                        importedFontId = block.customImportedFontId
                                     )
                                 } else {
                                     layoutEngine.calculateLayout(
@@ -785,7 +792,8 @@ fun RenderEditorCanvas(
                                         config = renderConfig,
                                         isVertical = isEffectiveVertical,
                                         fontStyle = block.customFontStyle,
-                                        fontFamily = block.customFontFamily
+                                        fontFamily = block.customFontFamily,
+                                        importedFontId = block.customImportedFontId
                                     )
                                 }
                                 layoutCache[block.id] = Pair(cacheKey, computed)

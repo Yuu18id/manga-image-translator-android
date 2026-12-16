@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.repository
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -33,6 +34,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
+        private const val KEY_DEFAULT_FONT_FAMILY = "default_font_family"
+        private const val KEY_DEFAULT_IMPORTED_FONT_ID = "default_imported_font_id"
         private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
         internal const val SOURCE_LANG_AUTO = "AUTO"
 
@@ -55,6 +58,9 @@ class SettingsRepositoryImpl @Inject constructor(
             val systemPrompt = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_CUSTOM_SYSTEM_PROMPT)] ?: ""
             val useCustomPrompt = prefs[androidx.datastore.preferences.core.booleanPreferencesKey(KEY_USE_CUSTOM_SYSTEM_PROMPT)]
                 ?: (systemPrompt.isNotBlank())
+            val defaultFontName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_DEFAULT_FONT_FAMILY)]
+            val defaultImportedId = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_DEFAULT_IMPORTED_FONT_ID)]
+                ?.takeIf { it.isNotBlank() }
 
             val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
             val sourceLang = parseStoredSourceLang(sourceLangName)
@@ -76,7 +82,9 @@ class SettingsRepositoryImpl @Inject constructor(
                     inpaintingSize = inpaintingSize
                 ),
                 render = RenderConfig(
-                    fontSizeOffset = fontSizeOffset
+                    fontSizeOffset = fontSizeOffset,
+                    defaultFontFamily = CustomFontFamily.fromStoredName(defaultFontName),
+                    defaultImportedFontId = defaultImportedId
                 )
             )
         }
@@ -90,6 +98,8 @@ class SettingsRepositoryImpl @Inject constructor(
         settingsDataStore.saveConfigString(KEY_CUSTOM_SYSTEM_PROMPT, config.translator.systemPrompt)
         settingsDataStore.saveConfigInt(KEY_INPAINTING_SIZE, config.inpainter.inpaintingSize)
         settingsDataStore.saveConfigInt(KEY_FONT_SIZE_OFFSET, config.render.fontSizeOffset)
+        settingsDataStore.saveConfigString(KEY_DEFAULT_FONT_FAMILY, config.render.defaultFontFamily.name)
+        settingsDataStore.saveConfigString(KEY_DEFAULT_IMPORTED_FONT_ID, config.render.defaultImportedFontId ?: "")
     }
 
     override fun getApiKey(translatorType: TranslatorType): Flow<String> {

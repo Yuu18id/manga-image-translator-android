@@ -20,6 +20,7 @@ data class TextBlock(
     val customAlignment: TextAlignment? = null,
     val customFontStyle: CustomFontStyle? = null,
     val customFontFamily: CustomFontFamily? = null,
+    val customImportedFontId: String? = null,
     val customTextColor: Int? = null,
     val customBgColor: Int? = null,
     val isManualBounds: Boolean = false,
@@ -94,6 +95,7 @@ data class TextBlock(
         if (customAlignment != other.customAlignment) return false
         if (customFontStyle != other.customFontStyle) return false
         if (customFontFamily != other.customFontFamily) return false
+        if (customImportedFontId != other.customImportedFontId) return false
         if (customTextColor != other.customTextColor) return false
         if (customBgColor != other.customBgColor) return false
         if (isManualBounds != other.isManualBounds) return false
@@ -133,6 +135,7 @@ data class TextBlock(
         result = 31 * result + (customAlignment?.hashCode() ?: 0)
         result = 31 * result + (customFontStyle?.hashCode() ?: 0)
         result = 31 * result + (customFontFamily?.hashCode() ?: 0)
+        result = 31 * result + (customImportedFontId?.hashCode() ?: 0)
         result = 31 * result + (customTextColor?.hashCode() ?: 0)
         result = 31 * result + (customBgColor?.hashCode() ?: 0)
         result = 31 * result + isManualBounds.hashCode()

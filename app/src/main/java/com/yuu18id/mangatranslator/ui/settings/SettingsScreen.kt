@@ -2,12 +2,15 @@ package com.yuu18id.mangatranslator.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,11 +25,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -36,7 +41,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
+import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
+import kotlinx.coroutines.launch
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,7 +142,10 @@ fun SettingsScreen(
             // 3. LLM Custom System Prompt
             CustomSystemPromptSection(viewModel = viewModel, uiState = uiState)
 
-            // 4. Storage Management
+            // 4. Custom Fonts & Default Typography
+            CustomFontsSettingsSection(viewModel = viewModel, uiState = uiState)
+
+            // 5. Storage Management
             SettingsSection(
                 title = stringResource(R.string.settings_storage),
                 icon = Icons.Default.Storage
@@ -791,6 +802,412 @@ fun CustomSystemPromptSection(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontPreviewBadge(
+    previewFamily: ComposeFontFamily,
+    selected: Boolean,
+    sizeDp: Int = 32
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.size(sizeDp.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = "Aa",
+                fontFamily = previewFamily,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomFontsSettingsSection(
+    viewModel: SettingsViewModel,
+    uiState: SettingsUiState
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    val defaultFamily = uiState.config.render.defaultFontFamily
+    val defaultImportedId = uiState.config.render.defaultImportedFontId
+    val selectedImported = uiState.importedFonts.firstOrNull { it.id == defaultImportedId }
+    val selectedLabel = selectedImported?.displayName ?: defaultFamily.displayName
+    val selectedPreviewFamily = remember(defaultFamily, defaultImportedId, uiState.importedFonts) {
+        val tf = if (selectedImported != null) {
+            viewModel.getTypefaceForImportedFont(selectedImported.id)
+        } else {
+            viewModel.getTypefaceForFamily(defaultFamily)
+        }
+        tf?.let { ComposeFontFamily(it) } ?: ComposeFontFamily.Default
+    }
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            coroutineScope.launch {
+                viewModel.importCustomFonts(uris)
+                    .onSuccess { imported ->
+                        feedbackIsError = false
+                        feedbackMessage = if (imported.size == 1) {
+                            context.getString(R.string.font_import_success_single, imported.first().displayName)
+                        } else {
+                            context.getString(R.string.font_import_success_multi, imported.size)
+                        }
+                    }
+                    .onFailure { err ->
+                        feedbackIsError = true
+                        feedbackMessage = err.message?.takeIf { it.isNotBlank() }
+                            ?: context.getString(R.string.font_import_error_generic)
+                    }
+            }
+        }
+    }
+
+    LaunchedEffect(feedbackMessage) {
+        if (feedbackMessage != null) {
+            kotlinx.coroutines.delay(4000L)
+            feedbackMessage = null
+        }
+    }
+
+    SettingsSection(
+        title = stringResource(R.string.settings_fonts_title),
+        icon = Icons.Default.TextFields
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.settings_fonts_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            ExposedDropdownMenuBox(
+                expanded = dropdownExpanded,
+                onExpandedChange = { dropdownExpanded = it }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                        .clickable { dropdownExpanded = true }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FontPreviewBadge(
+                            previewFamily = selectedPreviewFamily,
+                            selected = true,
+                            sizeDp = 38
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_fonts_default_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = selectedLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
+                }
+
+                ExposedDropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { dropdownExpanded = false }
+                ) {
+                    CustomFontFamily.entries.forEach { family ->
+                        val isSelected = selectedImported == null && family == defaultFamily
+                        val previewFamily = remember(family) {
+                            viewModel.getTypefaceForFamily(family)?.let { ComposeFontFamily(it) }
+                                ?: ComposeFontFamily.Default
+                        }
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                FontPreviewBadge(previewFamily = previewFamily, selected = isSelected)
+                            },
+                            text = {
+                                Text(
+                                    text = family.displayName,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                dropdownExpanded = false
+                                viewModel.updateDefaultFont(family, null)
+                            }
+                        )
+                    }
+
+                    if (uiState.importedFonts.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        uiState.importedFonts.forEach { imported ->
+                            val isSelected = selectedImported?.id == imported.id
+                            val previewFamily = remember(imported.id, imported.filePath) {
+                                viewModel.getTypefaceForImportedFont(imported.id)?.let { ComposeFontFamily(it) }
+                                    ?: ComposeFontFamily.Default
+                            }
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    FontPreviewBadge(previewFamily = previewFamily, selected = isSelected)
+                                },
+                                text = {
+                                    Text(
+                                        text = imported.displayName,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                trailingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    dropdownExpanded = false
+                                    viewModel.updateDefaultFont(CustomFontFamily.SYSTEM_DEFAULT, imported.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_fonts_imported_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${uiState.importedFonts.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                AnimatedVisibility(visible = feedbackMessage != null) {
+                    feedbackMessage?.let { msg ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (feedbackIsError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (feedbackIsError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (feedbackIsError) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (feedbackIsError) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.importedFonts.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_fonts_imported_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        uiState.importedFonts.forEach { imported ->
+                            val isDefault = selectedImported?.id == imported.id
+                            val previewFamily = remember(imported.id, imported.filePath) {
+                                viewModel.getTypefaceForImportedFont(imported.id)?.let { ComposeFontFamily(it) }
+                                    ?: ComposeFontFamily.Default
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isDefault) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isDefault) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.updateDefaultFont(CustomFontFamily.SYSTEM_DEFAULT, imported.id)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    FontPreviewBadge(
+                                        previewFamily = previewFamily,
+                                        selected = isDefault,
+                                        sizeDp = 36
+                                    )
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = imported.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                if (isDefault) R.string.settings_fonts_default_badge
+                                                else R.string.settings_fonts_set_default
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isDefault) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+
+                                    if (isDefault) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.deleteImportedFont(imported.id)
+                                            feedbackIsError = false
+                                            feedbackMessage = context.getString(
+                                                R.string.font_deleted_msg,
+                                                imported.displayName
+                                            )
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = stringResource(R.string.font_delete_action),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.font_import_action),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }

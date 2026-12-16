@@ -34,7 +34,8 @@ class TextLayoutEngine @Inject constructor(
         config: RenderConfig,
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
-        fontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS
+        fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+        importedFontId: String? = null
     ): LayoutResult {
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
@@ -43,9 +44,9 @@ class TextLayoutEngine @Inject constructor(
 
         val resolvedLang = language ?: Language.ENG
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily)
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
         }
-        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily)
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
 
         val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         val isVerticalLayout = when (config.direction) {
@@ -65,7 +66,7 @@ class TextLayoutEngine @Inject constructor(
 
         val minAllowedFontSize = max(11f, if (config.fontSizeMinimum > 0) config.fontSizeMinimum.toFloat() else 12f)
 
-        val useCharacterWrapping = !isVerticalLayout && isCharacterWrapFont(fontFamily)
+        val useCharacterWrapping = !isVerticalLayout && isCharacterWrapFont(fontFamily, importedFontId)
         val maxAllowedFontSize = computeMaxAllowedHorizontalFontSize(
             cleanText = cleanText,
             maxAvailableHeight = maxAvailableHeight,
@@ -102,7 +103,8 @@ class TextLayoutEngine @Inject constructor(
         config: RenderConfig,
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
-        fontFamily: CustomFontFamily = CustomFontFamily.WILD_WORDS
+        fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+        importedFontId: String? = null
     ): LayoutResult {
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
@@ -111,10 +113,10 @@ class TextLayoutEngine @Inject constructor(
 
         val resolvedLang = language ?: Language.ENG
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily)
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
             textSize = fontSize
         }
-        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily)
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
 
         val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         val isVerticalLayout = when (config.direction) {
@@ -271,8 +273,10 @@ class TextLayoutEngine @Inject constructor(
         private const val HARD_MIN_HORIZONTAL_FONT_SIZE = 6.0f
         internal const val LINE_HEIGHT_MULTIPLIER = 1.18f
 
-        internal fun isCharacterWrapFont(fontFamily: CustomFontFamily): Boolean =
-            fontFamily == CustomFontFamily.MANGO
+        internal fun isCharacterWrapFont(
+            fontFamily: CustomFontFamily,
+            importedFontId: String? = null
+        ): Boolean = importedFontId.isNullOrBlank() && fontFamily == CustomFontFamily.MANGO
 
         /**
          * Splits [text] strictly on explicit newline characters (`\n`), dropping blank lines.
