@@ -242,12 +242,14 @@
 
     <!-- Custom Fonts Settings -->
     <string name="settings_fonts_title">Fonts &amp; Typography</string>
-    <string name="settings_fonts_subtitle">Choose the default dialogue font or import your own .ttf / .otf files locally.</string>
     <string name="settings_fonts_default_label">Default Dialogue Font</string>
-    <string name="settings_fonts_imported_title">Imported Fonts</string>
-    <string name="settings_fonts_imported_empty">No custom fonts imported yet. Import .ttf or .otf files to use them here or in the bubble editor.</string>
+    <string name="settings_fonts_manage_title">Manage Custom Fonts</string>
+    <string name="settings_fonts_manage_subtitle">Import local .ttf or .otf fonts to use as defaults or per bubble.</string>
+    <string name="settings_fonts_manage_empty">No custom fonts imported</string>
+    <string name="settings_fonts_manage_count_one">1 custom font imported</string>
+    <string name="settings_fonts_manage_count_many">%1$d custom fonts imported</string>
+    <string name="settings_fonts_imported_empty">No custom fonts imported yet. Add .ttf or .otf files to use them as defaults or in the bubble editor.</string>
     <string name="settings_fonts_default_badge">DEFAULT</string>
-    <string name="settings_fonts_set_default">Set as default</string>
     <string name="font_import_action">Import Font (.ttf / .otf)</string>
     <string name="font_import_success_single">Imported %1$s</string>
     <string name="font_import_success_multi">Imported %1$d fonts</string>
