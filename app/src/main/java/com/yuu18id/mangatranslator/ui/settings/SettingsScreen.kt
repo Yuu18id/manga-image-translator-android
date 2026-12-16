@@ -136,14 +136,14 @@ fun SettingsScreen(
                 )
             }
 
-            // 2. AI Translation Engines & Dynamic API Models
+            // 2. Custom Fonts & Default Typography
+            CustomFontsSettingsSection(viewModel = viewModel, uiState = uiState)
+
+            // 3. AI Translation Engines & Dynamic API Models
             ApiKeysSettingsSection(viewModel = viewModel, uiState = uiState)
 
-            // 3. LLM Custom System Prompt
+            // 4. LLM Custom System Prompt
             CustomSystemPromptSection(viewModel = viewModel, uiState = uiState)
-
-            // 4. Custom Fonts & Default Typography
-            CustomFontsSettingsSection(viewModel = viewModel, uiState = uiState)
 
             // 5. Storage Management
             SettingsSection(
