@@ -32,13 +32,22 @@ object SecurityCrypto {
         val error: Throwable? = null
     )
 
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
+
     @Synchronized
     private fun getOrCreateSecretKey(forceRecreate: Boolean = false): SecretKey {
+        if (!forceRecreate) {
+            cachedSecretKey?.let { return it }
+        }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         if (!forceRecreate) {
             try {
                 val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-                if (existing != null) return existing
+                if (existing != null) {
+                    cachedSecretKey = existing
+                    return existing
+                }
             } catch (e: Throwable) {
                 android.util.Log.w("SecurityCrypto", "Existing key invalid or corrupted, recreating: ${e.message}")
                 try { keyStore.deleteEntry(KEY_ALIAS) } catch (_: Throwable) {}
@@ -55,7 +64,7 @@ object SecurityCrypto {
             .setKeySize(256)
             .build()
         keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+        return keyGenerator.generateKey().also { cachedSecretKey = it }
     }
 
     /**
@@ -84,6 +93,7 @@ object SecurityCrypto {
             val encrypted = ENCRYPTED_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
             EncryptionResult(result = encrypted, isEncrypted = true)
         } catch (e: Throwable) {
+            cachedSecretKey = null
             android.util.Log.e("SecurityCrypto", "Failed to encrypt secret via AndroidKeyStore: ${e.message}", e)
             EncryptionResult(result = plainText, isEncrypted = false, error = e)
         }
@@ -127,6 +137,7 @@ object SecurityCrypto {
             val plainBytes = cipher.doFinal(cipherText)
             String(plainBytes, Charsets.UTF_8)
         } catch (e: Throwable) {
+            cachedSecretKey = null
             android.util.Log.e("SecurityCrypto", "Failed to decrypt secret payload: ${e.message}", e)
             // Return empty string instead of leaking encrypted ciphertext as raw token
             ""

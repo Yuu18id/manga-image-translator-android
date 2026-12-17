@@ -57,6 +57,38 @@ object HayaiNaFlexProcessor {
 
     private val AUTO_PATCH_TIERS = intArrayOf(128, 192, 256, 384)
     private val SHAPE_REGEX = Regex("'shape'\\s*:\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)")
+    private val NORM_RGB_LUT = FloatArray(256) { it * (2.0f / 255.0f) - 1.0f }
+
+    class PosEmbeddingCache(
+        private val table: PosEmbeddingTable,
+        private val maxEntries: Int = 24
+    ) {
+        private val cache = object : LinkedHashMap<Int, FloatArray>(maxEntries + 1, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, FloatArray>?): Boolean {
+                return size > maxEntries
+            }
+        }
+
+        fun getOrCompute(nh: Int, nw: Int): FloatArray {
+            val key = (nh shl 16) or (nw and 0xFFFF)
+            synchronized(cache) {
+                cache[key]?.let { return it }
+            }
+            val computed = FloatArray(nh * nw * table.dim)
+            computeAntialiasedPosEmbeds(
+                posGrid = table.weights,
+                posSide = table.posSide,
+                dim = table.dim,
+                nh = nh,
+                nw = nw,
+                outBuffer = computed
+            )
+            synchronized(cache) {
+                cache[key] = computed
+            }
+            return computed
+        }
+    }
 
     fun parseConfigJson(jsonStr: String): Config {
         val obj = Json.parseToJsonElement(jsonStr).jsonObject
@@ -334,7 +366,7 @@ object HayaiNaFlexProcessor {
             "Image size ${width}x$height does not match patch grid ${nw}x$nh * $patchSize"
         }
         val patchDim = patchSize * patchSize * 3
-        val scale = 2.0f / 255.0f
+        val lut = NORM_RGB_LUT
 
         for (py in 0 until nh) {
             for (px in 0 until nw) {
@@ -346,12 +378,9 @@ object HayaiNaFlexProcessor {
                     val rowStart = (yBase + dy) * width + xBase
                     for (dx in 0 until patchSize) {
                         val color = argbPixels[rowStart + dx]
-                        val r = (color shr 16) and 0xFF
-                        val g = (color shr 8) and 0xFF
-                        val b = color and 0xFF
-                        outPatches[dstIdx++] = r * scale - 1.0f
-                        outPatches[dstIdx++] = g * scale - 1.0f
-                        outPatches[dstIdx++] = b * scale - 1.0f
+                        outPatches[dstIdx++] = lut[(color ushr 16) and 0xFF]
+                        outPatches[dstIdx++] = lut[(color ushr 8) and 0xFF]
+                        outPatches[dstIdx++] = lut[color and 0xFF]
                     }
                 }
             }

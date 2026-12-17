@@ -566,6 +566,25 @@ class BatchTranslationManager @Inject constructor(
                 initialProgress,
                 ""
             )
+            var lastServiceCompleted = initialCompletedCount
+            var lastServicePercent = (initialProgress * 100f).toInt()
+            var lastServiceMessage = ""
+
+            fun notifyServiceProgressIfChanged(completed: Int, overall: Float, message: String) {
+                val percent = (overall * 100f).toInt()
+                if (completed != lastServiceCompleted || percent != lastServicePercent || message != lastServiceMessage) {
+                    lastServiceCompleted = completed
+                    lastServicePercent = percent
+                    lastServiceMessage = message
+                    BatchTranslationService.updateProgress(
+                        context,
+                        completed,
+                        total,
+                        overall,
+                        message
+                    )
+                }
+            }
 
             try {
                 for (i in pagesToProcess.indices) {
@@ -594,13 +613,14 @@ class BatchTranslationManager @Inject constructor(
                     var diskCheckpoint: DiskPageCheckpoint? = null
                     var errorCheckpointBitmap: Bitmap? = null
                     try {
-                        originalBitmap = withContext(Dispatchers.IO) {
-                            decodeBitmapFromUri(Uri.parse(page.uriString))
+                        val (decodedBitmap, loadedCheckpoint) = withContext(Dispatchers.IO) {
+                            Pair(
+                                decodeBitmapFromUri(Uri.parse(page.uriString)),
+                                loadPageCheckpoint(page.id)
+                            )
                         }
-
-                        diskCheckpoint = withContext(Dispatchers.IO) {
-                            loadPageCheckpoint(page.id)
-                        }
+                        originalBitmap = decodedBitmap
+                        diskCheckpoint = loadedCheckpoint
 
                         val pipelineFlow: Flow<PipelineState> = if (diskCheckpoint != null) {
                             _uiState.update { current ->
@@ -659,7 +679,7 @@ class BatchTranslationManager @Inject constructor(
                         pipelineFlow.collect { pipelineState ->
                             when (pipelineState) {
                                 is PipelineState.Progress -> {
-                                    _uiState.update { current ->
+                                    val updatedState = _uiState.updateAndGet { current ->
                                         val updatedList = current.pages.toMutableList()
                                         updatedList[i] = updatedList[i].copy(
                                             currentStage = pipelineState.stage,
@@ -668,18 +688,16 @@ class BatchTranslationManager @Inject constructor(
                                         )
                                         val pageProgressContribution = pipelineState.progress / total.toFloat()
                                         val currentOverall = ((current.completedCount.toFloat() / total.toFloat()) + pageProgressContribution).coerceIn(0f, 1f)
-                                        BatchTranslationService.updateProgress(
-                                            context,
-                                            current.completedCount,
-                                            total,
-                                            currentOverall,
-                                            pipelineState.message
-                                        )
                                         current.copy(
                                             pages = updatedList,
                                             overallProgress = currentOverall
                                         )
                                     }
+                                    notifyServiceProgressIfChanged(
+                                        completed = updatedState.completedCount,
+                                        overall = updatedState.overallProgress,
+                                        message = pipelineState.message
+                                    )
                                 }
                                 is PipelineState.Completed -> {
                                     val result = pipelineState.result
@@ -700,7 +718,7 @@ class BatchTranslationManager @Inject constructor(
                                         }
                                     } catch (_: Throwable) {}
 
-                                    _uiState.update { current ->
+                                    val updatedState = _uiState.updateAndGet { current ->
                                         val updatedList = current.pages.toMutableList()
                                         val updatedCompleted = current.completedCount + 1
                                         val remainingFailedCount = updatedList.count { it.status == BatchPageStatus.FAILED }
@@ -712,13 +730,6 @@ class BatchTranslationManager @Inject constructor(
                                             resultPath = savedResultPath
                                         )
                                         val currentOverall = (updatedCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                        BatchTranslationService.updateProgress(
-                                            context,
-                                            updatedCompleted,
-                                            total,
-                                            currentOverall,
-                                            ""
-                                        )
                                         current.copy(
                                             pages = updatedList,
                                             completedCount = updatedCompleted,
@@ -726,6 +737,11 @@ class BatchTranslationManager @Inject constructor(
                                             overallProgress = currentOverall
                                         )
                                     }
+                                    notifyServiceProgressIfChanged(
+                                        completed = updatedState.completedCount,
+                                        overall = updatedState.overallProgress,
+                                        message = ""
+                                    )
                                 }
                                 is PipelineState.Error -> {
                                     val partialCheckpoint = pipelineState.checkpoint
@@ -773,8 +789,8 @@ class BatchTranslationManager @Inject constructor(
                             } catch (_: Throwable) {}
                         }
                         originalBitmap = null
-                        // Cooperative inter-page delay to yield CPU, facilitate GC, and avoid bursting cloud rate limits
-                        if (coroutineContext.isActive) {
+                        // Cooperative inter-page delay to avoid bursting cloud rate limits (not needed when offline/NONE)
+                        if (coroutineContext.isActive && config.translator.translatorType != TranslatorType.NONE) {
                             kotlinx.coroutines.delay(200L)
                         }
                     }

@@ -107,4 +107,18 @@ class HayaiTokenizerTest {
         assertFalse(HayaiTokenizer.isPunctuationToken(15994L, table)) // おはよう
         assertFalse(HayaiTokenizer.isPunctuationToken(2673L, table))  // 世界
     }
+
+    @Test
+    fun buildPunctuationTable_matchesPerTokenEvaluationAcrossEntireVocab() {
+        val file = resolveAssetTokenizerFile() ?: return
+        val table = HayaiTokenizer.parseVocabFromJsonString(file.readText(Charsets.UTF_8))
+        val cachedPunct = HayaiTokenizer.buildPunctuationTable(table)
+
+        assertEquals(table.size, cachedPunct.size)
+        for (id in table.indices) {
+            if (table[id] == null) continue
+            val expected = HayaiTokenizer.isPunctuationToken(id.toLong(), table)
+            assertEquals("Mismatch at token id=$id raw=${table[id]}", expected, cachedPunct[id])
+        }
+    }
 }

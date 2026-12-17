@@ -326,4 +326,13 @@ class HayaiOcrEngineTest {
 
         assertTrue("Active text box <= 26k px should run in crisp single pass, got ${chunks.size}", chunks.isEmpty())
     }
+
+    @Test
+    fun hasRepetitiveTokenLoop_catchesPeriod3CyclesWithoutFalsePositives() {
+        val threeCyclesOfThree = listOf(10L, 20L, 30L, 10L, 20L, 30L, 10L, 20L)
+        assertFalse(HayaiOcrEngine.hasRepetitiveTokenLoop(threeCyclesOfThree, 30L, isPunctuation = false))
+
+        val fourCyclesOfThree = listOf(10L, 20L, 30L, 10L, 20L, 30L, 10L, 20L, 30L, 10L, 20L)
+        assertTrue(HayaiOcrEngine.hasRepetitiveTokenLoop(fourCyclesOfThree, 30L, isPunctuation = false))
+    }
 }

@@ -536,10 +536,21 @@ class OcrPreProcessor @Inject constructor() {
         }
     }
 
-    private fun collectNeighborLeafBoxes(neighborBlocks: List<TextBlock>): List<BoxF> {
+    internal data class BlockCropResult(
+        val bitmap: Bitmap,
+        val cropRectInPage: IntBox?,
+        val isMaskCacheEligible: Boolean
+    )
+
+    private fun collectNeighborLeafBoxes(
+        neighborBlocks: List<TextBlock>,
+        excludeIndex: Int = -1
+    ): List<BoxF> {
         if (neighborBlocks.isEmpty()) return emptyList()
         val out = ArrayList<BoxF>(neighborBlocks.size)
-        for (nb in neighborBlocks) {
+        for (idx in neighborBlocks.indices) {
+            if (idx == excludeIndex) continue
+            val nb = neighborBlocks[idx]
             if (nb.isManualBounds || nb.lines.size <= 1 || nb.lines.all { it.isBlockLevel }) {
                 val r = nb.mergedBoundingBox()
                 out.add(BoxF(r.left, r.top, r.right, r.bottom))
@@ -608,14 +619,28 @@ class OcrPreProcessor @Inject constructor() {
         image: Bitmap,
         block: TextBlock,
         neighborBlocks: List<TextBlock> = emptyList()
-    ): Bitmap {
+    ): Bitmap = cropBlockWithMeta(image, block, neighborBlocks, excludeIndex = -1).bitmap
+
+    internal fun cropBlockWithMeta(
+        image: Bitmap,
+        block: TextBlock,
+        allBlocks: List<TextBlock>,
+        excludeIndex: Int
+    ): BlockCropResult {
         if (abs(block.angle) > 1.0f) {
-            return cropRotatedBlock(image, block, neighborBlocks)
+            val rotated = cropRotatedBlock(
+                image,
+                block,
+                if (excludeIndex in allBlocks.indices) allBlocks.filterIndexed { idx, _ -> idx != excludeIndex } else allBlocks
+            )
+            return BlockCropResult(rotated, cropRectInPage = null, isMaskCacheEligible = false)
         }
 
         val rect = block.mergedBoundingBox()
         val estFontSize = if (block.lines.isNotEmpty()) {
-            block.lines.map { it.estimateSingleLineThickness() }.average().toFloat()
+            var sum = 0f
+            for (line in block.lines) sum += line.estimateSingleLineThickness()
+            sum / block.lines.size
         } else {
             min(rect.width(), rect.height()) / max(1, block.lines.size)
         }
@@ -624,7 +649,7 @@ class OcrPreProcessor @Inject constructor() {
 
         val targetBox = BoxF(rect.left, rect.top, rect.right, rect.bottom)
         val targetLines = collectTargetLeafBoxes(block, rect)
-        val neighborBoxes = collectNeighborLeafBoxes(neighborBlocks)
+        val neighborBoxes = collectNeighborLeafBoxes(allBlocks, excludeIndex)
 
         val plan = buildNeighborCropPlan(
             target = targetBox,
@@ -639,11 +664,29 @@ class OcrPreProcessor @Inject constructor() {
         val cropW = plan.cropBox.width
         val cropH = plan.cropBox.height
         if (cropW <= 2 || cropH <= 2) {
-            return createWhiteEmptyCropBitmap()
+            return BlockCropResult(createWhiteEmptyCropBitmap(), cropRectInPage = null, isMaskCacheEligible = false)
         }
 
-        val rawCrop = Bitmap.createBitmap(image, plan.cropBox.left, plan.cropBox.top, cropW, cropH)
-        return applyNeighborPlanToBitmap(rawCrop, plan)
+        if (!plan.hasNeighborInteractions) {
+            val rawCrop = Bitmap.createBitmap(image, plan.cropBox.left, plan.cropBox.top, cropW, cropH)
+            return BlockCropResult(
+                bitmap = rawCrop,
+                cropRectInPage = plan.cropBox,
+                isMaskCacheEligible = true
+            )
+        }
+
+        // Fast single-allocation neighbor mask & trim directly from source image pixels
+        val pixels = IntArray(cropW * cropH)
+        image.getPixels(pixels, 0, cropW, plan.cropBox.left, plan.cropBox.top, cropW, cropH)
+        val trimmed = applyNeighborMasksAndTrim(pixels, cropW, cropH, plan)
+        val offset = trimmed.top * cropW + trimmed.left
+        val finalBmp = Bitmap.createBitmap(pixels, offset, cropW, trimmed.width, trimmed.height, Bitmap.Config.ARGB_8888)
+        return BlockCropResult(
+            bitmap = finalBmp,
+            cropRectInPage = null,
+            isMaskCacheEligible = false
+        )
     }
 
     fun cropLine(image: Bitmap, quad: Quadrilateral): Bitmap {

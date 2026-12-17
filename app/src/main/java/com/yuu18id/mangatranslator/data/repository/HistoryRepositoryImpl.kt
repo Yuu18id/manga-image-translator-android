@@ -15,6 +15,8 @@ import com.yuu18id.mangatranslator.domain.repository.FullHistoryRecord
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -70,33 +72,48 @@ class HistoryRepositoryImpl @Inject constructor(
         val entity = historyDao.getById(id) ?: return@withContext null
         val item = entity.toDomain()
 
-        val origBitmap = if (entity.thumbnailPath.isNotBlank() && File(entity.thumbnailPath).exists()) {
-            BitmapFactory.decodeFile(entity.thumbnailPath)
-        } else null
+        coroutineScope {
+            val origDeferred = async {
+                if (entity.thumbnailPath.isNotBlank() && File(entity.thumbnailPath).exists()) {
+                    BitmapFactory.decodeFile(entity.thumbnailPath)
+                } else null
+            }
 
-        val transBitmap = if (includeTranslatedBitmap && entity.resultPath.isNotBlank() && File(entity.resultPath).exists()) {
-            BitmapFactory.decodeFile(entity.resultPath)
-        } else null
+            val transDeferred = async {
+                if (includeTranslatedBitmap && entity.resultPath.isNotBlank() && File(entity.resultPath).exists()) {
+                    BitmapFactory.decodeFile(entity.resultPath)
+                } else null
+            }
 
-        val inpaintBitmap = if (!entity.inpaintedPath.isNullOrBlank() && File(entity.inpaintedPath).exists()) {
-            BitmapFactory.decodeFile(entity.inpaintedPath)
-        } else origBitmap
+            val inpaintDeferred = async {
+                if (!entity.inpaintedPath.isNullOrBlank() && File(entity.inpaintedPath).exists()) {
+                    BitmapFactory.decodeFile(entity.inpaintedPath)
+                } else null
+            }
 
-        val textBlocks = if (!entity.blocksJsonPath.isNullOrBlank() && File(entity.blocksJsonPath).exists()) {
-            runCatching {
-                val jsonStr = File(entity.blocksJsonPath).readText()
-                val dtos = json.decodeFromString<List<TextBlockDto>>(jsonStr)
-                dtos.map { it.toDomain() }
-            }.getOrDefault(emptyList())
-        } else emptyList()
+            val blocksDeferred = async {
+                if (!entity.blocksJsonPath.isNullOrBlank() && File(entity.blocksJsonPath).exists()) {
+                    runCatching {
+                        val jsonStr = File(entity.blocksJsonPath).readText()
+                        val dtos = json.decodeFromString<List<TextBlockDto>>(jsonStr)
+                        dtos.map { it.toDomain() }
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+            }
 
-        FullHistoryRecord(
-            item = item,
-            originalBitmap = origBitmap,
-            translatedBitmap = transBitmap,
-            inpaintedBitmap = inpaintBitmap,
-            textBlocks = textBlocks
-        )
+            val origBitmap = origDeferred.await()
+            val transBitmap = transDeferred.await()
+            val inpaintBitmap = inpaintDeferred.await() ?: origBitmap
+            val textBlocks = blocksDeferred.await()
+
+            FullHistoryRecord(
+                item = item,
+                originalBitmap = origBitmap,
+                translatedBitmap = transBitmap,
+                inpaintedBitmap = inpaintBitmap,
+                textBlocks = textBlocks
+            )
+        }
     }
 
     override suspend fun saveTranslation(
@@ -114,23 +131,33 @@ class HistoryRepositoryImpl @Inject constructor(
         var blocksFile: File? = null
 
         try {
-            saveBitmap(result.originalImage, origFile)
-            saveBitmap(result.translatedImage, transFile)
+            val (inpaintPath, blocksPath) = coroutineScope {
+                val origDeferred = async { saveBitmap(result.originalImage, origFile) }
+                val transDeferred = async { saveBitmap(result.translatedImage, transFile) }
 
-            val inpaintPath = if (result.inpaintedImage != null) {
-                File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
-                    inpaintFile = it
-                    saveBitmap(result.inpaintedImage, it)
-                }.absolutePath
-            } else null
+                val inpaintDeferred = result.inpaintedImage?.let { inpaintBmp ->
+                    val target = File(historyDir, buildHistoryImageFileName("inpaint", fileKey))
+                    inpaintFile = target
+                    async {
+                        saveBitmap(inpaintBmp, target)
+                        target.absolutePath
+                    }
+                }
 
-            val blocksPath = if (result.textBlocks.isNotEmpty()) {
-                File(historyDir, "blocks_${fileKey}.json").also {
-                    blocksFile = it
-                    val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
-                    it.writeText(json.encodeToString(dtos))
-                }.absolutePath
-            } else null
+                val blocksDeferred = if (result.textBlocks.isNotEmpty()) {
+                    val target = File(historyDir, "blocks_${fileKey}.json")
+                    blocksFile = target
+                    async {
+                        val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
+                        target.writeText(json.encodeToString(dtos))
+                        target.absolutePath
+                    }
+                } else null
+
+                origDeferred.await()
+                transDeferred.await()
+                Pair(inpaintDeferred?.await(), blocksDeferred?.await())
+            }
 
             val entity = TranslationHistoryEntity(
                 thumbnailPath = origFile.absolutePath,
@@ -174,29 +201,37 @@ class HistoryRepositoryImpl @Inject constructor(
 
         try {
             // 1. Write new files BEFORE touching existing files so failed writes never lose history
-            saveBitmap(result.translatedImage, newTransFile)
-
             val shouldWriteInpaint = result.inpaintedImage != null && (
                 replaceInpaintedImage ||
                     existing.inpaintedPath.isNullOrBlank() ||
                     !File(existing.inpaintedPath).exists()
                 )
-            val inpaintPath = if (shouldWriteInpaint) {
-                File(historyDir, buildHistoryImageFileName("inpaint", fileKey)).also {
-                    newInpaintFile = it
-                    saveBitmap(result.inpaintedImage!!, it)
-                }.absolutePath
-            } else {
-                existing.inpaintedPath
-            }
+            val (inpaintPath, blocksPath) = coroutineScope {
+                val transDeferred = async { saveBitmap(result.translatedImage, newTransFile) }
 
-            val blocksPath = if (result.textBlocks.isNotEmpty()) {
-                File(historyDir, "blocks_${fileKey}.json").also {
-                    newBlocksFile = it
-                    val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
-                    it.writeText(json.encodeToString(dtos))
-                }.absolutePath
-            } else null
+                val inpaintDeferred = if (shouldWriteInpaint) {
+                    val target = File(historyDir, buildHistoryImageFileName("inpaint", fileKey))
+                    newInpaintFile = target
+                    async {
+                        saveBitmap(result.inpaintedImage!!, target)
+                        target.absolutePath
+                    }
+                } else null
+
+                val blocksDeferred = if (result.textBlocks.isNotEmpty()) {
+                    val target = File(historyDir, "blocks_${fileKey}.json")
+                    newBlocksFile = target
+                    async {
+                        val dtos = result.textBlocks.map { block -> TextBlockDto.fromDomain(block) }
+                        target.writeText(json.encodeToString(dtos))
+                        target.absolutePath
+                    }
+                } else null
+
+                transDeferred.await()
+                val resolvedInpaintPath = inpaintDeferred?.await() ?: existing.inpaintedPath
+                Pair(resolvedInpaintPath, blocksDeferred?.await())
+            }
 
             // 2. Commit DB row pointing to the newly persisted files
             val updatedEntity = existing.copy(

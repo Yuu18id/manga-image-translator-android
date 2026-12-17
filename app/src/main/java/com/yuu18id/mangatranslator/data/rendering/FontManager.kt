@@ -10,10 +10,13 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,6 +35,15 @@ class FontManager @Inject constructor(
         internal const val MANGO_FALLBACK_ASSET_PATH = "fonts/YourHighschoolCrush-Regular.otf"
         private val CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         private val SUPPORTED_FONT_EXTENSIONS = setOf("ttf", "otf")
+        private val FILENAME_SANITIZE_REGEX = Regex("[\\\\/:*?\"<>|\\s]+")
+
+        private data class TypefaceCacheKey(
+            val hasCustomFont: Boolean,
+            val importedFontId: String?,
+            val isCjk: Boolean,
+            val fontFamily: CustomFontFamily,
+            val fontStyle: CustomFontStyle
+        )
 
         internal fun assetPathFor(fontFamily: CustomFontFamily): String? = when (fontFamily) {
             CustomFontFamily.SYSTEM_DEFAULT -> null
@@ -40,12 +52,13 @@ class FontManager @Inject constructor(
 
         internal fun sanitizeFontFileName(rawName: String): String {
             val base = rawName.trim()
-                .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+                .replace(FILENAME_SANITIZE_REGEX, "_")
                 .trim('_')
             return base.ifBlank { "custom_font" }
         }
     }
 
+    @Volatile
     private var customFont: Typeface? = null
 
     private val customFontsDir: File by lazy {
@@ -56,6 +69,13 @@ class FontManager @Inject constructor(
     val importedFonts: StateFlow<List<ImportedFontInfo>> = _importedFonts.asStateFlow()
 
     private val importedTypefaces = ConcurrentHashMap<String, Typeface>()
+    private val styledTypefaceCache = ConcurrentHashMap<TypefaceCacheKey, Typeface>()
+    private val refreshLock = Any()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val cjkBoldBaseTypeface: Typeface by lazy {
+        Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
 
     private val assetTypefaces: Map<CustomFontFamily, Lazy<Typeface?>> =
         CustomFontFamily.entries.associateWith { family ->
@@ -74,10 +94,12 @@ class FontManager @Inject constructor(
     private val assetCoverages = mutableMapOf<String, FontGlyphCoverage>()
 
     init {
-        refreshImportedFontsSync()
+        backgroundScope.launch {
+            refreshImportedFontsSync()
+        }
     }
 
-    private fun refreshImportedFontsSync(): List<ImportedFontInfo> {
+    private fun refreshImportedFontsSync(): List<ImportedFontInfo> = synchronized(refreshLock) {
         val dir = customFontsDir
         val files = dir.listFiles { file ->
             file.isFile &&
@@ -99,12 +121,7 @@ class FontManager @Inject constructor(
     }
 
     private fun readDisplayNameFromFile(file: File): String? {
-        return runCatching {
-            file.inputStream().use { input ->
-                val bytes = input.readBytes()
-                OpenTypeNameReader.readFamilyName(bytes)
-            }
-        }.getOrNull()
+        return OpenTypeNameReader.readFamilyName(file)
     }
 
     private fun loadAssetTypeface(displayName: String, path: String): Typeface? {
@@ -191,6 +208,7 @@ class FontManager @Inject constructor(
                     tempFile.delete()
                 }
                 importedTypefaces[targetFile.name] = loadedTypeface
+                styledTypefaceCache.clear()
                 imported.add(
                     ImportedFontInfo(
                         id = targetFile.name,
@@ -218,6 +236,7 @@ class FontManager @Inject constructor(
         if (fontId.isBlank() || File(fontId).name != fontId) return@withContext false
         val target = File(customFontsDir, fontId)
         importedTypefaces.remove(fontId)
+        styledTypefaceCache.clear()
         val deleted = !target.exists() || target.delete()
         refreshImportedFontsSync()
         deleted
@@ -290,11 +309,13 @@ class FontManager @Inject constructor(
     fun setCustomFont(file: File) {
         if (file.exists()) {
             customFont = Typeface.createFromFile(file)
+            styledTypefaceCache.clear()
         }
     }
 
     fun clearCustomFont() {
         customFont = null
+        styledTypefaceCache.clear()
     }
 
     fun getTypefaceForLanguage(
@@ -303,17 +324,38 @@ class FontManager @Inject constructor(
         fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
         importedFontId: String? = null
     ): Typeface {
-        val imported = getTypefaceForImportedFont(importedFontId)
-        val baseTypeface = customFont ?: imported ?: when (language) {
-            in CJK_LANGUAGES -> {
-                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            else -> {
-                getTypefaceForFamily(fontFamily) ?: Typeface.SANS_SERIF
+        val activeCustom = customFont
+        if (activeCustom != null) {
+            val key = TypefaceCacheKey(
+                hasCustomFont = true,
+                importedFontId = null,
+                isCjk = false,
+                fontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+                fontStyle = fontStyle
+            )
+            return styledTypefaceCache.getOrPut(key) {
+                Typeface.create(activeCustom, toTypefaceStyleFlag(fontStyle))
             }
         }
 
-        return Typeface.create(baseTypeface, toTypefaceStyleFlag(fontStyle))
+        val imported = getTypefaceForImportedFont(importedFontId)
+        val resolvedImportedId = if (imported != null) importedFontId?.trim() else null
+        val isCjk = language in CJK_LANGUAGES
+        val key = TypefaceCacheKey(
+            hasCustomFont = false,
+            importedFontId = resolvedImportedId,
+            isCjk = if (resolvedImportedId != null) false else isCjk,
+            fontFamily = if (resolvedImportedId != null || isCjk) CustomFontFamily.SYSTEM_DEFAULT else fontFamily,
+            fontStyle = fontStyle
+        )
+        return styledTypefaceCache.getOrPut(key) {
+            val baseTypeface = imported ?: if (isCjk) {
+                cjkBoldBaseTypeface
+            } else {
+                getTypefaceForFamily(fontFamily) ?: Typeface.SANS_SERIF
+            }
+            Typeface.create(baseTypeface, toTypefaceStyleFlag(fontStyle))
+        }
     }
 
     private fun toTypefaceStyleFlag(fontStyle: CustomFontStyle): Int = when (fontStyle) {

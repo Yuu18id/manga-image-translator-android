@@ -10,15 +10,20 @@ import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.opencv.android.Utils
+import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -139,19 +144,70 @@ class ComicTextMaskSegmenter @Inject constructor(
             }
             return count
         }
+
+        internal fun canReuseCachedMaskForRoi(
+            cachedCropRect: Rect,
+            boxBounds: RectF,
+            imageWidth: Int,
+            imageHeight: Int
+        ): Boolean {
+            if (cachedCropRect.width <= 0 || cachedCropRect.height <= 0 || imageWidth <= 0 || imageHeight <= 0) {
+                return false
+            }
+            val needLeft = (floor(boxBounds.left.toDouble()).toInt() - 2).coerceIn(0, imageWidth - 1)
+            val needTop = (floor(boxBounds.top.toDouble()).toInt() - 2).coerceIn(0, imageHeight - 1)
+            val needRight = (ceil(boxBounds.right.toDouble()).toInt() + 2).coerceIn(needLeft + 1, imageWidth)
+            val needBottom = (ceil(boxBounds.bottom.toDouble()).toInt() + 2).coerceIn(needTop + 1, imageHeight)
+
+            return cachedCropRect.x <= needLeft &&
+                cachedCropRect.y <= needTop &&
+                (cachedCropRect.x + cachedCropRect.width) >= needRight &&
+                (cachedCropRect.y + cachedCropRect.height) >= needBottom
+        }
     }
+
+    private data class CachedPageMask(
+        val cropRect: Rect,
+        val maskMat: Mat
+    )
+
+    private val cacheLock = Any()
+    private var cachedPageRef: WeakReference<Bitmap>? = null
+    private val cachedPageMasks = ArrayList<CachedPageMask>()
 
     private val inferenceMutex = Mutex()
     private val planeSize = INPUT_SIZE * INPUT_SIZE
     private val inputUint8Buffer = ByteBuffer.allocateDirect(3 * planeSize).order(ByteOrder.nativeOrder())
     private val planarInputBytes = ByteArray(3 * planeSize)
+    private var scaledRgbScratch = ByteArray(3 * planeSize)
     private val fullProbOutput = FloatArray(planeSize)
+    private var fullProbMat: Mat? = null
+
+    fun clearPageMaskCache(pageBitmap: Bitmap? = null) {
+        synchronized(cacheLock) {
+            val currentPage = cachedPageRef?.get()
+            if (pageBitmap == null || currentPage === pageBitmap || currentPage == null) {
+                for (entry in cachedPageMasks) {
+                    runCatching { entry.maskMat.release() }
+                }
+                cachedPageMasks.clear()
+                cachedPageRef = null
+            }
+        }
+    }
 
     /**
      * Segments text stroke pixels across an entire RGB crop [bitmap], returning a `CV_8UC1` binary mask
      * of identical dimensions (`0` or `255`), or `null` if the model is unavailable or finds no strokes.
+     *
+     * When [pageBitmap] and [cropRectInPage] are supplied, stores a cloned mask in the per-page cache so
+     * [MaskRefinement] can reuse it without running `comic_text_mask.onnx` a second time.
      */
-    suspend fun segmentBitmapMask(bitmap: Bitmap): Mat? {
+    suspend fun segmentBitmapMask(
+        bitmap: Bitmap,
+        pageBitmap: Bitmap? = null,
+        cropRectInPage: Rect? = null
+    ): Mat? {
         if (bitmap.isRecycled || bitmap.width <= 1 || bitmap.height <= 1) return null
         if (!modelManager.isModelAvailable(OnnxModelManager.ModelType.COMIC_TEXT_MASK)) {
             return null
@@ -167,10 +223,72 @@ class ComicTextMaskSegmenter @Inject constructor(
             }
             val fullRect = Rect(0, 0, bitmap.width, bitmap.height)
             val fullBounds = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
-            segmentMaskInRoi(rgb, fullBounds, fullRect)
+            val resultMask = segmentMaskInRoi(rgb, fullBounds, fullRect)
+            if (resultMask != null && pageBitmap != null && cropRectInPage != null &&
+                cropRectInPage.width == resultMask.cols() && cropRectInPage.height == resultMask.rows()
+            ) {
+                storeCachedMask(pageBitmap, cropRectInPage, resultMask)
+            }
+            resultMask
         } finally {
             rgba.release()
             rgb.release()
+        }
+    }
+
+    private fun storeCachedMask(pageBitmap: Bitmap, cropRect: Rect, maskMat: Mat) {
+        val cloned = maskMat.clone()
+        synchronized(cacheLock) {
+            if (cachedPageRef?.get() !== pageBitmap) {
+                for (entry in cachedPageMasks) {
+                    runCatching { entry.maskMat.release() }
+                }
+                cachedPageMasks.clear()
+                cachedPageRef = WeakReference(pageBitmap)
+            }
+            cachedPageMasks.add(CachedPageMask(Rect(cropRect.x, cropRect.y, cropRect.width, cropRect.height), cloned))
+        }
+    }
+
+    fun getCachedMaskInRoi(
+        pageBitmap: Bitmap?,
+        boxBounds: RectF,
+        roiRect: Rect,
+        imageWidth: Int,
+        imageHeight: Int
+    ): Mat? {
+        if (pageBitmap == null || roiRect.width <= 0 || roiRect.height <= 0) return null
+        synchronized(cacheLock) {
+            if (cachedPageRef?.get() !== pageBitmap) return null
+            val match = cachedPageMasks.firstOrNull { entry ->
+                canReuseCachedMaskForRoi(entry.cropRect, boxBounds, imageWidth, imageHeight)
+            } ?: return null
+
+            val interLeft = max(roiRect.x, match.cropRect.x)
+            val interTop = max(roiRect.y, match.cropRect.y)
+            val interRight = min(roiRect.x + roiRect.width, match.cropRect.x + match.cropRect.width)
+            val interBottom = min(roiRect.y + roiRect.height, match.cropRect.y + match.cropRect.height)
+            val interW = interRight - interLeft
+            val interH = interBottom - interTop
+            if (interW <= 0 || interH <= 0) return null
+
+            val outMask = Mat.zeros(roiRect.height, roiRect.width, CvType.CV_8UC1)
+            val srcSub = match.maskMat.submat(
+                Rect(interLeft - match.cropRect.x, interTop - match.cropRect.y, interW, interH)
+            )
+            val dstSub = outMask.submat(
+                Rect(interLeft - roiRect.x, interTop - roiRect.y, interW, interH)
+            )
+            return try {
+                srcSub.copyTo(dstSub)
+                outMask
+            } catch (t: Throwable) {
+                outMask.release()
+                null
+            } finally {
+                srcSub.release()
+                dstSub.release()
+            }
         }
     }
 
@@ -196,8 +314,8 @@ class ComicTextMaskSegmenter @Inject constructor(
         val letterbox = computeTopLeftLetterbox(cropWindow.width, cropWindow.height, INPUT_SIZE)
         val cropSub = srcRgb.submat(Rect(cropWindow.left, cropWindow.top, cropWindow.width, cropWindow.height))
         val resizedCrop = Mat()
-        val probSmallMat = Mat(letterbox.scaledHeight, letterbox.scaledWidth, CvType.CV_32FC1)
         val probCropMat = Mat()
+        var probSmallSub: Mat? = null
         var cropBinaryMask: Mat? = null
 
         try {
@@ -215,33 +333,33 @@ class ComicTextMaskSegmenter @Inject constructor(
                 interp
             )
 
-            val scaledRgbBytes = ByteArray(letterbox.scaledWidth * letterbox.scaledHeight * 3)
-            resizedCrop.get(0, 0, scaledRgbBytes)
-
-            val probPatch = inferenceMutex.withLock {
+            inferenceMutex.withLock {
+                val neededRgbBytes = letterbox.scaledWidth * letterbox.scaledHeight * 3
+                if (scaledRgbScratch.size < neededRgbBytes) {
+                    scaledRgbScratch = ByteArray(neededRgbBytes)
+                }
+                resizedCrop.get(0, 0, scaledRgbScratch)
                 packTopLeftLetterboxNchw(
-                    scaledRgbBytes = scaledRgbBytes,
+                    scaledRgbBytes = scaledRgbScratch,
                     scaledW = letterbox.scaledWidth,
                     scaledH = letterbox.scaledHeight
                 )
                 runSegmentationOnnx()
-                extractTopLeftProbPatch(
-                    fullProbMap = fullProbOutput,
-                    scaledWidth = letterbox.scaledWidth,
-                    scaledHeight = letterbox.scaledHeight,
-                    targetSize = INPUT_SIZE
+
+                val baseProbMat = fullProbMat ?: Mat(INPUT_SIZE, INPUT_SIZE, CvType.CV_32FC1).also {
+                    fullProbMat = it
+                }
+                baseProbMat.put(0, 0, fullProbOutput)
+                probSmallSub = baseProbMat.submat(0, letterbox.scaledHeight, 0, letterbox.scaledWidth)
+                Imgproc.resize(
+                    probSmallSub!!,
+                    probCropMat,
+                    Size(cropWindow.width.toDouble(), cropWindow.height.toDouble()),
+                    0.0,
+                    0.0,
+                    Imgproc.INTER_LINEAR
                 )
             }
-
-            probSmallMat.put(0, 0, probPatch)
-            Imgproc.resize(
-                probSmallMat,
-                probCropMat,
-                Size(cropWindow.width.toDouble(), cropWindow.height.toDouble()),
-                0.0,
-                0.0,
-                Imgproc.INTER_LINEAR
-            )
 
             val localRoiX = (roiRect.x - cropWindow.left).coerceIn(0, max(0, cropWindow.width - 1))
             val localRoiY = (roiRect.y - cropWindow.top).coerceIn(0, max(0, cropWindow.height - 1))
@@ -250,30 +368,30 @@ class ComicTextMaskSegmenter @Inject constructor(
             if (localRoiW <= 0 || localRoiH <= 0) return null
 
             val probRoiMat = probCropMat.submat(Rect(localRoiX, localRoiY, localRoiW, localRoiH))
+            val binaryRoi = Mat()
             try {
-                val roiFloats = FloatArray(localRoiW * localRoiH)
-                probRoiMat.get(0, 0, roiFloats)
-
-                var binaryBytes = binarizeProbPatch(roiFloats, DEFAULT_PROB_THRESHOLD)
-                if (countNonZeroBytes(binaryBytes) < MIN_MASK_PIXELS) {
-                    val softBytes = binarizeProbPatch(roiFloats, SOFT_FALLBACK_PROB_THRESHOLD)
-                    if (countNonZeroBytes(softBytes) >= MIN_MASK_PIXELS) {
-                        binaryBytes = softBytes
-                    } else {
+                Core.compare(probRoiMat, Scalar(DEFAULT_PROB_THRESHOLD.toDouble()), binaryRoi, Core.CMP_GT)
+                if (Core.countNonZero(binaryRoi) < MIN_MASK_PIXELS) {
+                    Core.compare(probRoiMat, Scalar(SOFT_FALLBACK_PROB_THRESHOLD.toDouble()), binaryRoi, Core.CMP_GT)
+                    if (Core.countNonZero(binaryRoi) < MIN_MASK_PIXELS) {
                         return null
                     }
                 }
 
-                cropBinaryMask = Mat(roiRect.height, roiRect.width, CvType.CV_8UC1)
-                cropBinaryMask.setTo(org.opencv.core.Scalar(0.0))
-                val targetSub = cropBinaryMask.submat(Rect(0, 0, localRoiW, localRoiH))
-                try {
-                    targetSub.put(0, 0, binaryBytes)
-                } finally {
-                    targetSub.release()
+                if (localRoiW == roiRect.width && localRoiH == roiRect.height) {
+                    cropBinaryMask = binaryRoi.clone()
+                } else {
+                    cropBinaryMask = Mat.zeros(roiRect.height, roiRect.width, CvType.CV_8UC1)
+                    val targetSub = cropBinaryMask!!.submat(Rect(0, 0, localRoiW, localRoiH))
+                    try {
+                        binaryRoi.copyTo(targetSub)
+                    } finally {
+                        targetSub.release()
+                    }
                 }
                 return cropBinaryMask.also { cropBinaryMask = null }
             } finally {
+                binaryRoi.release()
                 probRoiMat.release()
             }
         } catch (t: Throwable) {
@@ -282,7 +400,7 @@ class ComicTextMaskSegmenter @Inject constructor(
         } finally {
             cropSub.release()
             resizedCrop.release()
-            probSmallMat.release()
+            probSmallSub?.release()
             probCropMat.release()
             cropBinaryMask?.release()
         }
@@ -313,25 +431,27 @@ class ComicTextMaskSegmenter @Inject constructor(
     }
 
     private fun runSegmentationOnnx() {
-        val session = modelManager.createSession(OnnxModelManager.ModelType.COMIC_TEXT_MASK, useNnapi = false)
-        val env = modelManager.ortEnvironment
-        val inputName = session.inputNames.firstOrNull() ?: "image"
+        modelManager.acquireSession(OnnxModelManager.ModelType.COMIC_TEXT_MASK, useNnapi = false).use { sessionLease ->
+            val session = sessionLease.session
+            val env = modelManager.ortEnvironment
+            val inputName = session.inputNames.firstOrNull() ?: "image"
 
-        var inputTensor: OnnxTensor? = null
-        var result: OrtSession.Result? = null
-        try {
-            inputTensor = OnnxTensor.createTensor(
-                env,
-                inputUint8Buffer,
-                longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong()),
-                OnnxJavaType.UINT8
-            )
-            result = session.run(mapOf(inputName to inputTensor))
-            val probTensor = (result.get("prob").orElse(result[0])) as OnnxTensor
-            probTensor.floatBuffer.get(fullProbOutput)
-        } finally {
-            result?.close()
-            inputTensor?.close()
+            var inputTensor: OnnxTensor? = null
+            var result: OrtSession.Result? = null
+            try {
+                inputTensor = OnnxTensor.createTensor(
+                    env,
+                    inputUint8Buffer,
+                    longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong()),
+                    OnnxJavaType.UINT8
+                )
+                result = session.run(mapOf(inputName to inputTensor))
+                val probTensor = (result.get("prob").orElse(result[0])) as OnnxTensor
+                probTensor.floatBuffer.get(fullProbOutput)
+            } finally {
+                result?.close()
+                inputTensor?.close()
+            }
         }
     }
 }

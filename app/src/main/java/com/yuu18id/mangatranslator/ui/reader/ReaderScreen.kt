@@ -347,14 +347,16 @@ fun ReaderScreen(
                         uiState.translatedImagePath?.let { path ->
                             val file = File(path)
                             if (file.exists()) {
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/*"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    clipData = android.content.ClipData.newRawUri(null, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching {
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/*"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        clipData = android.content.ClipData.newRawUri(null, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.action_share)))
                                 }
-                                context.startActivity(Intent.createChooser(intent, context.getString(R.string.action_share)))
                             }
                         }
                     }) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,11 +43,18 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val HistoryDateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+private fun formatHistoryDate(timestampMs: Long, locale: Locale): String {
+    val formatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", locale)
+    return Instant.ofEpochMilli(timestampMs)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .format(formatter)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -434,8 +442,9 @@ fun GallerySingleCard(
     onReTranslate: () -> Unit,
     onSave: () -> Unit = {}
 ) {
-    val dateString = remember(item.timestamp) {
-        HistoryDateFormat.format(Date(item.timestamp))
+    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
+    val dateString = remember(item.timestamp, locale) {
+        formatHistoryDate(item.timestamp, locale)
     }
 
     Card(
@@ -581,8 +590,9 @@ fun GalleryAlbumCard(
     onRename: () -> Unit = {},
     onSave: () -> Unit = {}
 ) {
-    val dateString = remember(album.timestamp) {
-        HistoryDateFormat.format(Date(album.timestamp))
+    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
+    val dateString = remember(album.timestamp, locale) {
+        formatHistoryDate(album.timestamp, locale)
     }
 
     Card(

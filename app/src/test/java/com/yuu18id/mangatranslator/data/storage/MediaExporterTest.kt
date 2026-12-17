@@ -14,6 +14,14 @@ class MediaExporterTest {
     }
 
     @Test
+    fun testSanitizeFolderNameBlocksDirectoryTraversalDots() {
+        assertEquals("", MediaExporter.sanitizeFolderName("."))
+        assertEquals("", MediaExporter.sanitizeFolderName(".."))
+        assertEquals("", MediaExporter.sanitizeFolderName("..."))
+        assertEquals("Vol. 1", MediaExporter.sanitizeFolderName("Vol. 1"))
+    }
+
+    @Test
     fun testSanitizeFileNamePreservesValidExtension() {
         val name = "page_001.webp"
         val sanitized = MediaExporter.sanitizeFileName(name)

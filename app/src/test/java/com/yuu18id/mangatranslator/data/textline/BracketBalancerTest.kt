@@ -54,4 +54,11 @@ class BracketBalancerTest {
         val input = "Just standard dialogue with no brackets."
         assertEquals("Just standard dialogue with no brackets.", balancer.balance(input))
     }
+
+    @Test
+    fun testEmptyAndMixedBrackets() {
+        assertEquals("", balancer.balance(""))
+        assertEquals("【『{hello}』】", balancer.balance("【『{hello"))
+        assertEquals("hello", balancer.balance("】）)hello]}"))
+    }
 }

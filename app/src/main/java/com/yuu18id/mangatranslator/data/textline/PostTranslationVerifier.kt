@@ -9,6 +9,10 @@ data class VerificationResult(val isValid: Boolean, val reason: String? = null)
 @Singleton
 class PostTranslationVerifier @Inject constructor() {
 
+    companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
+    }
+
     fun verify(originalText: String, translatedText: String, targetLang: Language): VerificationResult {
         if (translatedText.isBlank()) {
             return VerificationResult(false, "Translated text is empty")
@@ -30,24 +34,48 @@ class PostTranslationVerifier @Inject constructor() {
     }
 
     private fun hasRepetitiveLoops(text: String): Boolean {
-        val rawWords = text.split("\\s+".toRegex()).filter { it.isNotBlank() }
+        val rawWords = text.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         if (rawWords.size <= 10) return false
 
-        val normalizedWords = rawWords.map { it.lowercase().filter { c -> c.isLetterOrDigit() } }.filter { it.isNotBlank() }
+        val normalizedWords = ArrayList<String>(rawWords.size)
+        for (w in rawWords) {
+            val sb = StringBuilder(w.length)
+            for (c in w) {
+                if (c.isLetterOrDigit()) sb.append(c.lowercaseChar())
+            }
+            if (sb.isNotEmpty()) normalizedWords.add(sb.toString())
+        }
         if (normalizedWords.size <= 10) return false
 
         // Manga laughter, crying, screams, chants (e.g. "ha ha ha...", "no no no...") use <= 2 unique words
-        if (normalizedWords.distinct().size <= 2) {
+        var unique1: String? = null
+        var unique2: String? = null
+        var moreThanTwoUnique = false
+        for (w in normalizedWords) {
+            if (unique1 == null) {
+                unique1 = w
+            } else if (w != unique1) {
+                if (unique2 == null) {
+                    unique2 = w
+                } else if (w != unique2) {
+                    moreThanTwoUnique = true
+                    break
+                }
+            }
+        }
+        if (!moreThanTwoUnique) {
             return false
         }
 
         // Check for runaway multi-word phrase loops (distinct multi-word phrase repeated >= 4 times)
         for (i in 0..normalizedWords.size - 3) {
-            val phrase = normalizedWords.subList(i, i + 3)
+            val w0 = normalizedWords[i]
+            val w1 = normalizedWords[i + 1]
+            val w2 = normalizedWords[i + 2]
             // Skip single-token repetitions like "ha ha ha" inside a phrase
-            if (phrase.distinct().size <= 1) continue
+            if (w0 == w1 && w1 == w2) continue
 
-            val occurrences = countNonOverlappingPhrase(normalizedWords, phrase)
+            val occurrences = countNonOverlappingPhrase3(normalizedWords, w0, w1, w2)
             if (occurrences >= 4) {
                 return true
             }
@@ -55,13 +83,14 @@ class PostTranslationVerifier @Inject constructor() {
         return false
     }
 
-    private fun countNonOverlappingPhrase(words: List<String>, phrase: List<String>): Int {
+    private fun countNonOverlappingPhrase3(words: List<String>, p0: String, p1: String, p2: String): Int {
         var count = 0
         var i = 0
-        while (i <= words.size - phrase.size) {
-            if (words.subList(i, i + phrase.size) == phrase) {
+        val limit = words.size - 3
+        while (i <= limit) {
+            if (words[i] == p0 && words[i + 1] == p1 && words[i + 2] == p2) {
                 count++
-                i += phrase.size
+                i += 3
             } else {
                 i++
             }

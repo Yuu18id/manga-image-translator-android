@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,10 +36,18 @@ import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import java.io.File
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.*
 
-private val RecentDateFormat = SimpleDateFormat("dd MMM", Locale.getDefault())
+private fun formatRecentDate(timestampMs: Long, locale: Locale): String {
+    val formatter = DateTimeFormatter.ofPattern("dd MMM", locale)
+    return Instant.ofEpochMilli(timestampMs)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .format(formatter)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -344,8 +353,9 @@ fun RecentHighlightCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val dateText = remember(group.timestamp) {
-        RecentDateFormat.format(Date(group.timestamp))
+    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
+    val dateText = remember(group.timestamp, locale) {
+        formatRecentDate(group.timestamp, locale)
     }
     val imagePath = group.coverPath
 

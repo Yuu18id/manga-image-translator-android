@@ -144,6 +144,43 @@ class HayaiTokenizer @Inject constructor(
             return String(bytes.toByteArray(), Charsets.UTF_8).trim()
         }
 
+        internal fun buildPunctuationTable(idToToken: Array<String?>): BooleanArray {
+            if (idToToken.isEmpty()) return BooleanArray(0)
+            val table = BooleanArray(idToToken.size)
+            for (idx in idToToken.indices) {
+                val raw = idToToken[idx] ?: continue
+                if (raw in SPECIAL_TOKEN_STRINGS) {
+                    table[idx] = true
+                    continue
+                }
+                val bytes = ByteArrayOutputStream(raw.length * 2)
+                for (ch in raw) {
+                    val b = charToByte(ch)
+                    if (b >= 0) {
+                        bytes.write(b)
+                    } else {
+                        bytes.write(ch.toString().toByteArray(Charsets.UTF_8))
+                    }
+                }
+                val decoded = String(bytes.toByteArray(), Charsets.UTF_8).trim()
+                table[idx] = isDecodedPunctuationOrEmpty(decoded)
+            }
+            return table
+        }
+
+        private fun isDecodedPunctuationOrEmpty(decoded: String): Boolean {
+            if (decoded.isEmpty()) return true
+            for (c in decoded) {
+                when (c) {
+                    '…', '・', '.', '･', '°', '。', '·', '、', ',', '!', '！', '?', '？',
+                    ':', '：', ';', '；', '-', '—', '–', '~', '～', '「', '」', '『', '』',
+                    '（', '）', '(', ')', '[', ']', '/', '|', ' ' -> continue
+                    else -> return false
+                }
+            }
+            return true
+        }
+
         internal fun isPunctuationToken(
             tokenId: Long,
             idToToken: Array<String?>,
@@ -168,21 +205,15 @@ class HayaiTokenizer @Inject constructor(
                 padTokenId = padTokenId,
                 unkTokenId = unkTokenId
             )
-            if (decoded.isEmpty()) return true
-            for (c in decoded) {
-                when (c) {
-                    '…', '・', '.', '･', '°', '。', '·', '、', ',', '!', '！', '?', '？',
-                    ':', '：', ';', '；', '-', '—', '–', '~', '～', '「', '」', '『', '』',
-                    '（', '）', '(', ')', '[', ']', '/', '|', ' ' -> continue
-                    else -> return false
-                }
-            }
-            return true
+            return isDecodedPunctuationOrEmpty(decoded)
         }
     }
 
     @Volatile
     private var idToToken: Array<String?> = emptyArray()
+
+    @Volatile
+    private var punctuationTable: BooleanArray = BooleanArray(0)
 
     @Synchronized
     fun ensureLoaded() {
@@ -194,7 +225,9 @@ class HayaiTokenizer @Inject constructor(
 
             if (stream != null) {
                 val jsonText = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                idToToken = parseVocabFromJsonString(jsonText)
+                val parsed = parseVocabFromJsonString(jsonText)
+                punctuationTable = buildPunctuationTable(parsed)
+                idToToken = parsed
                 Log.i(TAG, "✓ HayaiTokenizer loaded ${idToToken.size} ByteLevel BPE tokens")
             } else {
                 Log.w(TAG, "⚠ $TOKENIZER_FILENAME not found in assets or model storage")
@@ -230,13 +263,11 @@ class HayaiTokenizer @Inject constructor(
         unkTokenId: Long = DEFAULT_UNK_TOKEN_ID
     ): Boolean {
         ensureLoaded()
-        return isPunctuationToken(
-            tokenId = tokenId,
-            idToToken = idToToken,
-            bosTokenId = bosTokenId,
-            eosTokenId = eosTokenId,
-            padTokenId = padTokenId,
-            unkTokenId = unkTokenId
-        )
+        if (tokenId == bosTokenId || tokenId == eosTokenId || tokenId == padTokenId || tokenId == unkTokenId || tokenId in LEGACY_SPECIAL_IDS) {
+            return true
+        }
+        val idx = tokenId.toInt()
+        val table = punctuationTable
+        return idx in table.indices && table[idx]
     }
 }

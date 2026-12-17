@@ -135,18 +135,23 @@ class FontFallbackTest {
             .firstOrNull { java.io.File(it, "fonts/Mango.otf").exists() }
             ?: error("Could not locate app assets directory")
 
-        val mangoBytes = java.io.File(assetsRoot, "fonts/Mango.otf").readBytes()
-        val crushBytes = java.io.File(assetsRoot, "fonts/YourHighschoolCrush-Regular.otf").readBytes()
+        val mangoFile = java.io.File(assetsRoot, "fonts/Mango.otf")
+        val crushFile = java.io.File(assetsRoot, "fonts/YourHighschoolCrush-Regular.otf")
+        val mangoBytes = mangoFile.readBytes()
+        val crushBytes = crushFile.readBytes()
 
         assertTrue(OpenTypeNameReader.isValidSfntHeader(mangoBytes))
         assertTrue(OpenTypeNameReader.isValidSfntHeader(crushBytes))
         assertEquals("Mango", OpenTypeNameReader.readFamilyName(mangoBytes))
+        assertEquals(OpenTypeNameReader.readFamilyName(mangoBytes), OpenTypeNameReader.readFamilyName(mangoFile))
         assertFalse(OpenTypeNameReader.readFamilyName(crushBytes).isNullOrBlank())
+        assertEquals(OpenTypeNameReader.readFamilyName(crushBytes), OpenTypeNameReader.readFamilyName(crushFile))
 
         assertFalse(OpenTypeNameReader.isValidSfntHeader(ByteArray(0)))
         assertFalse(OpenTypeNameReader.isValidSfntHeader("not a font file".toByteArray()))
         assertNull(OpenTypeNameReader.readFamilyName("not a font file".toByteArray()))
         assertNull(OpenTypeNameReader.readFamilyName(ByteArray(32)))
+        assertNull(OpenTypeNameReader.readFamilyName(java.io.File(assetsRoot, "fonts/does_not_exist.otf")))
     }
 
     @Test

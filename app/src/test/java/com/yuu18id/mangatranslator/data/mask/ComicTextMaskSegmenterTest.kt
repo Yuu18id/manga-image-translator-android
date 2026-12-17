@@ -2,8 +2,10 @@ package com.yuu18id.mangatranslator.data.mask
 
 import android.graphics.RectF
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.opencv.core.Rect as CvRect
 import org.opencv.core.Rect
 
 class ComicTextMaskSegmenterTest {
@@ -81,5 +83,42 @@ class ComicTextMaskSegmenterTest {
 
         val softMask = ComicTextMaskSegmenter.binarizeProbPatch(patch, ComicTextMaskSegmenter.SOFT_FALLBACK_PROB_THRESHOLD)
         assertEquals(2, ComicTextMaskSegmenter.countNonZeroBytes(softMask))
+    }
+
+    @Test
+    fun canReuseCachedMaskForRoi_validatesPaddedContainment() {
+        val box = RectF(50f, 60f, 150f, 200f)
+        assertTrue(
+            ComicTextMaskSegmenter.canReuseCachedMaskForRoi(
+                cachedCropRect = CvRect(40, 50, 130, 170),
+                boxBounds = box,
+                imageWidth = 400,
+                imageHeight = 400
+            )
+        )
+        assertTrue(
+            ComicTextMaskSegmenter.canReuseCachedMaskForRoi(
+                cachedCropRect = CvRect(48, 58, 104, 144),
+                boxBounds = box,
+                imageWidth = 400,
+                imageHeight = 400
+            )
+        )
+        assertFalse(
+            ComicTextMaskSegmenter.canReuseCachedMaskForRoi(
+                cachedCropRect = CvRect(50, 58, 104, 144),
+                boxBounds = box,
+                imageWidth = 400,
+                imageHeight = 400
+            )
+        )
+        assertFalse(
+            ComicTextMaskSegmenter.canReuseCachedMaskForRoi(
+                cachedCropRect = CvRect(0, 0, 0, 100),
+                boxBounds = box,
+                imageWidth = 400,
+                imageHeight = 400
+            )
+        )
     }
 }

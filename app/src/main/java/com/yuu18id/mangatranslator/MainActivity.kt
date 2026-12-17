@@ -19,6 +19,7 @@ import com.yuu18id.mangatranslator.ui.navigation.AppNavigation
 import com.yuu18id.mangatranslator.ui.theme.MangaTranslatorTheme
 import androidx.compose.runtime.mutableStateOf
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -27,7 +28,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { /* Result handled */ }
 
-    private val sharedImageUriState = mutableStateOf<Uri?>(null)
+    private val sharedImageRequestState = mutableStateOf<Pair<Uri, Long>?>(null)
+    private var nextShareToken = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +43,11 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigation(initialImageUri = sharedImageUriState.value)
+                    val shareReq = sharedImageRequestState.value
+                    AppNavigation(
+                        initialImageUri = shareReq?.first,
+                        initialShareToken = shareReq?.second ?: 0L
+                    )
                 }
             }
         }
@@ -55,8 +61,34 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
-            val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            sharedImageUriState.value = uri
+            val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+            val protectedDirs = listOfNotNull(filesDir, cacheDir, dataDir)
+            if (isSafeExternalShareUri(uri, protectedDirs)) {
+                sharedImageRequestState.value = uri to (++nextShareToken)
+            }
+        }
+    }
+
+    companion object {
+        internal fun isSafeExternalShareUri(uri: Uri, appProtectedDirs: List<File>): Boolean {
+            return isSafeExternalShareTarget(uri.scheme, uri.path, appProtectedDirs)
+        }
+
+        internal fun isSafeExternalShareTarget(
+            scheme: String?,
+            rawPath: String?,
+            appProtectedDirs: List<File>
+        ): Boolean {
+            val cleanScheme = scheme?.lowercase() ?: return false
+            if (cleanScheme == "content") return true
+            if (cleanScheme != "file") return false
+
+            val path = rawPath ?: return false
+            val canonicalPath = runCatching { File(path).canonicalPath }.getOrNull() ?: return false
+            return appProtectedDirs.none { dir ->
+                val protectedPath = runCatching { dir.canonicalPath }.getOrNull() ?: return@none false
+                canonicalPath == protectedPath || canonicalPath.startsWith(protectedPath + File.separator)
+            }
         }
     }
 

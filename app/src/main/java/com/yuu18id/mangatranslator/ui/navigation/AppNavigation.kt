@@ -47,7 +47,10 @@ sealed class Screen(val route: String) {
 }
 
 @Composable
-fun AppNavigation(initialImageUri: android.net.Uri? = null) {
+fun AppNavigation(
+    initialImageUri: android.net.Uri? = null,
+    initialShareToken: Long = 0L
+) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -59,7 +62,7 @@ fun AppNavigation(initialImageUri: android.net.Uri? = null) {
 
     val startDestination = Screen.Home.route
 
-    androidx.compose.runtime.LaunchedEffect(initialImageUri) {
+    androidx.compose.runtime.LaunchedEffect(initialImageUri, initialShareToken) {
         if (initialImageUri != null) {
             navController.navigate(Screen.Translate.createRoute(initialImageUri.toString())) {
                 launchSingleTop = true

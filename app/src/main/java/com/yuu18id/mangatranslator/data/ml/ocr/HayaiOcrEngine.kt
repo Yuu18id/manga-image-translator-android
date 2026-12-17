@@ -70,6 +70,7 @@ class HayaiOcrEngine @Inject constructor(
         private const val MIN_BAND_THICKNESS_FOR_SPLIT_PX = 12
         private const val MIN_AXIS_ASPECT_FOR_SPLIT = 1.6f
         private const val DENSE_CHUNK_MAX_PATCHES = 384
+        private val DEFAULT_COLORS = TextColor(intArrayOf(0, 0, 0), intArrayOf(255, 255, 255))
 
         private val mutex = Mutex()
 
@@ -136,30 +137,43 @@ class HayaiOcrEngine @Inject constructor(
             nextTokenId: Long,
             isPunctuation: Boolean
         ): Boolean {
+            val size = generatedTokenIds.size
             val singleThreshold = if (isPunctuation) 14 else 6
-            if (generatedTokenIds.size >= singleThreshold &&
-                generatedTokenIds.takeLast(singleThreshold).all { it == nextTokenId }
-            ) {
-                return true
+            if (size >= singleThreshold) {
+                var allSame = true
+                for (i in (size - singleThreshold) until size) {
+                    if (generatedTokenIds[i] != nextTokenId) {
+                        allSame = false
+                        break
+                    }
+                }
+                if (allSame) return true
             }
 
-            val candidateList = generatedTokenIds + nextTokenId
-            if (candidateList.size >= 8) {
-                val last8 = candidateList.takeLast(8)
-                if (last8[0] == last8[2] && last8[2] == last8[4] && last8[4] == last8[6] &&
-                    last8[1] == last8[3] && last8[3] == last8[5] && last8[5] == last8[7] &&
-                    last8[0] != last8[1]
+            val totalLen = size + 1
+            fun tokenAt(idx: Int): Long = if (idx < size) generatedTokenIds[idx] else nextTokenId
+
+            if (totalLen >= 8) {
+                val base = totalLen - 8
+                val a = tokenAt(base)
+                val b = tokenAt(base + 1)
+                if (a != b &&
+                    tokenAt(base + 2) == a && tokenAt(base + 4) == a && tokenAt(base + 6) == a &&
+                    tokenAt(base + 3) == b && tokenAt(base + 5) == b && tokenAt(base + 7) == b
                 ) {
                     return true
                 }
             }
 
-            if (candidateList.size >= 12) {
-                val last12 = candidateList.takeLast(12)
-                if (last12[0] == last12[3] && last12[3] == last12[6] && last12[6] == last12[9] &&
-                    last12[1] == last12[4] && last12[4] == last12[7] && last12[7] == last12[10] &&
-                    last12[2] == last12[5] && last12[5] == last12[8] && last12[8] == last12[11] &&
-                    (last12[0] != last12[1] || last12[1] != last12[2])
+            if (totalLen >= 12) {
+                val base = totalLen - 12
+                val c0 = tokenAt(base)
+                val c1 = tokenAt(base + 1)
+                val c2 = tokenAt(base + 2)
+                if ((c0 != c1 || c1 != c2) &&
+                    tokenAt(base + 3) == c0 && tokenAt(base + 6) == c0 && tokenAt(base + 9) == c0 &&
+                    tokenAt(base + 4) == c1 && tokenAt(base + 7) == c1 && tokenAt(base + 10) == c1 &&
+                    tokenAt(base + 5) == c2 && tokenAt(base + 8) == c2 && tokenAt(base + 11) == c2
                 ) {
                     return true
                 }
@@ -495,6 +509,8 @@ class HayaiOcrEngine @Inject constructor(
     @Volatile
     private var posEmbedTable: HayaiNaFlexProcessor.PosEmbeddingTable? = null
 
+    private val sharedWorkspace = HayaiWorkspace()
+
     @Synchronized
     private fun ensureMetadataLoaded(): Pair<HayaiNaFlexProcessor.Config, HayaiNaFlexProcessor.PosEmbeddingTable> {
         val existingCfg = onnxConfig
@@ -539,49 +555,53 @@ class HayaiOcrEngine @Inject constructor(
 
         mutex.withLock {
             val env = modelManager.ortEnvironment
-            val prefillSession = modelManager.createSession(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL, useNnapi = false)
-            val decoderSession = modelManager.createSession(OnnxModelManager.ModelType.HAYAI_OCR_DECODER, useNnapi = false)
+            modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL, useNnapi = false).use { prefillLease ->
+                modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_DECODER, useNnapi = false).use { decoderLease ->
+                    val prefillSession = prefillLease.session
+                    val decoderSession = decoderLease.session
 
-            val outRegions = ArrayList<Quadrilateral>(textRegions.size)
-            val workspace = HayaiWorkspace()
+                    val outRegions = ArrayList<Quadrilateral>(textRegions.size)
+                    val workspace = sharedWorkspace
 
-            for (region in textRegions) {
-                val crop = preProcessor.cropLine(image, region)
-                if (crop.width < 8 || crop.height < 8) {
-                    outRegions.add(region.copy(text = "", prob = 0f))
-                    if (!crop.isRecycled) crop.recycle()
-                    continue
-                }
+                    for (region in textRegions) {
+                        val crop = preProcessor.cropLine(image, region)
+                        if (crop.width < 8 || crop.height < 8) {
+                            outRegions.add(region.copy(text = "", prob = 0f))
+                            if (!crop.isRecycled) crop.recycle()
+                            continue
+                        }
 
-                try {
-                    val (recognizedText, colors) = decodeCrop(
-                        crop = crop,
-                        meta = meta,
-                        posTable = posTable,
-                        env = env,
-                        prefillSession = prefillSession,
-                        decoderSession = decoderSession,
-                        workspace = workspace
-                    )
-                    outRegions.add(
-                        region.copy(
-                            text = recognizedText,
-                            prob = 0.96f,
-                            fgColor = colors.fg,
-                            bgColor = colors.bg
-                        )
-                    )
-                    Log.d(TAG, "   [Hayai-OCR] cropSize=${crop.width}x${crop.height} => \"$recognizedText\"")
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Log.e(TAG, "❌ Hayai-OCR failed on crop: ${e.message}", e)
-                    outRegions.add(region.copy(text = "", prob = 0f))
-                } finally {
-                    if (!crop.isRecycled) crop.recycle()
+                        try {
+                            val (recognizedText, colors) = decodeCrop(
+                                crop = crop,
+                                meta = meta,
+                                posTable = posTable,
+                                env = env,
+                                prefillSession = prefillSession,
+                                decoderSession = decoderSession,
+                                workspace = workspace
+                            )
+                            outRegions.add(
+                                region.copy(
+                                    text = recognizedText,
+                                    prob = 0.96f,
+                                    fgColor = colors.fg,
+                                    bgColor = colors.bg
+                                )
+                            )
+                            Log.d(TAG, "   [Hayai-OCR] cropSize=${crop.width}x${crop.height} => \"$recognizedText\"")
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            Log.e(TAG, "❌ Hayai-OCR failed on crop: ${e.message}", e)
+                            outRegions.add(region.copy(text = "", prob = 0f))
+                        } finally {
+                            if (!crop.isRecycled) crop.recycle()
+                        }
+                    }
+
+                    outRegions
                 }
             }
-
-            outRegions
         }
     }
 
@@ -598,12 +618,15 @@ class HayaiOcrEngine @Inject constructor(
         val (meta, posTable) = ensureMetadataLoaded()
 
         mutex.withLock {
+            roiMaskSegmenter.clearPageMaskCache()
             val env = modelManager.ortEnvironment
-            val prefillSession = modelManager.createSession(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL, useNnapi = false)
-            val decoderSession = modelManager.createSession(OnnxModelManager.ModelType.HAYAI_OCR_DECODER, useNnapi = false)
+            modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL, useNnapi = false).use { prefillLease ->
+                modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_DECODER, useNnapi = false).use { decoderLease ->
+                    val prefillSession = prefillLease.session
+                    val decoderSession = decoderLease.session
 
-            val outBlocks = ArrayList<TextBlock>(blocks.size)
-            val workspace = HayaiWorkspace()
+                    val outBlocks = ArrayList<TextBlock>(blocks.size)
+                    val workspace = sharedWorkspace
 
             for ((blockIdx, block) in blocks.withIndex()) {
                 if (isExtremeDenseBlock(block)) {
@@ -623,12 +646,8 @@ class HayaiOcrEngine @Inject constructor(
                     continue
                 }
 
-                val neighborBlocks = if (blocks.size > 1) {
-                    blocks.filterIndexed { idx, _ -> idx != blockIdx }
-                } else {
-                    emptyList()
-                }
-                val crop = preProcessor.cropBlock(image, block, neighborBlocks)
+                val cropMeta = preProcessor.cropBlockWithMeta(image, block, blocks, excludeIndex = blockIdx)
+                val crop = cropMeta.bitmap
                 if (crop.width < 8 || crop.height < 8) {
                     outBlocks.add(block.copy(text = ""))
                     if (!crop.isRecycled) crop.recycle()
@@ -637,8 +656,16 @@ class HayaiOcrEngine @Inject constructor(
 
                 try {
                     val denseMerged = if (block.lines.size < 5) {
+                        val cacheRect = if (cropMeta.isMaskCacheEligible && cropMeta.cropRectInPage != null) {
+                            val r = cropMeta.cropRectInPage
+                            org.opencv.core.Rect(r.left, r.top, r.width, r.height)
+                        } else {
+                            null
+                        }
                         tryDecodeDenseSingleBlock(
                             crop = crop,
+                            pageBitmap = image,
+                            cropRectInPage = cacheRect,
                             hintIsVertical = block.isVertical,
                             meta = meta,
                             posTable = posTable,
@@ -707,6 +734,8 @@ class HayaiOcrEngine @Inject constructor(
             }
 
             outBlocks
+                }
+            }
         }
     }
 
@@ -723,6 +752,8 @@ class HayaiOcrEngine @Inject constructor(
 
     private suspend fun tryDecodeDenseSingleBlock(
         crop: Bitmap,
+        pageBitmap: Bitmap,
+        cropRectInPage: org.opencv.core.Rect?,
         hintIsVertical: Boolean,
         meta: HayaiNaFlexProcessor.Config,
         posTable: HayaiNaFlexProcessor.PosEmbeddingTable,
@@ -736,7 +767,11 @@ class HayaiOcrEngine @Inject constructor(
             return null
         }
 
-        val maskMat = roiMaskSegmenter.segmentBitmapMask(crop) ?: return null
+        val maskMat = roiMaskSegmenter.segmentBitmapMask(
+            bitmap = crop,
+            pageBitmap = pageBitmap,
+            cropRectInPage = cropRectInPage
+        ) ?: return null
         val rowSumMat = Mat()
         val colSumMat = Mat()
         val chunks = try {
@@ -782,7 +817,8 @@ class HayaiOcrEngine @Inject constructor(
                     prefillSession = prefillSession,
                     decoderSession = decoderSession,
                     workspace = workspace,
-                    minMaxPatches = DENSE_CHUNK_MAX_PATCHES
+                    minMaxPatches = DENSE_CHUNK_MAX_PATCHES,
+                    extractColors = (firstValidColors == null)
                 )
                 if (firstValidColors == null) firstValidColors = colors
                 val trimmed = txt.trim()
@@ -876,7 +912,8 @@ class HayaiOcrEngine @Inject constructor(
         prefillSession: OrtSession,
         decoderSession: OrtSession,
         workspace: HayaiWorkspace,
-        minMaxPatches: Int = 0
+        minMaxPatches: Int = 0,
+        extractColors: Boolean = true
     ): Pair<String, TextColor> {
         val patchSel = HayaiNaFlexProcessor.selectBestMaxPatches(
             height = crop.height,
@@ -902,8 +939,9 @@ class HayaiOcrEngine @Inject constructor(
         val patchDim = meta.patchSize * meta.patchSize * 3
         val totalPatchFloats = nKeep * patchDim
 
+        val cropSameAsTarget = (crop.width == target.targetWidth && crop.height == target.targetHeight)
         val scaledPixels = workspace.ensureScaledPixels(target.targetWidth * target.targetHeight)
-        if (crop.width == target.targetWidth && crop.height == target.targetHeight) {
+        if (cropSameAsTarget) {
             crop.getPixels(scaledPixels, 0, target.targetWidth, 0, 0, target.targetWidth, target.targetHeight)
         } else {
             val scaledBmp = Bitmap.createScaledBitmap(crop, target.targetWidth, target.targetHeight, true)
@@ -932,19 +970,15 @@ class HayaiOcrEngine @Inject constructor(
         pixelValuesBuf.put(pixelValuesArr, 0, totalPatchFloats)
         pixelValuesBuf.flip()
 
+        val validPosFloats = nh * nw * posTable.dim
         val posEmbedsFloats = nKeep * posTable.dim
-        val posEmbedsArr = workspace.ensurePosEmbedsArray(posEmbedsFloats)
-        HayaiNaFlexProcessor.computeAntialiasedPosEmbeds(
-            posGrid = posTable.weights,
-            posSide = posTable.posSide,
-            dim = posTable.dim,
-            nh = nh,
-            nw = nw,
-            outBuffer = posEmbedsArr
-        )
+        val posEmbedsArr = workspace.ensurePosEmbedCache(posTable).getOrCompute(nh, nw)
         val posEmbedsBuf = workspace.ensurePosEmbedsBuffer(posEmbedsFloats)
         posEmbedsBuf.clear()
-        posEmbedsBuf.put(posEmbedsArr, 0, posEmbedsFloats)
+        posEmbedsBuf.put(posEmbedsArr, 0, validPosFloats)
+        for (padIdx in validPosFloats until posEmbedsFloats) {
+            posEmbedsBuf.put(0f)
+        }
         posEmbedsBuf.flip()
 
         val lVis = ((nh + 1) / 2) * ((nw + 1) / 2)
@@ -1111,7 +1145,14 @@ class HayaiOcrEngine @Inject constructor(
                 eosTokenId = meta.eosTokenId,
                 padTokenId = meta.padTokenId
             )
-            val colors = colorExtractor.extractColorsFromBitmap(crop)
+            val colors = when {
+                !extractColors -> DEFAULT_COLORS
+                cropSameAsTarget -> colorExtractor.extractColorsFromArgbPixels(
+                    scaledPixels,
+                    target.targetWidth * target.targetHeight
+                )
+                else -> colorExtractor.extractColorsFromBitmap(crop)
+            }
             return Pair(recognizedText, colors)
         } finally {
             activeCacheResult?.close()
@@ -1122,13 +1163,23 @@ class HayaiOcrEngine @Inject constructor(
         private var scaledPixels: IntArray = IntArray(0)
         private var pixelValuesArr: FloatArray = FloatArray(0)
         private var pixelValuesBuf: FloatBuffer? = null
-        private var posEmbedsArr: FloatArray = FloatArray(0)
         private var posEmbedsBuf: FloatBuffer? = null
+        private var posEmbedCache: HayaiNaFlexProcessor.PosEmbeddingCache? = null
+        private var cachedPosTableRef: HayaiNaFlexProcessor.PosEmbeddingTable? = null
         private var lVisArangeBuf: LongBuffer? = null
         private var visValidScratch: LongArray = LongArray(0)
         private var pastMaskArr: LongArray = LongArray(0)
         private var pastMaskBuf: LongBuffer? = null
         private var logitsRow: FloatArray? = null
+
+        fun ensurePosEmbedCache(table: HayaiNaFlexProcessor.PosEmbeddingTable): HayaiNaFlexProcessor.PosEmbeddingCache {
+            val existing = posEmbedCache
+            if (existing != null && cachedPosTableRef === table) return existing
+            return HayaiNaFlexProcessor.PosEmbeddingCache(table).also {
+                posEmbedCache = it
+                cachedPosTableRef = table
+            }
+        }
 
         val spatialShapesBuffer: LongBuffer = ByteBuffer.allocateDirect(2 * 8)
             .order(ByteOrder.nativeOrder())
@@ -1163,11 +1214,6 @@ class HayaiOcrEngine @Inject constructor(
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
                 .also { pixelValuesBuf = it }
-        }
-
-        fun ensurePosEmbedsArray(size: Int): FloatArray {
-            if (posEmbedsArr.size >= size) return posEmbedsArr
-            return FloatArray(size).also { posEmbedsArr = it }
         }
 
         fun ensurePosEmbedsBuffer(size: Int): FloatBuffer {

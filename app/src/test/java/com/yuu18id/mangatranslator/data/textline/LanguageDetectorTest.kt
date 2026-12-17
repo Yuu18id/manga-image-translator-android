@@ -61,4 +61,13 @@ class LanguageDetectorTest {
         assertFalse(detector.isAlreadyTargetLanguage("Hello world", Language.JPN))
         assertTrue(detector.isAlreadyTargetLanguage("こんにちは", Language.JPN))
     }
+
+    @Test
+    fun testDetectUnicodeScriptsKatakanaMixedAndSupplementary() {
+        assertEquals(Language.JPN, detector.detectScript("カタカナテスト"))
+        assertEquals(Language.JPN, detector.detectScript("東京タワー"))
+        assertEquals(Language.JPN, detector.detectScript("한글と日本語の混在"))
+        assertEquals(Language.KOR, detector.detectScript("한글漢字テスト".replace("テスト", "")))
+        assertNull(detector.detectScript("「……！？」"))
+    }
 }

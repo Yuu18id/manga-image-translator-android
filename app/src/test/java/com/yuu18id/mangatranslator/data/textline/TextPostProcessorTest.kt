@@ -51,4 +51,15 @@ class TextPostProcessorTest {
         org.junit.Assert.assertFalse(TextPostProcessor.isDotsOnlyOrEmpty("Wait..."))
         org.junit.Assert.assertFalse(TextPostProcessor.isDotsOnlyOrEmpty("123"))
     }
+
+    @Test
+    fun testProcessTextFastPathAndWhitespaceNormalization() {
+        assertEquals("", TextPostProcessor.processText(""))
+        assertEquals("   ", TextPostProcessor.processText("   "))
+        assertEquals("Hello world!", TextPostProcessor.processText("Hello world!"))
+        assertEquals("Hello ♥ world", TextPostProcessor.processText("Hello ♥ world"))
+        assertEquals("Line1\nLine2", TextPostProcessor.processText("Line1\nLine2"))
+        assertEquals("Hello world!", TextPostProcessor.processText("  Hello\t\t world!  "))
+        assertEquals("Love ♥!", TextPostProcessor.processText("Love \u200B\u2665\uFE0F!"))
+    }
 }

@@ -32,9 +32,9 @@ class MediaExporter @Inject constructor(
         }
 
         try {
-            val relativeSubPath = if (!subFolder.isNullOrBlank()) {
-                val sanitized = sanitizeFolderName(subFolder)
-                "Pictures/MangaTranslator/$sanitized"
+            val sanitizedSubFolder = if (!subFolder.isNullOrBlank()) sanitizeFolderName(subFolder) else ""
+            val relativeSubPath = if (sanitizedSubFolder.isNotEmpty()) {
+                "Pictures/MangaTranslator/$sanitizedSubFolder"
             } else {
                 "Pictures/MangaTranslator"
             }
@@ -100,6 +100,9 @@ class MediaExporter @Inject constructor(
                     if (!exists()) mkdirs()
                 }
                 val destFile = File(targetDir, sanitizedFileName)
+                if (destFile.canonicalFile.parentFile != targetDir.canonicalFile) {
+                    return@withContext Result.failure(SecurityException("Invalid export destination path"))
+                }
 
                 FileInputStream(file).use { input ->
                     FileOutputStream(destFile).use { output ->
@@ -142,7 +145,8 @@ class MediaExporter @Inject constructor(
         }
 
         fun sanitizeFolderName(name: String): String {
-            return name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+            val sanitized = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+            return if (sanitized.isEmpty() || sanitized.all { it == '.' }) "" else sanitized
         }
 
         fun sanitizeFileName(name: String, sourceFilePath: String? = null): String {

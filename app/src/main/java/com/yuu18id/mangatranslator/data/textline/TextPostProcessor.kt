@@ -53,6 +53,17 @@ class TextPostProcessor @Inject constructor() {
             return hasDot
         }
 
+        private fun isSpecialHeartOrInvisibleChar(c: Char): Boolean {
+            if (c.isSurrogate()) return true
+            return when (c) {
+                '♡', '❤', '❥', '❣', '❦', '❧',
+                '\u2619', '\uFE0E', '\uFE0F',
+                '\u200B', '\u200C', '\u200D',
+                '\uFEFF', '\u00AD' -> true
+                else -> false
+            }
+        }
+
         /**
          * Static helper to process translated manga text:
          * Replaces all colored/API heart emojis and symbols (including ♡ U+2661, ❤ U+2764, etc.)
@@ -60,6 +71,39 @@ class TextPostProcessor @Inject constructor() {
          */
         fun processText(translatedText: String, originalText: String = ""): String {
             if (translatedText.isBlank()) return translatedText
+
+            val len = translatedText.length
+            var hasSpecialChar = false
+            var needsSpaceCollapse = translatedText[0].isWhitespace() || translatedText[len - 1].isWhitespace()
+            var prevHorizontalSpace = false
+
+            for (i in 0 until len) {
+                val c = translatedText[i]
+                if (!hasSpecialChar && isSpecialHeartOrInvisibleChar(c)) {
+                    hasSpecialChar = true
+                }
+                if (!needsSpaceCollapse) {
+                    if (c == '\t') {
+                        needsSpaceCollapse = true
+                    } else if (c == ' ') {
+                        if (prevHorizontalSpace) {
+                            needsSpaceCollapse = true
+                        }
+                        prevHorizontalSpace = true
+                    } else {
+                        prevHorizontalSpace = false
+                    }
+                }
+                if (hasSpecialChar && needsSpaceCollapse) break
+            }
+
+            if (!hasSpecialChar) {
+                return if (needsSpaceCollapse) {
+                    MULTI_SPACE_REGEX.replace(translatedText, " ").trim()
+                } else {
+                    translatedText
+                }
+            }
 
             var result = translatedText
 

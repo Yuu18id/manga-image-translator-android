@@ -42,15 +42,15 @@ object NetworkModule {
 
         // Enforce HTTPS for all public internet traffic while permitting cleartext HTTP
         // strictly for local self-hosted models (Ollama, LM Studio on localhost / LAN IPs).
+        // Registered as both an application and network interceptor so redirects cannot downgrade
+        // public HTTPS requests to cleartext HTTP or SSRF into private/localhost targets.
         val cleartextSecurityInterceptor = okhttp3.Interceptor { chain ->
-            val request = chain.request()
-            val url = request.url
-            if (url.scheme == "http" && !isLocalOrPrivateHost(url.host)) {
-                throw java.io.IOException(
-                    "Cleartext HTTP traffic to public host '${url.host}' is not permitted. Please use HTTPS."
-                )
+            val currentUrl = chain.request().url
+            val initialUrl = chain.call().request().url
+            validateRequestOrRedirect(initialUrl, currentUrl)?.let { reason ->
+                throw java.io.IOException(reason)
             }
-            chain.proceed(request)
+            chain.proceed(chain.request())
         }
 
         // Intelligent retry with exponential backoff for HTTP 429 (Too Many Requests),
@@ -102,15 +102,37 @@ object NetworkModule {
             .retryOnConnectionFailure(true)
             .addInterceptor(cleartextSecurityInterceptor)
             .addInterceptor(rateLimitRetryInterceptor)
+            .addNetworkInterceptor(cleartextSecurityInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
     }
 
+    internal fun validateRequestOrRedirect(
+        initialUrl: okhttp3.HttpUrl,
+        currentUrl: okhttp3.HttpUrl
+    ): String? {
+        if (currentUrl.scheme == "http" && !isLocalOrPrivateHost(currentUrl.host)) {
+            return "Cleartext HTTP traffic to public host '${currentUrl.host}' is not permitted. Please use HTTPS."
+        }
+        val initialIsLocal = isLocalOrPrivateHost(initialUrl.host)
+        val sameHost = initialUrl.host.equals(currentUrl.host, ignoreCase = true)
+        if (!initialIsLocal && !sameHost && (currentUrl.scheme == "http" || isLocalOrPrivateHost(currentUrl.host))) {
+            return "Redirect from public host to private or cleartext target '${currentUrl.host}' is not permitted."
+        }
+        return null
+    }
+
     internal fun isLocalOrPrivateHost(host: String): Boolean {
-        if (host.equals("localhost", ignoreCase = true) || host == "127.0.0.1" || host == "10.0.2.2" || host == "::1" || host == "[::1]") {
+        val normalized = host.trim().trimEnd('.').removeSurrounding("[", "]")
+        if (normalized.isEmpty()) return false
+        if (normalized.equals("localhost", ignoreCase = true) ||
+            normalized == "127.0.0.1" ||
+            normalized == "10.0.2.2" ||
+            normalized == "::1"
+        ) {
             return true
         }
-        val parts = host.split(".")
+        val parts = normalized.split(".")
         if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
             val first = parts[0].toInt()
             val second = parts[1].toInt()

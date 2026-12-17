@@ -1,7 +1,9 @@
 package com.yuu18id.mangatranslator.data.rendering
 
 import android.graphics.Typeface
+import java.io.File
 import java.io.InputStream
+import java.io.RandomAccessFile
 
 /**
  * Immutable Unicode code-point coverage set extracted from an OpenType/TrueType `cmap` table.
@@ -267,6 +269,53 @@ object OpenTypeNameReader {
             version == SFNT_TYP1
     }
 
+    /**
+     * Reads only the SFNT header, table directory, and `'name'` table slice from [file]
+     * so scanning large font files does not allocate or read the entire font binary into RAM.
+     */
+    fun readFamilyName(file: File): String? {
+        return runCatching {
+            val fileLen = file.length()
+            if (fileLen < 12L) return null
+            RandomAccessFile(file, "r").use { raf ->
+                val header = ByteArray(12)
+                raf.readFully(header)
+                if (!isValidSfntHeader(header)) return null
+
+                val numTables = readU16(header, 4)
+                val dirSize = (numTables * 16).coerceAtMost((fileLen - 12L).toInt().coerceAtLeast(0))
+                if (dirSize <= 0) return null
+                val dirBytes = ByteArray(dirSize)
+                raf.readFully(dirBytes)
+
+                var nameOffset = -1L
+                var nameLength = 0
+                val tableEntries = dirSize / 16
+                for (i in 0 until tableEntries) {
+                    val rec = i * 16
+                    if (readI32(dirBytes, rec) == TAG_NAME) {
+                        nameOffset = readU32(dirBytes, rec + 8)
+                        nameLength = readU32(dirBytes, rec + 12).toInt().coerceAtLeast(0)
+                        break
+                    }
+                }
+                if (nameOffset < 0L || nameOffset + 6L > fileLen) return null
+
+                val readableLen = minOf(
+                    maxOf(nameLength.toLong(), 6L),
+                    fileLen - nameOffset,
+                    1024L * 1024L
+                ).toInt()
+                if (readableLen < 6) return null
+
+                val nameBytes = ByteArray(readableLen)
+                raf.seek(nameOffset)
+                raf.readFully(nameBytes)
+                parseNameTable(nameBytes, baseOffset = 0, totalLimit = readableLen)
+            }
+        }.getOrNull()
+    }
+
     fun readFamilyName(bytes: ByteArray): String? {
         if (!isValidSfntHeader(bytes)) return null
         val numTables = readU16(bytes, 4)
@@ -283,17 +332,22 @@ object OpenTypeNameReader {
         }
         if (nameOffset < 0 || nameOffset + 6 > bytes.size) return null
         val tableEnd = minOf(bytes.size, nameOffset + maxOf(nameLength, 6))
-        val count = readU16(bytes, nameOffset + 2)
-        val stringOffset = readU16(bytes, nameOffset + 4)
-        val storageStart = nameOffset + stringOffset
-        if (storageStart < nameOffset || storageStart > tableEnd) return null
+        return parseNameTable(bytes, baseOffset = nameOffset, totalLimit = tableEnd)
+    }
+
+    private fun parseNameTable(bytes: ByteArray, baseOffset: Int, totalLimit: Int): String? {
+        if (baseOffset + 6 > totalLimit) return null
+        val count = readU16(bytes, baseOffset + 2)
+        val stringOffset = readU16(bytes, baseOffset + 4)
+        val storageStart = baseOffset + stringOffset
+        if (storageStart < baseOffset || storageStart > totalLimit) return null
 
         var bestText: String? = null
         var bestScore = -1
 
         for (i in 0 until count) {
-            val rec = nameOffset + 6 + i * 12
-            if (rec + 12 > tableEnd) break
+            val rec = baseOffset + 6 + i * 12
+            if (rec + 12 > totalLimit) break
             val platformId = readU16(bytes, rec)
             val nameId = readU16(bytes, rec + 6)
             if (nameId != 1 && nameId != 16) continue
@@ -304,16 +358,12 @@ object OpenTypeNameReader {
             if (len <= 0 || start < storageStart || end > bytes.size) continue
 
             val decoded = runCatching {
-                val slice = bytes.copyOfRange(start, end)
-                if (platformId == 0 || platformId == 3) {
-                    String(slice, Charsets.UTF_16BE)
-                } else {
-                    String(slice, Charsets.ISO_8859_1)
-                }
+                val charset = if (platformId == 0 || platformId == 3) Charsets.UTF_16BE else Charsets.ISO_8859_1
+                String(bytes, start, len, charset)
             }.getOrNull()
                 ?.replace("\r", " ")
                 ?.replace("\n", " ")
-                ?.replace(Regex("[\\u0000-\\u001F]"), "")
+                ?.replace(CONTROL_CHARS_REGEX, "")
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: continue
@@ -333,6 +383,8 @@ object OpenTypeNameReader {
         }
         return bestText
     }
+
+    private val CONTROL_CHARS_REGEX = Regex("[\\u0000-\\u001F]")
 
     private fun readU16(bytes: ByteArray, offset: Int): Int {
         return ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)

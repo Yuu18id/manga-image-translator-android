@@ -48,7 +48,7 @@ class TextLayoutEngine @Inject constructor(
         }
         val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
 
-        val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+        val isCJK = language != null && language in CJK_LANGUAGES
         val isVerticalLayout = when (config.direction) {
             TextDirection.HORIZONTAL -> false
             TextDirection.VERTICAL -> true
@@ -118,7 +118,7 @@ class TextLayoutEngine @Inject constructor(
         }
         val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
 
-        val isCJK = language in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+        val isCJK = language != null && language in CJK_LANGUAGES
         val isVerticalLayout = when (config.direction) {
             TextDirection.HORIZONTAL -> false
             TextDirection.VERTICAL -> true
@@ -270,8 +270,30 @@ class TextLayoutEngine @Inject constructor(
 
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         private const val HARD_MIN_HORIZONTAL_FONT_SIZE = 6.0f
         internal const val LINE_HEIGHT_MULTIPLIER = 1.18f
+
+        private class PreparsedWord(
+            val word: String,
+            val spacedWord: String,
+            val isCjk: Boolean
+        )
+
+        private fun preparseParagraphs(text: String): List<List<PreparsedWord>> {
+            val rawParagraphs = text.split("\n")
+            val result = ArrayList<List<PreparsedWord>>(rawParagraphs.size)
+            for (paragraph in rawParagraphs) {
+                val words = paragraph.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+                if (words.isEmpty()) continue
+                val prepared = ArrayList<PreparsedWord>(words.size)
+                for (w in words) {
+                    prepared.add(PreparsedWord(word = w, spacedWord = " $w", isCjk = containsCjkScript(w)))
+                }
+                result.add(prepared)
+            }
+            return result
+        }
 
         internal fun isCharacterWrapFont(
             fontFamily: CustomFontFamily,
@@ -341,12 +363,18 @@ class TextLayoutEngine @Inject constructor(
             measureAtFontSize: (line: String, fontSize: Float) -> Float
         ): LayoutResult {
             val allowedMaxWidth = maxWidth * 1.05f
+            val preparedExplicitLines = if (useCharacterWrapping) splitExplicitLines(text) else null
+            val preparedParagraphs = if (useCharacterWrapping) null else preparseParagraphs(text)
 
             fun evaluateAt(size: Float): LayoutResult {
                 val wrapped = if (useCharacterWrapping) {
-                    wrapCharacterLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
+                    wrapPreparedCharacterLines(preparedExplicitLines!!, text, maxWidth) { line ->
+                        measureAtFontSize(line, size)
+                    }
                 } else {
-                    wrapHorizontalLines(text, maxWidth) { line -> measureAtFontSize(line, size) }
+                    wrapPreparedHorizontalLines(preparedParagraphs!!, text, maxWidth) { line ->
+                        measureAtFontSize(line, size)
+                    }
                 }
                 val lineSpacing = size * LINE_HEIGHT_MULTIPLIER
                 val totalH = wrapped.size * lineSpacing
@@ -399,8 +427,16 @@ class TextLayoutEngine @Inject constructor(
             maxSpan: Float,
             measureWidth: (String) -> Float
         ): List<String> {
+            return wrapPreparedCharacterLines(splitExplicitLines(text), text, maxSpan, measureWidth)
+        }
+
+        private fun wrapPreparedCharacterLines(
+            paragraphs: List<String>,
+            originalText: String,
+            maxSpan: Float,
+            measureWidth: (String) -> Float
+        ): List<String> {
             val lines = mutableListOf<String>()
-            val paragraphs = splitExplicitLines(text)
 
             for (paragraph in paragraphs) {
                 val activeBuffer = StringBuilder()
@@ -435,7 +471,7 @@ class TextLayoutEngine @Inject constructor(
                 }
             }
 
-            return if (lines.isEmpty()) listOf(text) else lines
+            return if (lines.isEmpty()) listOf(originalText) else lines
         }
 
         /**
@@ -448,17 +484,23 @@ class TextLayoutEngine @Inject constructor(
             maxSpan: Float,
             measureWidth: (String) -> Float
         ): List<String> {
-            val lines = mutableListOf<String>()
-            val paragraphs = text.split("\n")
+            return wrapPreparedHorizontalLines(preparseParagraphs(text), text, maxSpan, measureWidth)
+        }
 
-            for (paragraph in paragraphs) {
-                val words = paragraph.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
-                if (words.isEmpty()) continue
+        private fun wrapPreparedHorizontalLines(
+            paragraphs: List<List<PreparsedWord>>,
+            originalText: String,
+            maxSpan: Float,
+            measureWidth: (String) -> Float
+        ): List<String> {
+            val lines = ArrayList<String>(4)
 
+            for (words in paragraphs) {
                 var currentLine = StringBuilder()
                 var currentSpan = 0f
 
-                for (word in words) {
+                for (entry in words) {
+                    val word = entry.word
                     val wordWidth = measureWidth(word)
                     if (wordWidth > maxSpan) {
                         if (currentLine.isNotEmpty()) {
@@ -466,7 +508,7 @@ class TextLayoutEngine @Inject constructor(
                             currentLine = StringBuilder()
                             currentSpan = 0f
                         }
-                        if (containsCjkScript(word)) {
+                        if (entry.isCjk) {
                             appendWrappedLongToken(word, maxSpan, measureWidth, lines, currentLine)
                             currentSpan = if (currentLine.isNotEmpty()) measureWidth(currentLine.toString()) else 0f
                         } else {
@@ -475,8 +517,8 @@ class TextLayoutEngine @Inject constructor(
                         continue
                     }
 
-                    val wordWithSpace = if (currentLine.isEmpty()) word else " $word"
-                    val wordSpan = measureWidth(wordWithSpace)
+                    val wordWithSpace = if (currentLine.isEmpty()) word else entry.spacedWord
+                    val wordSpan = if (currentLine.isEmpty()) wordWidth else measureWidth(wordWithSpace)
 
                     if (currentSpan + wordSpan > maxSpan && currentLine.isNotEmpty()) {
                         lines.add(currentLine.toString())
@@ -494,22 +536,23 @@ class TextLayoutEngine @Inject constructor(
 
             // Balance orphan words (if last line has only 1 word and previous line has >= 3 words)
             if (lines.size >= 2) {
-                val lastLine = lines.last()
+                val lastLine = lines[lines.size - 1]
                 val prevLine = lines[lines.size - 2]
-                val lastWords = lastLine.split(" ")
-                val prevWords = prevLine.split(" ")
-                if (lastWords.size == 1 && prevWords.size >= 3) {
-                    val movedWord = prevWords.last()
-                    val newPrev = prevWords.dropLast(1).joinToString(" ")
-                    val newLast = "$movedWord $lastLine"
-                    if (measureWidth(newLast) <= maxSpan) {
-                        lines[lines.size - 2] = newPrev
-                        lines[lines.size - 1] = newLast
+                if (lastLine.indexOf(' ') < 0) {
+                    val lastSpaceIdx = prevLine.lastIndexOf(' ')
+                    if (lastSpaceIdx > 0 && prevLine.lastIndexOf(' ', lastSpaceIdx - 1) >= 0) {
+                        val movedWord = prevLine.substring(lastSpaceIdx + 1)
+                        val newPrev = prevLine.substring(0, lastSpaceIdx)
+                        val newLast = "$movedWord $lastLine"
+                        if (measureWidth(newLast) <= maxSpan) {
+                            lines[lines.size - 2] = newPrev
+                            lines[lines.size - 1] = newLast
+                        }
                     }
                 }
             }
 
-            return if (lines.isEmpty()) listOf(text) else lines
+            return if (lines.isEmpty()) listOf(originalText) else lines
         }
 
         private fun appendWrappedLongToken(

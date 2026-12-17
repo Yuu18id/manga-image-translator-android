@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.google
 
 import android.net.Uri
+import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
@@ -72,7 +73,11 @@ class GoogleTranslator @Inject constructor(
                 if (!response.isSuccessful) {
                     val errBody = response.body?.string() ?: ""
                     try {
-                        android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code}): $errBody")
+                        if (BuildConfig.DEBUG) {
+                            android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code}): $errBody")
+                        } else {
+                            android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code})")
+                        }
                     } catch (_: Throwable) {}
                     throw IOException("Google Translate HTTP error (${response.code})")
                 }

@@ -26,6 +26,10 @@ class MaskRefinement @Inject constructor(
     private val roiMaskSegmenter: ComicTextMaskSegmenter
 ) {
 
+    fun clearPageMaskCache(sourceImage: Bitmap? = null) {
+        roiMaskSegmenter.clearPageMaskCache(sourceImage)
+    }
+
     companion object {
         private const val TAG = "MangaTranslator"
 
@@ -56,6 +60,28 @@ class MaskRefinement @Inject constructor(
         }
     }
 
+    private class StrokeScratchMats {
+        val dilatedPoly = Mat()
+        val outerRing = Mat()
+        val diffMat = Mat()
+        val strokeMat = Mat()
+        val strokeInBox = Mat()
+        val closed = Mat()
+        val meanMat = MatOfDouble()
+        val stdMat = MatOfDouble()
+
+        fun release() {
+            dilatedPoly.release()
+            outerRing.release()
+            diffMat.release()
+            strokeMat.release()
+            strokeInBox.release()
+            closed.release()
+            meanMat.release()
+            stdMat.release()
+        }
+    }
+
     suspend fun refine(
         textlines: List<Quadrilateral>,
         config: InpaintConfig,
@@ -65,20 +91,52 @@ class MaskRefinement @Inject constructor(
     ): Bitmap {
         val imgW = sourceImage?.width ?: fallbackWidth
         val imgH = sourceImage?.height ?: fallbackHeight
+        val refinedMat = refineToMat(
+            textlines = textlines,
+            config = config,
+            fallbackWidth = imgW,
+            fallbackHeight = imgH,
+            sourceImage = sourceImage
+        ) ?: return Bitmap.createBitmap(imgW, imgH, Bitmap.Config.ARGB_8888)
+
+        return try {
+            Bitmap.createBitmap(imgW, imgH, Bitmap.Config.ARGB_8888).also { bmp ->
+                Utils.matToBitmap(refinedMat, bmp)
+            }
+        } finally {
+            refinedMat.release()
+        }
+    }
+
+    /**
+     * Produces a `CV_8UC1` binary text-stroke mask (`0` or `255`) directly in native OpenCV memory,
+     * avoiding the intermediate full-page `ARGB_8888` Bitmap allocation when handed directly to [AotInpainter].
+     */
+    suspend fun refineToMat(
+        textlines: List<Quadrilateral>,
+        config: InpaintConfig,
+        fallbackWidth: Int = 1024,
+        fallbackHeight: Int = 1024,
+        sourceImage: Bitmap? = null
+    ): Mat? {
+        val imgW = sourceImage?.width ?: fallbackWidth
+        val imgH = sourceImage?.height ?: fallbackHeight
 
         if (textlines.isEmpty()) {
-            return Bitmap.createBitmap(imgW, imgH, Bitmap.Config.ARGB_8888)
+            return null
         }
 
         val refinedMat = Mat.zeros(imgH, imgW, CvType.CV_8UC1)
         var srcGray: Mat? = null
         var srcRgb: Mat? = null
         var lazySegmentCount = 0
+        var cachedSegmentCount = 0
         var cleanFallbackCount = 0
         val zoneExpandKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
         val closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
         val ringDilateKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(7.0, 7.0))
         val adaptiveKernels = mutableMapOf<Int, Mat>()
+        val strokeScratch = StrokeScratchMats()
 
         fun getOrDecodeSrcRgb(): Mat? {
             if (srcRgb != null) return srcRgb
@@ -149,26 +207,39 @@ class MaskRefinement @Inject constructor(
                     Imgproc.fillPoly(polyTight, listOf(matOfPoint), Scalar(255.0))
                     Imgproc.dilate(polyTight, polyZone, zoneExpandKernel)
 
-                    val fastCleanMask = extractCleanUniformStrokeMask(polyTight, srcRoi, ringDilateKernel, closeKernel)
+                    val fastCleanMask = extractCleanUniformStrokeMask(
+                        polyTight = polyTight,
+                        srcRoi = srcRoi,
+                        ringDilateKernel = ringDilateKernel,
+                        closeKernel = closeKernel,
+                        scratch = strokeScratch
+                    )
                     strokeMask = if (fastCleanMask != null) {
                         cleanFallbackCount++
                         fastCleanMask
                     } else {
-                        val neuralMask = getOrDecodeSrcRgb()?.let { rgbMat ->
-                            segmentWithLazyRoiModel(
-                                srcRgb = rgbMat,
-                                bounds = bounds,
-                                roiRect = roiRect,
-                                polyZone = polyZone,
-                                closeKernel = closeKernel
-                            )
-                        }
-                        if (neuralMask != null) {
-                            lazySegmentCount++
-                            neuralMask
+                        val cachedRaw = roiMaskSegmenter.getCachedMaskInRoi(
+                            pageBitmap = sourceImage,
+                            boxBounds = bounds,
+                            roiRect = roiRect,
+                            imageWidth = imgW,
+                            imageHeight = imgH
+                        )
+                        val neuralMask = if (cachedRaw != null) {
+                            cachedSegmentCount++
+                            clipAndCloseNeuralMask(cachedRaw, polyZone, closeKernel)
                         } else {
-                            polyTight.clone()
+                            getOrDecodeSrcRgb()?.let { rgbMat ->
+                                segmentWithLazyRoiModel(
+                                    srcRgb = rgbMat,
+                                    bounds = bounds,
+                                    roiRect = roiRect,
+                                    polyZone = polyZone,
+                                    closeKernel = closeKernel
+                                )
+                            }?.also { lazySegmentCount++ }
                         }
+                        neuralMask ?: polyTight.clone()
                     }
 
                     Imgproc.dilate(strokeMask, dilatedMask, kernel)
@@ -184,21 +255,26 @@ class MaskRefinement @Inject constructor(
                 }
             }
 
-            if (cleanFallbackCount > 0 || lazySegmentCount > 0) {
-                Log.i(TAG, "   MaskRefinement summary: cleanUniform=$cleanFallbackCount, comicTextMaskRoi=$lazySegmentCount")
+            if (cleanFallbackCount > 0 || lazySegmentCount > 0 || cachedSegmentCount > 0) {
+                Log.i(
+                    TAG,
+                    "   MaskRefinement summary: cleanUniform=$cleanFallbackCount, comicTextMaskRoi=$lazySegmentCount, reusedOcrMask=$cachedSegmentCount"
+                )
             }
 
-            val refinedMaskBitmap = Bitmap.createBitmap(imgW, imgH, Bitmap.Config.ARGB_8888)
-            Utils.matToBitmap(refinedMat, refinedMaskBitmap)
-            return refinedMaskBitmap
+            return refinedMat
+        } catch (t: Throwable) {
+            refinedMat.release()
+            throw t
         } finally {
+            roiMaskSegmenter.clearPageMaskCache(sourceImage)
             zoneExpandKernel.release()
             closeKernel.release()
             ringDilateKernel.release()
             adaptiveKernels.values.forEach { it.release() }
+            strokeScratch.release()
             srcGray?.release()
             srcRgb?.release()
-            refinedMat.release()
         }
     }
 
@@ -216,14 +292,11 @@ class MaskRefinement @Inject constructor(
         }
     }
 
-    private suspend fun segmentWithLazyRoiModel(
-        srcRgb: Mat,
-        bounds: RectF,
-        roiRect: Rect,
+    private fun clipAndCloseNeuralMask(
+        rawNeural: Mat,
         polyZone: Mat,
         closeKernel: Mat
     ): Mat? {
-        val rawNeural = roiMaskSegmenter.segmentMaskInRoi(srcRgb, bounds, roiRect) ?: return null
         val clipped = Mat()
         val closed = Mat()
         return try {
@@ -241,11 +314,23 @@ class MaskRefinement @Inject constructor(
         }
     }
 
+    private suspend fun segmentWithLazyRoiModel(
+        srcRgb: Mat,
+        bounds: RectF,
+        roiRect: Rect,
+        polyZone: Mat,
+        closeKernel: Mat
+    ): Mat? {
+        val rawNeural = roiMaskSegmenter.segmentMaskInRoi(srcRgb, bounds, roiRect) ?: return null
+        return clipAndCloseNeuralMask(rawNeural, polyZone, closeKernel)
+    }
+
     private fun extractCleanUniformStrokeMask(
         polyTight: Mat,
         srcRoi: Mat?,
         ringDilateKernel: Mat,
-        closeKernel: Mat
+        closeKernel: Mat,
+        scratch: StrokeScratchMats
     ): Mat? {
         if (srcRoi == null) {
             return null
@@ -255,45 +340,34 @@ class MaskRefinement @Inject constructor(
             return null
         }
 
-        val dilatedPoly = Mat()
-        val outerRing = Mat()
-        val diffMat = Mat()
-        val strokeMat = Mat()
-        val strokeInBox = Mat()
-        val closed = Mat()
-        val meanMat = MatOfDouble()
-        val stdMat = MatOfDouble()
+        val dilatedPoly = scratch.dilatedPoly
+        val outerRing = scratch.outerRing
+        val diffMat = scratch.diffMat
+        val strokeMat = scratch.strokeMat
+        val strokeInBox = scratch.strokeInBox
+        val closed = scratch.closed
+        val meanMat = scratch.meanMat
+        val stdMat = scratch.stdMat
 
-        try {
-            Imgproc.dilate(polyTight, dilatedPoly, ringDilateKernel)
-            Core.subtract(dilatedPoly, polyTight, outerRing)
-            if (Core.countNonZero(outerRing) >= 16) {
-                Core.meanStdDev(srcRoi, meanMat, stdMat, outerRing)
-                val bgMean = meanMat.toArray().firstOrNull() ?: 255.0
-                val bgStd = stdMat.toArray().firstOrNull() ?: 0.0
+        Imgproc.dilate(polyTight, dilatedPoly, ringDilateKernel)
+        Core.subtract(dilatedPoly, polyTight, outerRing)
+        if (Core.countNonZero(outerRing) >= 16) {
+            Core.meanStdDev(srcRoi, meanMat, stdMat, outerRing)
+            val bgMean = meanMat.toArray().firstOrNull() ?: 255.0
+            val bgStd = stdMat.toArray().firstOrNull() ?: 0.0
 
-                Core.absdiff(srcRoi, Scalar(bgMean), diffMat)
-                Imgproc.threshold(diffMat, strokeMat, max(28.0, bgStd * 2.2), 255.0, Imgproc.THRESH_BINARY)
-                Core.bitwise_and(strokeMat, polyTight, strokeInBox)
+            Core.absdiff(srcRoi, Scalar(bgMean), diffMat)
+            Imgproc.threshold(diffMat, strokeMat, max(28.0, bgStd * 2.2), 255.0, Imgproc.THRESH_BINARY)
+            Core.bitwise_and(strokeMat, polyTight, strokeInBox)
 
-                val strokeRatio = Core.countNonZero(strokeInBox).toDouble() / polyArea.toDouble()
-                if (isCleanManualStrokeExtraction(bgStd, strokeRatio)) {
-                    Imgproc.morphologyEx(strokeInBox, closed, Imgproc.MORPH_CLOSE, closeKernel)
-                    if (Core.countNonZero(closed) > 0) {
-                        return closed.clone()
-                    }
+            val strokeRatio = Core.countNonZero(strokeInBox).toDouble() / polyArea.toDouble()
+            if (isCleanManualStrokeExtraction(bgStd, strokeRatio)) {
+                Imgproc.morphologyEx(strokeInBox, closed, Imgproc.MORPH_CLOSE, closeKernel)
+                if (Core.countNonZero(closed) > 0) {
+                    return closed.clone()
                 }
             }
-            return null
-        } finally {
-            dilatedPoly.release()
-            outerRing.release()
-            diffMat.release()
-            strokeMat.release()
-            strokeInBox.release()
-            closed.release()
-            meanMat.release()
-            stdMat.release()
         }
+        return null
     }
 }

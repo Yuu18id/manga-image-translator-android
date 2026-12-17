@@ -9,6 +9,8 @@ import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.opencv.android.Utils
 import org.opencv.core.Mat
@@ -16,6 +18,7 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,6 +79,7 @@ class OgkaluDetector @Inject constructor(
         private const val SAME_CLASS_IOM_THRESHOLD = 0.75f
         private const val CROSS_TEXT_IOU_THRESHOLD = 0.55f
         private const val CROSS_TEXT_IOM_THRESHOLD = 0.78f
+        private val FLOAT_0_TO_1_LUT = FloatArray(256) { it / 255.0f }
 
         private fun computeTileOverlap(tileHeight: Int): Int {
             val maxOverlap = max(1, tileHeight / 2)
@@ -266,13 +270,21 @@ class OgkaluDetector @Inject constructor(
         }
     }
 
+    private val detectionMutex = Mutex()
+    private val planeSize = INPUT_SIZE * INPUT_SIZE
+    private val rgbBytes = ByteArray(planeSize * 3)
+    private val planarFloats = FloatArray(3 * planeSize)
+    private val imageFloatBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * planeSize * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+    private val targetSizeBuffer: LongBuffer = ByteBuffer.allocateDirect(2 * 8)
+        .order(ByteOrder.nativeOrder())
+        .asLongBuffer()
+
     override suspend fun detect(
         bitmap: Bitmap,
         config: DetectorConfig
     ): TextDetector.DetectionResult = withContext(Dispatchers.Default) {
-        val session = modelManager.createSession(OnnxModelManager.ModelType.OGKALU_DETECTOR, useNnapi = false)
-        val env = modelManager.ortEnvironment
-
         val originalW = bitmap.width
         val originalH = bitmap.height
         val tiles = computeVerticalTiles(originalW, originalH)
@@ -280,99 +292,99 @@ class OgkaluDetector @Inject constructor(
             return@withContext TextDetector.DetectionResult(emptyList())
         }
 
-        val fullRgbMat = Mat()
-        val resizedMat = Mat()
-        val planeSize = INPUT_SIZE * INPUT_SIZE
-        val rgbBytes = ByteArray(planeSize * 3)
-        val planarFloats = FloatArray(3 * planeSize)
-        val directByteBuffer = ByteBuffer.allocateDirect(3 * planeSize * 4).order(ByteOrder.nativeOrder())
-        val imageFloatBuffer = directByteBuffer.asFloatBuffer()
-        val targetSizeBuffer = ByteBuffer.allocateDirect(2 * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
-
+        val env = modelManager.ortEnvironment
+        val rgbaMat = Mat()
+        val resizedRgbaMat = Mat()
+        val resizedRgbMat = Mat()
         val allRawDetections = mutableListOf<RawBoxDetection>()
 
-        try {
-            val rgbaMat = Mat()
+        modelManager.acquireSession(OnnxModelManager.ModelType.OGKALU_DETECTOR, useNnapi = false).use { sessionLease ->
+            val session = sessionLease.session
             try {
                 Utils.bitmapToMat(bitmap, rgbaMat)
-                Imgproc.cvtColor(rgbaMat, fullRgbMat, Imgproc.COLOR_RGBA2RGB)
-            } finally {
-                rgbaMat.release()
-            }
+                val needsColorConvert = rgbaMat.channels() > 1
 
-            val inputNames = session.inputNames.toList()
-            val imagesInputName = inputNames.firstOrNull { it == "images" } ?: inputNames.first()
-            val sizesInputName = inputNames.firstOrNull { it == "orig_target_sizes" }
-                ?: inputNames.getOrElse(1) { "orig_target_sizes" }
+                val inputNames = session.inputNames.toList()
+                val imagesInputName = inputNames.firstOrNull { it == "images" } ?: inputNames.first()
+                val sizesInputName = inputNames.firstOrNull { it == "orig_target_sizes" }
+                    ?: inputNames.getOrElse(1) { "orig_target_sizes" }
 
-            for (tile in tiles) {
-                val tileSubmat = fullRgbMat.submat(tile.top, tile.bottom, 0, originalW)
-                var imagesTensor: OnnxTensor? = null
-                var sizesTensor: OnnxTensor? = null
-                var result: OrtSession.Result? = null
-                try {
-                    // ogkalu RT-DETR-v2: direct resize to 640x640, RGB, rescale [0, 1], do_normalize=false
-                    Imgproc.resize(
-                        tileSubmat,
-                        resizedMat,
-                        Size(INPUT_SIZE.toDouble(), INPUT_SIZE.toDouble()),
-                        0.0,
-                        0.0,
-                        Imgproc.INTER_LINEAR
-                    )
-                    resizedMat.get(0, 0, rgbBytes)
+                detectionMutex.withLock {
+                val lut = FLOAT_0_TO_1_LUT
+                val planeG = planeSize
+                val planeB = 2 * planeSize
 
-                    val planeG = planeSize
-                    val planeB = 2 * planeSize
-                    val inv255 = 1.0f / 255.0f
-                    for (pixelIdx in 0 until planeSize) {
-                        val baseIdx = pixelIdx * 3
-                        planarFloats[pixelIdx] = (rgbBytes[baseIdx].toInt() and 0xFF) * inv255
-                        planarFloats[planeG + pixelIdx] = (rgbBytes[baseIdx + 1].toInt() and 0xFF) * inv255
-                        planarFloats[planeB + pixelIdx] = (rgbBytes[baseIdx + 2].toInt() and 0xFF) * inv255
-                    }
-                    imageFloatBuffer.clear()
-                    imageFloatBuffer.put(planarFloats)
-                    imageFloatBuffer.position(0)
-
-                    // Empirically verified: ogkalu ONNX expects orig_target_sizes = [width, height]
-                    targetSizeBuffer.clear()
-                    targetSizeBuffer.put(0, originalW.toLong())
-                    targetSizeBuffer.put(1, tile.height.toLong())
-                    targetSizeBuffer.position(0)
-
-                    imagesTensor = OnnxTensor.createTensor(
-                        env,
-                        imageFloatBuffer,
-                        longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-                    )
-                    sizesTensor = OnnxTensor.createTensor(
-                        env,
-                        targetSizeBuffer,
-                        longArrayOf(1L, 2L)
-                    )
-
-                    result = session.run(
-                        mapOf(
-                            imagesInputName to imagesTensor,
-                            sizesInputName to sizesTensor
+                for (tile in tiles) {
+                    val tileSubmat = rgbaMat.submat(tile.top, tile.bottom, 0, originalW)
+                    var imagesTensor: OnnxTensor? = null
+                    var sizesTensor: OnnxTensor? = null
+                    var result: OrtSession.Result? = null
+                    try {
+                        // Resize first at 640x640, then convert RGBA -> RGB to skip ~10x full-page pixel conversion
+                        Imgproc.resize(
+                            tileSubmat,
+                            resizedRgbaMat,
+                            Size(INPUT_SIZE.toDouble(), INPUT_SIZE.toDouble()),
+                            0.0,
+                            0.0,
+                            Imgproc.INTER_LINEAR
                         )
-                    )
+                        if (needsColorConvert) {
+                            Imgproc.cvtColor(resizedRgbaMat, resizedRgbMat, Imgproc.COLOR_RGBA2RGB)
+                        } else {
+                            Imgproc.cvtColor(resizedRgbaMat, resizedRgbMat, Imgproc.COLOR_GRAY2RGB)
+                        }
+                        resizedRgbMat.get(0, 0, rgbBytes)
 
-                    collectTileDetections(
-                        result = result,
-                        tile = tile,
-                        imageHeight = originalH,
-                        multiTileMode = tiles.size > 1,
-                        textScoreThreshold = config.textScoreThreshold,
-                        bubbleScoreThreshold = config.bubbleScoreThreshold,
-                        out = allRawDetections
-                    )
-                } finally {
-                    tileSubmat.release()
-                    imagesTensor?.close()
-                    sizesTensor?.close()
-                    result?.close()
+                        for (pixelIdx in 0 until planeSize) {
+                            val baseIdx = pixelIdx * 3
+                            planarFloats[pixelIdx] = lut[rgbBytes[baseIdx].toInt() and 0xFF]
+                            planarFloats[planeG + pixelIdx] = lut[rgbBytes[baseIdx + 1].toInt() and 0xFF]
+                            planarFloats[planeB + pixelIdx] = lut[rgbBytes[baseIdx + 2].toInt() and 0xFF]
+                        }
+                        imageFloatBuffer.clear()
+                        imageFloatBuffer.put(planarFloats)
+                        imageFloatBuffer.position(0)
+
+                        // Empirically verified: ogkalu ONNX expects orig_target_sizes = [width, height]
+                        targetSizeBuffer.clear()
+                        targetSizeBuffer.put(0, originalW.toLong())
+                        targetSizeBuffer.put(1, tile.height.toLong())
+                        targetSizeBuffer.position(0)
+
+                        imagesTensor = OnnxTensor.createTensor(
+                            env,
+                            imageFloatBuffer,
+                            longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+                        )
+                        sizesTensor = OnnxTensor.createTensor(
+                            env,
+                            targetSizeBuffer,
+                            longArrayOf(1L, 2L)
+                        )
+
+                        result = session.run(
+                            mapOf(
+                                imagesInputName to imagesTensor,
+                                sizesInputName to sizesTensor
+                            )
+                        )
+
+                        collectTileDetections(
+                            result = result,
+                            tile = tile,
+                            imageHeight = originalH,
+                            multiTileMode = tiles.size > 1,
+                            textScoreThreshold = config.textScoreThreshold,
+                            bubbleScoreThreshold = config.bubbleScoreThreshold,
+                            out = allRawDetections
+                        )
+                    } finally {
+                        tileSubmat.release()
+                        imagesTensor?.close()
+                        sizesTensor?.close()
+                        result?.close()
+                    }
                 }
             }
 
@@ -384,9 +396,11 @@ class OgkaluDetector @Inject constructor(
             return@withContext TextDetector.DetectionResult(
                 textlines = quadrilaterals
             )
-        } finally {
-            fullRgbMat.release()
-            resizedMat.release()
+            } finally {
+                rgbaMat.release()
+                resizedRgbaMat.release()
+                resizedRgbMat.release()
+            }
         }
     }
 

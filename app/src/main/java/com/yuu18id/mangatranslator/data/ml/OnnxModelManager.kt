@@ -6,8 +6,10 @@ import android.content.res.Configuration
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,8 +41,60 @@ class OnnxModelManager @Inject constructor(
         HAYAI_OCR_DECODER("hayai_decode_int8.onnx")
     }
 
+    /**
+     * Tracks active native `OrtSession` borrowers so `release*()`/`onTrimMemory()` can detach
+     * a session immediately while deferring native `OrtSession.close()` until active inference returns.
+     */
+    internal class SessionSlot<T>(
+        val value: T,
+        private val onClose: (T) -> Unit
+    ) {
+        private var activeLeases = 0
+        private var closeRequested = false
+
+        fun acquire() {
+            activeLeases++
+        }
+
+        fun release(): Boolean {
+            if (activeLeases > 0) {
+                activeLeases--
+            }
+            if (closeRequested && activeLeases == 0) {
+                onClose(value)
+                return true
+            }
+            return false
+        }
+
+        fun requestClose(): Boolean {
+            closeRequested = true
+            if (activeLeases == 0) {
+                onClose(value)
+                return true
+            }
+            return false
+        }
+    }
+
+    class SessionLease internal constructor(
+        private val lock: Any,
+        private val slot: SessionSlot<OrtSession>
+    ) : Closeable {
+        val session: OrtSession get() = slot.value
+        private val released = AtomicBoolean(false)
+
+        override fun close() {
+            if (!released.compareAndSet(false, true)) return
+            synchronized(lock) {
+                slot.release()
+            }
+        }
+    }
+
     private val modelDir = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
-    private val sessionCache = ConcurrentHashMap<ModelType, OrtSession>()
+    private val sessionCache = ConcurrentHashMap<ModelType, SessionSlot<OrtSession>>()
+    private val modelFileCache = ConcurrentHashMap<ModelType, File>()
     private val modelFileLock = Any()
     @Volatile
     private var legacyCleanupDone = false
@@ -57,7 +111,20 @@ class OnnxModelManager @Inject constructor(
         return isModelAvailable(type)
     }
 
-    fun getModelFile(type: ModelType): File? = synchronized(modelFileLock) {
+    fun getModelFile(type: ModelType): File? {
+        modelFileCache[type]?.takeIf { it.exists() && it.length() > 0 }?.let { return it }
+
+        return synchronized(modelFileLock) {
+            modelFileCache[type]?.takeIf { it.exists() && it.length() > 0 }?.let { return@synchronized it }
+            resolveModelFileLocked(type)?.also { resolved ->
+                if (resolved.exists() && resolved.length() > 0) {
+                    modelFileCache[type] = resolved
+                }
+            }
+        }
+    }
+
+    private fun resolveModelFileLocked(type: ModelType): File? {
         cleanupLegacyModelFilesOnce()
         val file = File(modelDir, type.filename)
 
@@ -129,26 +196,39 @@ class OnnxModelManager @Inject constructor(
         return getModelFile(type)?.length() ?: 0L
     }
 
+    fun acquireSession(type: ModelType, useNnapi: Boolean = false): SessionLease {
+        synchronized(sessionCache) {
+            val slot = getOrCreateSlotLocked(type, useNnapi)
+            slot.acquire()
+            return SessionLease(sessionCache, slot)
+        }
+    }
+
     fun createSession(type: ModelType, useNnapi: Boolean = false): OrtSession {
+        synchronized(sessionCache) {
+            return getOrCreateSlotLocked(type, useNnapi).value
+        }
+    }
+
+    private fun getOrCreateSlotLocked(type: ModelType, useNnapi: Boolean): SessionSlot<OrtSession> {
         sessionCache[type]?.let { return it }
 
-        synchronized(sessionCache) {
-            sessionCache[type]?.let { return it }
+        val file = getModelFile(type) ?: throw IllegalStateException("Model ${type.filename} not available in assets or storage")
 
-            val file = getModelFile(type) ?: throw IllegalStateException("Model ${type.filename} not available in assets or storage")
-            
-            android.util.Log.i(TAG, "Creating ONNX Session for ${type.name} (file=${file.name}, size=${file.length() / (1024 * 1024)}MB, useNnapi=$useNnapi)")
-            val session = configureSessionOptions(type, useNnapi).use { options ->
-                ortEnvironment.createSession(file.absolutePath, options)
-            }
-            sessionCache[type] = session
-            return session
+        android.util.Log.i(TAG, "Creating ONNX Session for ${type.name} (file=${file.name}, size=${file.length() / (1024 * 1024)}MB, useNnapi=$useNnapi)")
+        val session = configureSessionOptions(type, useNnapi).use { options ->
+            ortEnvironment.createSession(file.absolutePath, options)
         }
+        val slot = SessionSlot(session) { s ->
+            runCatching { s.close() }
+        }
+        sessionCache[type] = slot
+        return slot
     }
 
     fun releaseSession(type: ModelType) {
         synchronized(sessionCache) {
-            sessionCache.remove(type)?.close()
+            sessionCache.remove(type)?.requestClose()
         }
     }
 
@@ -156,18 +236,22 @@ class OnnxModelManager @Inject constructor(
         synchronized(sessionCache) {
             val hayaiPrefill = sessionCache.remove(ModelType.HAYAI_OCR_PREFILL)
             val hayaiDecoder = sessionCache.remove(ModelType.HAYAI_OCR_DECODER)
-            hayaiPrefill?.close()
-            hayaiDecoder?.close()
+            val closedPrefill = hayaiPrefill?.requestClose() ?: false
+            val closedDecoder = hayaiDecoder?.requestClose() ?: false
             if (hayaiPrefill != null || hayaiDecoder != null) {
-                android.util.Log.i(TAG, "Released heavy Hayai OCR ONNX sessions to reclaim native memory")
+                android.util.Log.i(
+                    TAG,
+                    "Detached heavy Hayai OCR ONNX sessions (closedNow=${closedPrefill || closedDecoder})"
+                )
             }
         }
     }
 
     fun releaseAllSessions() {
         synchronized(sessionCache) {
-            sessionCache.values.forEach { it.close() }
+            val entries = sessionCache.values.toList()
             sessionCache.clear()
+            entries.forEach { it.requestClose() }
         }
     }
 

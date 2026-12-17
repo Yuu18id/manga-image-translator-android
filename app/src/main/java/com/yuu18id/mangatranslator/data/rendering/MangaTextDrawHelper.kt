@@ -143,6 +143,48 @@ object MangaTextDrawHelper {
             type == Character.ENCLOSING_MARK.toInt()
     }
 
+    private const val SINGLE_RUN_PRIMARY = 0
+    private const val SINGLE_RUN_FALLBACK = 1
+    private const val NEEDS_SEGMENTATION = 2
+
+    private fun classifySingleFallbackState(
+        line: String,
+        primaryCoverage: FontGlyphCoverage,
+        fallbackCoverage: FontGlyphCoverage
+    ): Int {
+        var currentUseFallback: Boolean? = null
+        val fallbackHasSolidHeart = fallbackCoverage.hasCodePoint(CODEPOINT_SOLID_HEART)
+        var i = 0
+        while (i < line.length) {
+            val rawCp = line.codePointAt(i)
+            i += Character.charCount(rawCp)
+
+            if (rawCp == CODEPOINT_HEAVY_HEART && fallbackHasSolidHeart) {
+                return NEEDS_SEGMENTATION
+            }
+            if ((rawCp == CODEPOINT_HEAVY_HEART || rawCp == CODEPOINT_SOLID_HEART || rawCp == CODEPOINT_WHITE_HEART) && i < line.length) {
+                val nextCp = line.codePointAt(i)
+                if (nextCp == CODEPOINT_VS15 || nextCp == CODEPOINT_VS16) {
+                    return NEEDS_SEGMENTATION
+                }
+            }
+
+            val useFallback = when {
+                Character.isWhitespace(rawCp) -> false
+                isCombiningMark(rawCp) && currentUseFallback != null -> currentUseFallback
+                Character.isLetter(rawCp) || Character.isDigit(rawCp) ->
+                    !primaryCoverage.hasCodePoint(rawCp) && fallbackCoverage.hasCodePoint(rawCp)
+                else -> fallbackCoverage.hasCodePoint(rawCp)
+            }
+
+            if (currentUseFallback != null && currentUseFallback != useFallback) {
+                return NEEDS_SEGMENTATION
+            }
+            currentUseFallback = useFallback
+        }
+        return if (currentUseFallback == true) SINGLE_RUN_FALLBACK else SINGLE_RUN_PRIMARY
+    }
+
     private inline fun forEachFallbackRun(
         line: String,
         textPaint: Paint,
@@ -150,6 +192,28 @@ object MangaTextDrawHelper {
         fontFallback: TextFontFallback,
         onRun: (String) -> Unit
     ) {
+        if (line.isEmpty()) return
+
+        when (classifySingleFallbackState(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)) {
+            SINGLE_RUN_PRIMARY -> {
+                onRun(line)
+                return
+            }
+            SINGLE_RUN_FALLBACK -> {
+                val origTextTypeface = textPaint.typeface
+                val origStrokeTypeface = strokePaint?.typeface
+                try {
+                    textPaint.typeface = fontFallback.fallbackTypeface
+                    strokePaint?.typeface = fontFallback.fallbackTypeface
+                    onRun(line)
+                } finally {
+                    textPaint.typeface = origTextTypeface
+                    strokePaint?.typeface = origStrokeTypeface
+                }
+                return
+            }
+        }
+
         val runs = segmentLineRuns(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)
         val origTextTypeface = textPaint.typeface
         val origStrokeTypeface = strokePaint?.typeface
@@ -165,12 +229,12 @@ object MangaTextDrawHelper {
         }
     }
 
-    private inline fun forEachCodePoint(text: String, onCodePoint: (String) -> Unit) {
+    private inline fun forEachCodePointRange(text: String, onCodePoint: (start: Int, end: Int) -> Unit) {
         var i = 0
         while (i < text.length) {
             val cp = text.codePointAt(i)
             val count = Character.charCount(cp)
-            onCodePoint(text.substring(i, i + count))
+            onCodePoint(i, i + count)
             i += count
         }
     }
@@ -192,7 +256,7 @@ object MangaTextDrawHelper {
             return totalWidth
         }
 
-        if (!line.contains("♥") && !line.contains("♡")) {
+        if (!line.contains('♥') && !line.contains('♡')) {
             return textPaint.measureText(line)
         }
 
@@ -204,8 +268,7 @@ object MangaTextDrawHelper {
             val c = line[i]
             if (c == '♥' || c == '♡') {
                 if (textStartIndex != -1) {
-                    val textChunk = line.substring(textStartIndex, i)
-                    totalWidth += textPaint.measureText(textChunk)
+                    totalWidth += textPaint.measureText(line, textStartIndex, i)
                     textStartIndex = -1
                 }
                 totalWidth += heartWidth
@@ -216,8 +279,7 @@ object MangaTextDrawHelper {
             }
         }
         if (textStartIndex != -1) {
-            val textChunk = line.substring(textStartIndex)
-            totalWidth += textPaint.measureText(textChunk)
+            totalWidth += textPaint.measureText(line, textStartIndex, line.length)
         }
         return totalWidth
     }
@@ -230,13 +292,13 @@ object MangaTextDrawHelper {
         var maxCharWidth = 0f
         if (fontFallback != null) {
             forEachFallbackRun(line, textPaint, null, fontFallback) { runText ->
-                forEachCodePoint(runText) { glyphStr ->
-                    maxCharWidth = max(maxCharWidth, textPaint.measureText(glyphStr))
+                forEachCodePointRange(runText) { start, end ->
+                    maxCharWidth = max(maxCharWidth, textPaint.measureText(runText, start, end))
                 }
             }
         } else {
-            forEachCodePoint(line) { glyphStr ->
-                maxCharWidth = max(maxCharWidth, textPaint.measureText(glyphStr))
+            forEachCodePointRange(line) { start, end ->
+                maxCharWidth = max(maxCharWidth, textPaint.measureText(line, start, end))
             }
         }
         return maxCharWidth
@@ -287,7 +349,7 @@ object MangaTextDrawHelper {
                     canvas.drawText(runText, curX, lineY, textPaint)
                     curX += textPaint.measureText(runText)
                 }
-            } else if (!line.contains("♥") && !line.contains("♡")) {
+            } else if (!line.contains('♥') && !line.contains('♡')) {
                 if (!disableFontBorder && strokePaint != null) {
                     canvas.drawText(line, startX, lineY, strokePaint)
                 }
@@ -306,12 +368,11 @@ object MangaTextDrawHelper {
                     val c = line[i]
                     if (c == '♥' || c == '♡') {
                         if (textStartIndex != -1) {
-                            val textChunk = line.substring(textStartIndex, i)
-                            val chunkW = textPaint.measureText(textChunk)
+                            val chunkW = textPaint.measureText(line, textStartIndex, i)
                             if (!disableFontBorder && strokePaint != null) {
-                                canvas.drawText(textChunk, curX, lineY, strokePaint)
+                                canvas.drawText(line, textStartIndex, i, curX, lineY, strokePaint)
                             }
-                            canvas.drawText(textChunk, curX, lineY, textPaint)
+                            canvas.drawText(line, textStartIndex, i, curX, lineY, textPaint)
                             curX += chunkW
                             textStartIndex = -1
                         }
@@ -333,11 +394,10 @@ object MangaTextDrawHelper {
                     }
                 }
                 if (textStartIndex != -1) {
-                    val textChunk = line.substring(textStartIndex)
                     if (!disableFontBorder && strokePaint != null) {
-                        canvas.drawText(textChunk, curX, lineY, strokePaint)
+                        canvas.drawText(line, textStartIndex, line.length, curX, lineY, strokePaint)
                     }
-                    canvas.drawText(textChunk, curX, lineY, textPaint)
+                    canvas.drawText(line, textStartIndex, line.length, curX, lineY, textPaint)
                 }
             }
         }
@@ -359,33 +419,41 @@ object MangaTextDrawHelper {
         var currentX = bounds.right - (bounds.width() - layoutResult.totalWidth) / 2f - (layoutResult.lineHeights.firstOrNull() ?: 0f) / 2f
         val heartPath = Path()
         val boundsRect = Rect()
+        val fontMetrics = Paint.FontMetrics()
+        if (fontFallback == null) {
+            textPaint.getFontMetrics(fontMetrics)
+        }
 
         for ((index, line) in layoutResult.lines.withIndex()) {
-            var currentY = bounds.top + (bounds.height() - calculateVerticalLineHeight(line, textPaint, fontFallback)) / 2f
+            var currentY = bounds.top + (bounds.height() - calculateVerticalLineHeight(line, textPaint, fontFallback, boundsRect, fontMetrics)) / 2f
 
             if (fontFallback != null) {
                 forEachFallbackRun(line, textPaint, strokePaint, fontFallback) { runText ->
-                    forEachCodePoint(runText) { charStr ->
-                        val charWidth = textPaint.measureText(charStr)
-                        textPaint.getTextBounds(charStr, 0, charStr.length, boundsRect)
+                    textPaint.getFontMetrics(fontMetrics)
+                    val descent = fontMetrics.descent
+                    forEachCodePointRange(runText) { start, end ->
+                        val charWidth = textPaint.measureText(runText, start, end)
+                        textPaint.getTextBounds(runText, start, end, boundsRect)
 
                         val charX = currentX - charWidth / 2f
                         currentY += boundsRect.height()
 
                         if (!disableFontBorder && strokePaint != null) {
-                            canvas.drawText(charStr, charX, currentY, strokePaint)
+                            canvas.drawText(runText, start, end, charX, currentY, strokePaint)
                         }
-                        canvas.drawText(charStr, charX, currentY, textPaint)
+                        canvas.drawText(runText, start, end, charX, currentY, textPaint)
 
-                        currentY += textPaint.fontMetrics.descent
+                        currentY += descent
                     }
                 }
             } else {
-                for (char in line) {
+                val descent = fontMetrics.descent
+                val fontSize = textPaint.textSize
+                val heartW = fontSize * 0.90f
+                val heartH = fontSize * 0.82f
+                for (i in line.indices) {
+                    val char = line[i]
                     if (char == '♥' || char == '♡') {
-                        val fontSize = textPaint.textSize
-                        val heartW = fontSize * 0.90f
-                        val heartH = fontSize * 0.82f
                         val heartCx = currentX
                         val heartCy = currentY + heartH / 2f
 
@@ -396,21 +464,20 @@ object MangaTextDrawHelper {
                         }
                         // Solid heart: filled with font color
                         canvas.drawPath(heartPath, textPaint)
-                        currentY += heartH + textPaint.fontMetrics.descent
+                        currentY += heartH + descent
                     } else {
-                        val charStr = char.toString()
-                        val charWidth = textPaint.measureText(charStr)
-                        textPaint.getTextBounds(charStr, 0, 1, boundsRect)
+                        val charWidth = textPaint.measureText(line, i, i + 1)
+                        textPaint.getTextBounds(line, i, i + 1, boundsRect)
 
                         val charX = currentX - charWidth / 2f
                         currentY += boundsRect.height()
 
                         if (!disableFontBorder && strokePaint != null) {
-                            canvas.drawText(charStr, charX, currentY, strokePaint)
+                            canvas.drawText(line, i, i + 1, charX, currentY, strokePaint)
                         }
-                        canvas.drawText(charStr, charX, currentY, textPaint)
+                        canvas.drawText(line, i, i + 1, charX, currentY, textPaint)
 
-                        currentY += textPaint.fontMetrics.descent
+                        currentY += descent
                     }
                 }
             }
@@ -424,26 +491,33 @@ object MangaTextDrawHelper {
     private fun calculateVerticalLineHeight(
         line: String,
         paint: Paint,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        bounds: Rect = Rect(),
+        fontMetrics: Paint.FontMetrics = Paint.FontMetrics()
     ): Float {
         var height = 0f
-        val bounds = Rect()
         if (fontFallback != null) {
             forEachFallbackRun(line, paint, null, fontFallback) { runText ->
-                forEachCodePoint(runText) { glyphStr ->
-                    paint.getTextBounds(glyphStr, 0, glyphStr.length, bounds)
-                    height += bounds.height() + paint.fontMetrics.descent
+                paint.getFontMetrics(fontMetrics)
+                val descent = fontMetrics.descent
+                forEachCodePointRange(runText) { start, end ->
+                    paint.getTextBounds(runText, start, end, bounds)
+                    height += bounds.height() + descent
                 }
             }
             return height
         }
 
-        for (char in line) {
+        paint.getFontMetrics(fontMetrics)
+        val descent = fontMetrics.descent
+        val heartH = paint.textSize * 0.82f
+        for (i in line.indices) {
+            val char = line[i]
             if (char == '♥' || char == '♡') {
-                height += (paint.textSize * 0.82f) + paint.fontMetrics.descent
+                height += heartH + descent
             } else {
-                paint.getTextBounds(char.toString(), 0, 1, bounds)
-                height += bounds.height() + paint.fontMetrics.descent
+                paint.getTextBounds(line, i, i + 1, bounds)
+                height += bounds.height() + descent
             }
         }
         return height

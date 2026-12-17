@@ -4,12 +4,20 @@ import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.openai.OpenAiCompatibleClient
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -63,26 +71,43 @@ class CustomOpenAiTranslator @Inject constructor(
                 "Batch translation missing ${missingIndices.size}/${textBlocks.size} blocks. Triggering single-line fallback for indices: $missingIndices"
             )
             val updatedResults = initialResults.toMutableList()
-            for (idx in missingIndices) {
-                val block = textBlocks[idx]
-                if (block.text.isBlank()) continue
-                try {
-                    val singlePrompt = LlmPromptConfig.buildSingleUserPrompt(sourceLang, targetLang, block.text)
-                    val singleContent = openAiClient.executeChatCompletion(
-                        url = chatUrl,
-                        apiKey = apiKey,
-                        model = selectedModel,
-                        systemPrompt = systemPrompt,
-                        userPrompt = singlePrompt,
-                        providerName = "Custom OpenAI"
-                    )
-                    val singleCleaned = cleanSingleFallbackResponse(singleContent)
-                    if (singleCleaned.isNotBlank() && !LlmResponseParser.isPromptLeakage(singleCleaned)) {
-                        updatedResults[idx] = block.copy(translatedText = singleCleaned)
+            val host = chatUrl.toHttpUrlOrNull()?.host.orEmpty()
+            val maxParallel = if (host.isNotEmpty() && !NetworkModule.isLocalOrPrivateHost(host)) 3 else 1
+            val semaphore = Semaphore(maxParallel)
+            val fallbackPairs = coroutineScope {
+                missingIndices.map { idx ->
+                    async(Dispatchers.IO) {
+                        val block = textBlocks[idx]
+                        if (block.text.isBlank()) return@async idx to null
+                        semaphore.withPermit {
+                            try {
+                                val singlePrompt = LlmPromptConfig.buildSingleUserPrompt(sourceLang, targetLang, block.text)
+                                val singleContent = openAiClient.executeChatCompletion(
+                                    url = chatUrl,
+                                    apiKey = apiKey,
+                                    model = selectedModel,
+                                    systemPrompt = systemPrompt,
+                                    userPrompt = singlePrompt,
+                                    providerName = "Custom OpenAI"
+                                )
+                                val singleCleaned = cleanSingleFallbackResponse(singleContent)
+                                if (singleCleaned.isNotBlank() && !LlmResponseParser.isPromptLeakage(singleCleaned)) {
+                                    idx to singleCleaned
+                                } else {
+                                    idx to null
+                                }
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                android.util.Log.e("CustomOpenAi", "Single-line fallback failed for block $idx: ${e.message}")
+                                idx to null
+                            }
+                        }
                     }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    android.util.Log.e("CustomOpenAi", "Single-line fallback failed for block $idx: ${e.message}")
+                }.awaitAll()
+            }
+            for ((idx, cleaned) in fallbackPairs) {
+                if (cleaned != null) {
+                    updatedResults[idx] = textBlocks[idx].copy(translatedText = cleaned)
                 }
             }
             return updatedResults

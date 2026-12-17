@@ -16,6 +16,7 @@ object LlmResponseParser {
     private val THINK_TAG_REGEX = Regex("""(?s)<(?:think|thought)>.*?</(?:think|thought)>""")
     private val UNCLOSED_THINK_REGEX = Regex("""(?s)<(?:think|thought)>.*$""")
     private val CODE_BLOCK_FENCE_REGEX = Regex("""(?m)^```(?:json|markdown|text)?\s*$|^```\s*$""")
+    private val INLINE_TAG_REGEX = Regex("""</?\|?\d+\|?>""")
 
     private val REFUSAL_POLICY_REGEX = Regex(
         """(?i)\b(?:as an ai|content policy|safety guidelines|usage policy|nsfw|sexually explicit|explicit sexual|adult content|erotic content|against my guidelines|violates (?:our|my|the) policy)\b"""
@@ -237,7 +238,7 @@ object LlmResponseParser {
         s = s.trimEnd('/', '|', '-', '<', ' ', '\t', '\r', '\n')
 
         // Remove tag artifacts like <|1|> or </|1|> if present inside slice
-        s = s.replace(Regex("""</?\|?\d+\|?>"""), "").trim()
+        s = s.replace(INLINE_TAG_REGEX, "").trim()
 
         // Handle models outputting "Text / [Text]" or "[Text] / Text"
         if (s.contains(" / [") && s.endsWith("]")) {

@@ -91,6 +91,8 @@ class TranslateViewModel @Inject constructor(
     val progressState: StateFlow<TranslateProgressState> = _progressState.asStateFlow()
 
     private var translationJob: Job? = null
+    private var historySaveJob: Job? = null
+    private var bitmapsPinnedByHistorySave: Set<Bitmap> = emptySet()
     
     private var _originalBitmap: Bitmap? = null
     private var _translatedBitmap: Bitmap? = null
@@ -124,6 +126,7 @@ class TranslateViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
+                historySaveJob?.join()
                 val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     decodeBitmapFromUri(uri)
                 }
@@ -167,6 +170,7 @@ class TranslateViewModel @Inject constructor(
                 )
             }
             try {
+                historySaveJob?.join()
                 val record = historyRepository.getFullHistoryRecord(historyId)
                 if (record != null) {
                     recycleBitmaps()
@@ -305,7 +309,8 @@ class TranslateViewModel @Inject constructor(
         }
     }
 
-    private fun clearProcessedResultState() {
+    private suspend fun clearProcessedResultState() {
+        historySaveJob?.join()
         val oldTranslated = _translatedBitmap
         val oldInpainted = _inpaintedBitmap
         _translatedBitmap = null
@@ -418,6 +423,7 @@ class TranslateViewModel @Inject constructor(
             }
 
             try {
+                historySaveJob?.join()
                 val savedConfig = settingsRepository.getTranslationConfig().first()
                 val (newFinalImage, finalizedBlocks) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, savedConfig.render)
@@ -507,6 +513,7 @@ class TranslateViewModel @Inject constructor(
 
         translationJob?.cancel()
         translationJob = viewModelScope.launch {
+            historySaveJob?.join()
             _uiState.update {
                 it.copy(
                     error = null,
@@ -561,12 +568,6 @@ class TranslateViewModel @Inject constructor(
                 _translatedBitmap = resultBitmap
                 _inpaintedBitmap = result.inpaintedImage ?: resultBitmap
                 _currentTextBlocks = result.textBlocks
-                val currentHistoryId = _uiState.value.savedHistoryId
-                val historyId = if (currentHistoryId != null) {
-                    historyRepository.updateTranslation(currentHistoryId, result)
-                } else {
-                    historyRepository.saveTranslation(result)
-                }
 
                 _progressState.update {
                     it.copy(
@@ -580,9 +581,38 @@ class TranslateViewModel @Inject constructor(
                         translatedImage = resultBitmap.asImageBitmap(),
                         inpaintedImage = _inpaintedBitmap?.asImageBitmap(),
                         currentTextBlocks = result.textBlocks,
-                        savedHistoryId = historyId,
                         error = null
                     )
+                }
+
+                val previousSave = historySaveJob
+                val pinned = listOfNotNull(
+                    result.originalImage,
+                    result.translatedImage,
+                    result.inpaintedImage
+                ).toSet()
+                bitmapsPinnedByHistorySave = pinned
+                val targetHistoryId = _uiState.value.savedHistoryId
+                historySaveJob = viewModelScope.launch {
+                    try {
+                        previousSave?.join()
+                        val historyId = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            if (targetHistoryId != null) {
+                                historyRepository.updateTranslation(targetHistoryId, result)
+                            } else {
+                                historyRepository.saveTranslation(result)
+                            }
+                        }
+                        if (_translatedBitmap === resultBitmap) {
+                            _uiState.update { it.copy(savedHistoryId = historyId) }
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.w("MangaTranslator", "Failed persisting translation history: ${e.message}")
+                    } finally {
+                        if (bitmapsPinnedByHistorySave === pinned) {
+                            bitmapsPinnedByHistorySave = emptySet()
+                        }
+                    }
                 }
             }
             is PipelineState.Error -> {
@@ -632,11 +662,24 @@ class TranslateViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         translationJob?.cancel()
-        recycleBitmaps()
+        val activeSave = historySaveJob
+        val pinned = if (activeSave?.isActive == true) bitmapsPinnedByHistorySave else emptySet()
+        recycleBitmaps(exclude = pinned)
+        if (pinned.isNotEmpty() && activeSave != null) {
+            activeSave.invokeOnCompletion {
+                for (bmp in pinned) {
+                    try {
+                        if (!bmp.isRecycled) {
+                            bmp.recycle()
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
         onnxModelManager.releaseHeavySessions()
     }
 
-    private fun recycleBitmaps() {
+    private fun recycleBitmaps(exclude: Set<Bitmap> = emptySet()) {
         _uiState.update {
             it.copy(
                 originalImage = null,
@@ -649,6 +692,7 @@ class TranslateViewModel @Inject constructor(
         _translatedBitmap = null
         _inpaintedBitmap = null
         for (bmp in bitmaps) {
+            if (bmp in exclude) continue
             try {
                 if (!bmp.isRecycled) {
                     bmp.recycle()

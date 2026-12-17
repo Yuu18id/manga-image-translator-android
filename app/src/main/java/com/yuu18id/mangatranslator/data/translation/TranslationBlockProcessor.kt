@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation
 
 import android.util.Log
+import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.textline.DictionaryFilter
 import com.yuu18id.mangatranslator.data.textline.PostTranslationVerifier
@@ -70,7 +71,7 @@ class TranslationBlockProcessor @Inject constructor(
             if (idx in manualOnlyIndices) {
                 return@forEachIndexed
             } else if (TextPostProcessor.isDotsOnlyOrEmpty(block.text)) {
-                safeLogWarn("   Block $idx SKIPPED dots-only (\"${block.text}\"), not sending to translator")
+                safeLogWarn { "   Block $idx SKIPPED dots-only (\"${block.text}\"), not sending to translator" }
                 dotsOnlyIndices.add(idx)
             } else {
                 translatableOrigIndices.add(idx)
@@ -78,7 +79,9 @@ class TranslationBlockProcessor @Inject constructor(
             }
         }
 
-        safeLogInfo("   Sending ${translatableBlocks.size}/${preFilteredBlocks.size} blocks to ${config.translatorType}... (skipped dots-only=${dotsOnlyIndices.size}, manual=${manualOnlyIndices.size})")
+        safeLogInfo {
+            "   Sending ${translatableBlocks.size}/${preFilteredBlocks.size} blocks to ${config.translatorType}... (skipped dots-only=${dotsOnlyIndices.size}, manual=${manualOnlyIndices.size})"
+        }
 
         val translatedTranslatable = if (translatableBlocks.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -112,20 +115,20 @@ class TranslationBlockProcessor @Inject constructor(
                 val verification = postTranslationVerifier.verify(block.text, postProcessedText, config.targetLang)
                 if (verification.isValid) {
                     val finalTranslatedText = dictionaryFilter.applyRules(postProcessedText, emptyMap())
-                    safeLogInfo("   Block $index Result: Valid=true, Translated=\"$finalTranslatedText\"")
+                    safeLogInfo { "   Block $index Result: Valid=true, Translated=\"$finalTranslatedText\"" }
                     block.copy(
                         translatedText = finalTranslatedText,
                         language = config.targetLang
                     )
                 } else {
-                    safeLogWarn("   Block $index: Translation rejected (reason=${verification.reason}), text was \"$postProcessedText\"")
+                    safeLogWarn { "   Block $index: Translation rejected (reason=${verification.reason}), text was \"$postProcessedText\"" }
                     block.copy(
                         translatedText = "",
                         language = config.sourceLang
                     )
                 }
             } else {
-                safeLogWarn("   Block $index: Translator returned blank text, leaving untranslated")
+                safeLogWarn { "   Block $index: Translator returned blank text, leaving untranslated" }
                 block.copy(
                     translatedText = "",
                     language = config.sourceLang
@@ -134,15 +137,17 @@ class TranslationBlockProcessor @Inject constructor(
         }
     }
 
-    private fun safeLogInfo(msg: String) {
+    private inline fun safeLogInfo(msg: () -> String) {
+        if (!BuildConfig.DEBUG) return
         try {
-            Log.i(TAG, msg)
+            Log.i(TAG, msg())
         } catch (_: Throwable) {}
     }
 
-    private fun safeLogWarn(msg: String) {
+    private inline fun safeLogWarn(msg: () -> String) {
+        if (!BuildConfig.DEBUG) return
         try {
-            Log.w(TAG, msg)
+            Log.w(TAG, msg())
         } catch (_: Throwable) {}
     }
 }

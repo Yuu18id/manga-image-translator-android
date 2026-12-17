@@ -2,11 +2,13 @@ package com.yuu18id.mangatranslator.domain.usecase
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.mask.MaskRefinement
 import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
+import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
 import com.yuu18id.mangatranslator.data.textline.BracketBalancer
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.ReadingOrderSorter
@@ -169,6 +171,8 @@ class TranslateImageUseCase @Inject constructor(
             val (errorMessage, causeException) = formatPipelineError(t)
             Log.e(TAG, "❌ PIPELINE ERROR at stage $currentStage: $errorMessage", t)
             emit(PipelineState.Error(currentStage, errorMessage, causeException))
+        } finally {
+            maskRefinement.clearPageMaskCache(image)
         }
     }.flowOn(Dispatchers.Default)
 
@@ -304,9 +308,11 @@ class TranslateImageUseCase @Inject constructor(
                 val balancedText = bracketBalancer.balance(block.text)
                 block.copy(text = balancedText)
             }
-            Log.i(TAG, "✓ [3/7 MERGE] Grouped into ${balancedBlocks.size} text blocks:")
-            balancedBlocks.forEachIndexed { i, b ->
-                Log.i(TAG, "   Block $i [${b.lines.size} lines]: \"${b.text}\" bounds=${b.mergedBoundingBox()}")
+            Log.i(TAG, "✓ [3/7 MERGE] Grouped into ${balancedBlocks.size} text blocks")
+            if (BuildConfig.DEBUG) {
+                balancedBlocks.forEachIndexed { i, b ->
+                    Log.i(TAG, "   Block $i [${b.lines.size} lines]: \"${b.text}\" bounds=${b.mergedBoundingBox()}")
+                }
             }
 
             // 4. Translation & Inpainting concurrently inside supervisorScope so a translation API
@@ -406,6 +412,8 @@ class TranslateImageUseCase @Inject constructor(
             val (errorMessage, causeException) = formatPipelineError(t)
             Log.e(TAG, "❌ PIPELINE ERROR at stage $currentStage: $errorMessage", t)
             emit(PipelineState.Error(currentStage, errorMessage, causeException))
+        } finally {
+            maskRefinement.clearPageMaskCache(image)
         }
     }.flowOn(Dispatchers.Default)
 
@@ -438,6 +446,29 @@ class TranslateImageUseCase @Inject constructor(
     ): Bitmap {
         val mode = if (isAsync) "ASYNC" else "SEQUENTIAL"
         val maskStart = System.currentTimeMillis()
+        if (inpainter is AotInpainter) {
+            val refinedMat = maskRefinement.refineToMat(
+                textlines = textlines,
+                config = config,
+                fallbackWidth = image.width,
+                fallbackHeight = image.height,
+                sourceImage = image
+            )
+            Log.i(TAG, "✓ [$mode MASK REFINEMENT] Completed in ${System.currentTimeMillis() - maskStart}ms")
+
+            if (refinedMat == null) {
+                return image.copy(Bitmap.Config.ARGB_8888, false)
+            }
+            val inpaintStart = System.currentTimeMillis()
+            val inpainted = try {
+                inpainter.inpaintWithMat(image, refinedMat, config)
+            } finally {
+                refinedMat.release()
+            }
+            Log.i(TAG, "✓ [$mode INPAINTING] Completed in ${System.currentTimeMillis() - inpaintStart}ms")
+            return inpainted
+        }
+
         val refinedMask = maskRefinement.refine(
             textlines = textlines,
             config = config,

@@ -98,6 +98,49 @@ private data class LayoutCacheKey(
     val isOutlineEnabled: Boolean
 )
 
+private class CachedBlockRenderEntry(
+    val rawTranslatedText: String,
+    val rawOriginalText: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val rawLanguage: Language?,
+    val rawIsVertical: Boolean,
+    val customFontSize: Float?,
+    val customAlignment: TextAlignment,
+    val customFontStyle: CustomFontStyle,
+    val customFontFamily: CustomFontFamily,
+    val customImportedFontId: String?,
+    val isOutlineEnabled: Boolean,
+    val textToRender: String,
+    val effectiveLang: Language,
+    val isEffectiveVertical: Boolean,
+    val typeface: android.graphics.Typeface,
+    val fontFallback: TextFontFallback?,
+    val layoutResult: LayoutResult
+) {
+    fun matches(block: EditableRenderBlock): Boolean {
+        val b = block.bounds
+        return rawTranslatedText == block.translatedText &&
+            rawOriginalText == block.originalText &&
+            left == b.left &&
+            top == b.top &&
+            right == b.right &&
+            bottom == b.bottom &&
+            rawLanguage == block.language &&
+            rawIsVertical == block.isVertical &&
+            customFontSize == block.customFontSize &&
+            customAlignment == block.customAlignment &&
+            customFontStyle == block.customFontStyle &&
+            customFontFamily == block.customFontFamily &&
+            customImportedFontId == block.customImportedFontId &&
+            isOutlineEnabled == block.isOutlineEnabled
+    }
+}
+
+private val EDITOR_CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+
 private enum class CanvasDragMode {
     NONE,
     PAN,
@@ -141,7 +184,7 @@ fun RenderEditorCanvas(
         Pair(entryPoint.fontManager(), entryPoint.textLayoutEngine())
     }
     val languageDetector = remember { LanguageDetector() }
-    val layoutCache = remember { mutableMapOf<Int, Pair<LayoutCacheKey, LayoutResult>>() }
+    val layoutCache = remember { mutableMapOf<Int, CachedBlockRenderEntry>() }
 
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -264,6 +307,116 @@ fun RenderEditorCanvas(
             isFilterBitmap = false
         }
     }
+    val stemShadowPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(140, 0, 0, 0)
+        }
+    }
+    val stemLinePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val centerDotPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(255, 109, 0)
+            style = Paint.Style.FILL
+        }
+    }
+    val guidePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(160, 255, 171, 0)
+        }
+    }
+    val activeRotateKnobFillPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.rgb(255, 109, 0)
+        }
+    }
+    val rotateArcPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+    }
+    val rotateTipArrowPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+    }
+    val rotateArcRect = remember { RectF() }
+    val rotateArrowPath = remember { android.graphics.Path() }
+    val cornerXs = remember { FloatArray(4) }
+    val cornerYs = remember { FloatArray(4) }
+    val pillTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val pillBgPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCC111111.toInt()
+        }
+    }
+    val pillRect = remember { RectF() }
+    val pillFontMetrics = remember { Paint.FontMetrics() }
+    val loupeClipPath = remember { android.graphics.Path() }
+    val bgLoupePaint = remember {
+        Paint().apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.DKGRAY
+        }
+    }
+    val ringPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 14f
+        }
+    }
+    val ringBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = android.graphics.Color.WHITE
+        }
+    }
+    val ringShadowPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = android.graphics.Color.BLACK
+        }
+    }
+    val crossPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.RED
+            strokeWidth = 3f
+            style = Paint.Style.STROKE
+        }
+    }
+    val loupeTextBgPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(220, 0, 0, 0)
+            style = Paint.Style.FILL
+        }
+    }
+    val loupeTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 30f
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val loupeTagRect = remember { RectF() }
+    val newBoxDrawRect = remember { RectF() }
+    var lastGuideDashScale by remember { mutableFloatStateOf(-1f) }
+    var cachedGuideDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
+    var lastNewBoxDashScale by remember { mutableFloatStateOf(-1f) }
+    var cachedNewBoxDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
+    var lastLoupeColor by remember { mutableIntStateOf(0) }
+    var lastLoupeHexLabel by remember { mutableStateOf("#000000") }
+    var lastAnglePillValue by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    var lastAnglePillLabel by remember { mutableStateOf("") }
 
     fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset =
         clampCanvasOffset(off, s, viewW, viewH, fitW, fitH)
@@ -690,32 +843,20 @@ fun RenderEditorCanvas(
                         else -> 255
                     }
                     if (layoutCache.size > blocks.size * 2) {
-                        val currentIds = blocks.map { it.id }.toSet()
+                        val currentIds = HashSet<Int>(blocks.size)
+                        for (blk in blocks) currentIds.add(blk.id)
                         layoutCache.keys.retainAll(currentIds)
                     }
                     for (block in blocks) {
                         val isSelected = block.id == selectedBlockId
                         val b = block.bounds
                         if (b.width() <= 0 || b.height() <= 0) continue
-                        val textToRender = TextPostProcessor.processText(block.translatedText, block.originalText)
-                        val hasText = textToRender.isNotBlank()
-                        if (!hasText && block.customBgColor == null && !isSelected) continue
 
-                        if (abs(block.angle) > 0.01f) {
-                            nativeCanvas.save()
-                            nativeCanvas.rotate(block.angle, b.centerX(), b.centerY())
-                        }
-
-                        if (block.customBgColor != null) {
-                            val effectiveBgColor = if (overlayAlpha < 255) {
-                                (block.customBgColor and 0x00FFFFFF) or (overlayAlpha shl 24)
-                            } else {
-                                block.customBgColor
-                            }
-                            MangaTextDrawHelper.drawBlockBackgroundFill(nativeCanvas, b, effectiveBgColor, bgFillPaint)
-                        }
-
-                        if (hasText) {
+                        val cached = layoutCache[block.id]
+                        val entry = if (cached != null && cached.matches(block)) {
+                            cached
+                        } else {
+                            val textToRender = TextPostProcessor.processText(block.translatedText, block.originalText)
                             val effectiveLang = block.language ?: languageDetector.detectScript(textToRender) ?: Language.ENG
                             val blockTypeface = fontManager.getTypefaceForLanguage(
                                 language = effectiveLang,
@@ -729,47 +870,17 @@ fun RenderEditorCanvas(
                                 fontFamily = block.customFontFamily,
                                 importedFontId = block.customImportedFontId
                             )
-                            fillPaint.typeface = blockTypeface
-                            strokePaint.typeface = blockTypeface
-
-                            val blockTextColor = block.getEffectiveTextColor()
-                            val blockStrokeColor = block.getEffectiveStrokeColor(blockTextColor)
-                            fillPaint.color = blockTextColor
-                            strokePaint.color = blockStrokeColor
-
-                            fillPaint.alpha = overlayAlpha
-                            strokePaint.alpha = overlayAlpha
-
-                            val isCJK = effectiveLang in listOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+                            val isCJK = effectiveLang in EDITOR_CJK_LANGUAGES
                             val isEffectiveVertical = isCJK && block.isVertical
-
-                            val cacheKey = LayoutCacheKey(
-                                blockId = block.id,
-                                text = textToRender,
-                                left = b.left,
-                                top = b.top,
-                                right = b.right,
-                                bottom = b.bottom,
-                                language = effectiveLang,
-                                isVertical = isEffectiveVertical,
-                                customFontSize = block.customFontSize,
-                                customAlignment = block.customAlignment,
-                                customFontStyle = block.customFontStyle,
-                                customFontFamily = block.customFontFamily,
-                                customImportedFontId = block.customImportedFontId,
-                                isOutlineEnabled = block.isOutlineEnabled
-                            )
-
-                            val cached = layoutCache[block.id]
-                            val layoutResult: LayoutResult = if (cached != null && cached.first == cacheKey) {
-                                cached.second
+                            val computedLayout = if (textToRender.isBlank()) {
+                                LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
                             } else {
                                 val renderConfig = RenderConfig(
                                     alignment = block.customAlignment,
                                     direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
                                     disableFontBorder = !block.isOutlineEnabled
                                 )
-                                val computed = if (block.customFontSize != null) {
+                                if (block.customFontSize != null) {
                                     layoutEngine.layoutWithFontSize(
                                         text = textToRender,
                                         targetWidth = b.width(),
@@ -796,17 +907,69 @@ fun RenderEditorCanvas(
                                         importedFontId = block.customImportedFontId
                                     )
                                 }
-                                layoutCache[block.id] = Pair(cacheKey, computed)
-                                computed
                             }
+                            CachedBlockRenderEntry(
+                                rawTranslatedText = block.translatedText,
+                                rawOriginalText = block.originalText,
+                                left = b.left,
+                                top = b.top,
+                                right = b.right,
+                                bottom = b.bottom,
+                                rawLanguage = block.language,
+                                rawIsVertical = block.isVertical,
+                                customFontSize = block.customFontSize,
+                                customAlignment = block.customAlignment,
+                                customFontStyle = block.customFontStyle,
+                                customFontFamily = block.customFontFamily,
+                                customImportedFontId = block.customImportedFontId,
+                                isOutlineEnabled = block.isOutlineEnabled,
+                                textToRender = textToRender,
+                                effectiveLang = effectiveLang,
+                                isEffectiveVertical = isEffectiveVertical,
+                                typeface = blockTypeface,
+                                fontFallback = blockFallback,
+                                layoutResult = computedLayout
+                            ).also { layoutCache[block.id] = it }
+                        }
 
+                        val textToRender = entry.textToRender
+                        val hasText = textToRender.isNotBlank()
+                        if (!hasText && block.customBgColor == null && !isSelected) continue
+
+                        if (abs(block.angle) > 0.01f) {
+                            nativeCanvas.save()
+                            nativeCanvas.rotate(block.angle, b.centerX(), b.centerY())
+                        }
+
+                        if (block.customBgColor != null) {
+                            val effectiveBgColor = if (overlayAlpha < 255) {
+                                (block.customBgColor and 0x00FFFFFF) or (overlayAlpha shl 24)
+                            } else {
+                                block.customBgColor
+                            }
+                            MangaTextDrawHelper.drawBlockBackgroundFill(nativeCanvas, b, effectiveBgColor, bgFillPaint)
+                        }
+
+                        if (hasText) {
+                            fillPaint.typeface = entry.typeface
+                            strokePaint.typeface = entry.typeface
+
+                            val blockTextColor = block.getEffectiveTextColor()
+                            val blockStrokeColor = block.getEffectiveStrokeColor(blockTextColor)
+                            fillPaint.color = blockTextColor
+                            strokePaint.color = blockStrokeColor
+
+                            fillPaint.alpha = overlayAlpha
+                            strokePaint.alpha = overlayAlpha
+
+                            val layoutResult = entry.layoutResult
                             if (layoutResult.lines.isNotEmpty()) {
                                 val fontSize = layoutResult.fontSize
                                 fillPaint.textSize = fontSize
                                 strokePaint.textSize = fontSize
                                 strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
 
-                                if (isEffectiveVertical) {
+                                if (entry.isEffectiveVertical) {
                                     drawVerticalTextOnCanvas(
                                         canvas = nativeCanvas,
                                         layoutResult = layoutResult,
@@ -814,7 +977,7 @@ fun RenderEditorCanvas(
                                         textPaint = fillPaint,
                                         strokePaint = strokePaint,
                                         disableFontBorder = !block.isOutlineEnabled,
-                                        fontFallback = blockFallback
+                                        fontFallback = entry.fontFallback
                                     )
                                 } else {
                                     drawHorizontalTextOnCanvas(
@@ -825,7 +988,7 @@ fun RenderEditorCanvas(
                                         strokePaint = strokePaint,
                                         alignment = block.customAlignment,
                                         disableFontBorder = !block.isOutlineEnabled,
-                                        fontFallback = blockFallback
+                                        fontFallback = entry.fontFallback
                                     )
                                 }
                             }
@@ -843,16 +1006,18 @@ fun RenderEditorCanvas(
                         val handleRadius = (8.dp.toPx()) / currentDisplayScale
                         handleBorderPaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
 
-                        val corners = listOf(
-                            PointF(b.left, b.top),
-                            PointF(b.right, b.top),
-                            PointF(b.right, b.bottom),
-                            PointF(b.left, b.bottom)
-                        )
-                        for (c in corners) {
-                            nativeCanvas.drawCircle(c.x, c.y + 1.5f / currentDisplayScale, handleRadius + 1f / currentDisplayScale, shadowPaint)
-                            nativeCanvas.drawCircle(c.x, c.y, handleRadius, handleFillPaint)
-                            nativeCanvas.drawCircle(c.x, c.y, handleRadius, handleBorderPaint)
+                        cornerXs[0] = b.left; cornerYs[0] = b.top
+                        cornerXs[1] = b.right; cornerYs[1] = b.top
+                        cornerXs[2] = b.right; cornerYs[2] = b.bottom
+                        cornerXs[3] = b.left; cornerYs[3] = b.bottom
+                        val shadowOffset = 1.5f / currentDisplayScale
+                        val shadowRadius = handleRadius + 1f / currentDisplayScale
+                        for (ci in 0 until 4) {
+                            val cxCorner = cornerXs[ci]
+                            val cyCorner = cornerYs[ci]
+                            nativeCanvas.drawCircle(cxCorner, cyCorner + shadowOffset, shadowRadius, shadowPaint)
+                            nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleFillPaint)
+                            nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleBorderPaint)
                         }
 
                         // Rotation stem & top handle (drawn in block's local rotated frame above top edge)
@@ -863,76 +1028,56 @@ fun RenderEditorCanvas(
                         val knobY = topY - stemImg
                         val isRotatingThis = activeDragModeUi == CanvasDragMode.ROTATE_BOX && block.id == rotatingBlockId
 
-                        val stemShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = android.graphics.Color.argb(140, 0, 0, 0)
-                            strokeWidth = 4.dp.toPx() / currentDisplayScale
-                        }
-                        val stemLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = if (isRotatingThis) android.graphics.Color.rgb(255, 171, 0) else android.graphics.Color.rgb(255, 152, 0)
-                            strokeWidth = 2.dp.toPx() / currentDisplayScale
-                        }
+                        stemShadowPaint.strokeWidth = 4.dp.toPx() / currentDisplayScale
+                        stemLinePaint.color = if (isRotatingThis) android.graphics.Color.rgb(255, 171, 0) else android.graphics.Color.rgb(255, 152, 0)
+                        stemLinePaint.strokeWidth = 2.dp.toPx() / currentDisplayScale
                         nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemShadowPaint)
                         nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemLinePaint)
 
                         if (isRotatingThis) {
-                            val centerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = android.graphics.Color.rgb(255, 109, 0)
-                                style = Paint.Style.FILL
-                            }
-                            val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = android.graphics.Color.argb(160, 255, 171, 0)
-                                strokeWidth = 1.5.dp.toPx() / currentDisplayScale
-                                pathEffect = android.graphics.DashPathEffect(
+                            guidePaint.strokeWidth = 1.5.dp.toPx() / currentDisplayScale
+                            if (abs(lastGuideDashScale - currentDisplayScale) > 0.001f || cachedGuideDashEffect == null) {
+                                lastGuideDashScale = currentDisplayScale
+                                cachedGuideDashEffect = android.graphics.DashPathEffect(
                                     floatArrayOf(8f / currentDisplayScale, 6f / currentDisplayScale),
                                     0f
                                 )
                             }
+                            guidePaint.pathEffect = cachedGuideDashEffect
                             nativeCanvas.drawCircle(b.centerX(), b.centerY(), 4.dp.toPx() / currentDisplayScale, centerDotPaint)
                             nativeCanvas.drawLine(b.centerX(), b.centerY(), topMidX, topY, guidePaint)
                         }
 
                         nativeCanvas.drawCircle(topMidX, knobY + 1.5f / currentDisplayScale, knobRadiusImg + 1.5f / currentDisplayScale, shadowPaint)
-                        val activeKnobFillPaint = if (isRotatingThis) {
-                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                style = Paint.Style.FILL
-                                color = android.graphics.Color.rgb(255, 109, 0)
-                            }
-                        } else handleFillPaint
+                        val activeKnobFillPaint = if (isRotatingThis) activeRotateKnobFillPaint else handleFillPaint
                         nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, activeKnobFillPaint)
                         nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, handleBorderPaint)
 
                         // Circular rotate glyph inside knob
                         val glyphR = 5.5.dp.toPx() / currentDisplayScale
                         val glyphColorInt = if (isRotatingThis) android.graphics.Color.WHITE else android.graphics.Color.rgb(230, 81, 0)
-                        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.STROKE
-                            color = glyphColorInt
-                            strokeWidth = 1.8.dp.toPx() / currentDisplayScale
-                            strokeCap = Paint.Cap.ROUND
-                        }
+                        rotateArcPaint.color = glyphColorInt
+                        rotateArcPaint.strokeWidth = 1.8.dp.toPx() / currentDisplayScale
+                        rotateArcRect.set(topMidX - glyphR, knobY - glyphR, topMidX + glyphR, knobY + glyphR)
                         nativeCanvas.drawArc(
-                            RectF(topMidX - glyphR, knobY - glyphR, topMidX + glyphR, knobY + glyphR),
+                            rotateArcRect,
                             -55f,
                             265f,
                             false,
-                            arcPaint
+                            rotateArcPaint
                         )
                         val tipRad = (-55.0) * PI / 180.0
                         val tipX = topMidX + (glyphR * cos(tipRad)).toFloat()
                         val tipY = knobY + (glyphR * sin(tipRad)).toFloat()
                         val pxUnit = 1f / currentDisplayScale
-                        val tipArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            style = Paint.Style.FILL
-                            color = glyphColorInt
-                        }
+                        rotateTipArrowPaint.color = glyphColorInt
                         val dp = context.resources.displayMetrics.density * pxUnit
-                        val arrowPath = android.graphics.Path().apply {
-                            moveTo(tipX + 2.5f * dp, tipY + 1f * dp)
-                            lineTo(tipX - 2.5f * dp, tipY + 2f * dp)
-                            lineTo(tipX + 0.5f * dp, tipY - 3f * dp)
-                            close()
-                        }
-                        nativeCanvas.drawPath(arrowPath, tipArrowPaint)
+                        rotateArrowPath.reset()
+                        rotateArrowPath.moveTo(tipX + 2.5f * dp, tipY + 1f * dp)
+                        rotateArrowPath.lineTo(tipX - 2.5f * dp, tipY + 2f * dp)
+                        rotateArrowPath.lineTo(tipX + 0.5f * dp, tipY - 3f * dp)
+                        rotateArrowPath.close()
+                        nativeCanvas.drawPath(rotateArrowPath, rotateTipArrowPaint)
                         }
 
                         if (abs(block.angle) > 0.01f) {
@@ -945,14 +1090,18 @@ fun RenderEditorCanvas(
                 if (activeDragModeUi == CanvasDragMode.DRAW_NEW_BOX && liveDrawingStartPt != null && liveDrawingCurrentPt != null) {
                     val p1 = liveDrawingStartPt!!
                     val p2 = liveDrawingCurrentPt!!
-                    val drawRect = RectF(min(p1.x, p2.x), min(p1.y, p2.y), max(p1.x, p2.x), max(p1.y, p2.y))
+                    newBoxDrawRect.set(min(p1.x, p2.x), min(p1.y, p2.y), max(p1.x, p2.x), max(p1.y, p2.y))
                     newBoxStrokePaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
-                    newBoxStrokePaint.pathEffect = android.graphics.DashPathEffect(
-                        floatArrayOf(15f / currentDisplayScale, 10f / currentDisplayScale),
-                        0f
-                    )
-                    nativeCanvas.drawRect(drawRect, newBoxFillPaint)
-                    nativeCanvas.drawRect(drawRect, newBoxStrokePaint)
+                    if (abs(lastNewBoxDashScale - currentDisplayScale) > 0.001f || cachedNewBoxDashEffect == null) {
+                        lastNewBoxDashScale = currentDisplayScale
+                        cachedNewBoxDashEffect = android.graphics.DashPathEffect(
+                            floatArrayOf(15f / currentDisplayScale, 10f / currentDisplayScale),
+                            0f
+                        )
+                    }
+                    newBoxStrokePaint.pathEffect = cachedNewBoxDashEffect
+                    nativeCanvas.drawRect(newBoxDrawRect, newBoxFillPaint)
+                    nativeCanvas.drawRect(newBoxDrawRect, newBoxStrokePaint)
                 }
 
                 // 2b. Staged brush mask overlay + live brush cursor for Inpaint Mode
@@ -1019,31 +1168,28 @@ fun RenderEditorCanvas(
                         val knobImg = rotatingBlk.rotationHandlePoint(stemImg)
                         val knobScrX = imgLeft + knobImg.x * currentDisplayScale
                         val knobScrY = imgTop + knobImg.y * currentDisplayScale
-                        val label = "${rotatingBlk.angle.roundToInt()}°"
-                        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = android.graphics.Color.WHITE
-                            textSize = 12.dp.toPx()
-                            typeface = android.graphics.Typeface.DEFAULT_BOLD
-                            textAlign = Paint.Align.CENTER
+                        val angleInt = rotatingBlk.angle.roundToInt()
+                        if (angleInt != lastAnglePillValue) {
+                            lastAnglePillValue = angleInt
+                            lastAnglePillLabel = "${angleInt}°"
                         }
-                        val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = 0xCC111111.toInt()
-                        }
+                        val label = lastAnglePillLabel
+                        pillTextPaint.textSize = 12.dp.toPx()
                         val padX = 8.dp.toPx()
                         val padY = 4.dp.toPx()
                         val textW = pillTextPaint.measureText(label)
-                        val fm = pillTextPaint.fontMetrics
-                        val textH = fm.descent - fm.ascent
+                        pillTextPaint.getFontMetrics(pillFontMetrics)
+                        val textH = pillFontMetrics.descent - pillFontMetrics.ascent
                         val knobRadPx = 12.dp.toPx()
                         val pillCy = (knobScrY - knobRadPx - 18.dp.toPx()).coerceAtLeast(textH)
-                        val pillRect = RectF(
+                        pillRect.set(
                             knobScrX - textW / 2f - padX,
                             pillCy - textH / 2f - padY,
                             knobScrX + textW / 2f + padX,
                             pillCy + textH / 2f + padY
                         )
                         nativeCanvas.drawRoundRect(pillRect, 8.dp.toPx(), 8.dp.toPx(), pillBgPaint)
-                        val baseline = pillCy - (fm.ascent + fm.descent) / 2f
+                        val baseline = pillCy - (pillFontMetrics.ascent + pillFontMetrics.descent) / 2f
                         nativeCanvas.drawText(label, knobScrX, baseline, pillTextPaint)
                     }
                 }
@@ -1064,15 +1210,10 @@ fun RenderEditorCanvas(
 
                     // Draw magnified image circular clip
                     nativeCanvas.save()
-                    val clipPath = android.graphics.Path().apply {
-                        addCircle(loupeCenter.x, loupeCenter.y, loupeRadius, android.graphics.Path.Direction.CW)
-                    }
-                    nativeCanvas.clipPath(clipPath)
+                    loupeClipPath.reset()
+                    loupeClipPath.addCircle(loupeCenter.x, loupeCenter.y, loupeRadius, android.graphics.Path.Direction.CW)
+                    nativeCanvas.clipPath(loupeClipPath)
 
-                    val bgLoupePaint = Paint().apply {
-                        style = Paint.Style.FILL
-                        color = android.graphics.Color.DKGRAY
-                    }
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius, bgLoupePaint)
 
                     val zoomFactor = 6.0f
@@ -1084,24 +1225,7 @@ fun RenderEditorCanvas(
                     nativeCanvas.restore()
 
                     // Draw outer color ring and borders
-                    val ringPaint = Paint().apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 14f
-                        color = sampleCol
-                        isAntiAlias = true
-                    }
-                    val ringBorderPaint = Paint().apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 3f
-                        color = android.graphics.Color.WHITE
-                        isAntiAlias = true
-                    }
-                    val ringShadowPaint = Paint().apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = 2f
-                        color = android.graphics.Color.BLACK
-                        isAntiAlias = true
-                    }
+                    ringPaint.color = sampleCol
 
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius, ringPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius + 7f, ringBorderPaint)
@@ -1109,34 +1233,20 @@ fun RenderEditorCanvas(
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius + 9f, ringShadowPaint)
 
                     // Draw center crosshairs
-                    val crossPaint = Paint().apply {
-                        color = android.graphics.Color.RED
-                        strokeWidth = 3f
-                        style = Paint.Style.STROKE
-                        isAntiAlias = true
-                    }
                     val chSize = 18f
                     nativeCanvas.drawLine(loupeCenter.x - chSize, loupeCenter.y, loupeCenter.x + chSize, loupeCenter.y, crossPaint)
                     nativeCanvas.drawLine(loupeCenter.x, loupeCenter.y - chSize, loupeCenter.x, loupeCenter.y + chSize, crossPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, 4f, crossPaint)
 
                     // Hex code badge below the loupe
-                    val hexStr = String.format("#%06X", (0xFFFFFF and sampleCol))
-                    val textBgPaint = Paint().apply {
-                        color = android.graphics.Color.argb(220, 0, 0, 0)
-                        style = Paint.Style.FILL
-                        isAntiAlias = true
+                    val maskedColor = 0xFFFFFF and sampleCol
+                    if (maskedColor != lastLoupeColor) {
+                        lastLoupeColor = maskedColor
+                        lastLoupeHexLabel = String.format("#%06X", maskedColor)
                     }
-                    val textPaint = Paint().apply {
-                        color = android.graphics.Color.WHITE
-                        textSize = 30f
-                        textAlign = Paint.Align.CENTER
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        isAntiAlias = true
-                    }
-                    val tagRect = RectF(loupeCenter.x - 75f, loupeCenter.y + loupeRadius + 10f, loupeCenter.x + 75f, loupeCenter.y + loupeRadius + 52f)
-                    nativeCanvas.drawRoundRect(tagRect, 16f, 16f, textBgPaint)
-                    nativeCanvas.drawText(hexStr, loupeCenter.x, loupeCenter.y + loupeRadius + 41f, textPaint)
+                    loupeTagRect.set(loupeCenter.x - 75f, loupeCenter.y + loupeRadius + 10f, loupeCenter.x + 75f, loupeCenter.y + loupeRadius + 52f)
+                    nativeCanvas.drawRoundRect(loupeTagRect, 16f, 16f, loupeTextBgPaint)
+                    nativeCanvas.drawText(lastLoupeHexLabel, loupeCenter.x, loupeCenter.y + loupeRadius + 41f, loupeTextPaint)
                 }
             }
         }

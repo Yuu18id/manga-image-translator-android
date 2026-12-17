@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
+import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
@@ -109,6 +110,21 @@ class CanvasTextRenderer @Inject constructor(
             return RectF(cx - localW * 0.5f, cy - localH * 0.5f, cx + localW * 0.5f, cy + localH * 0.5f)
         }
 
+        private fun hasAtLeastTwoWords(text: String): Boolean {
+            var wordCount = 0
+            var inWord = false
+            for (i in 0 until text.length) {
+                if (text[i].isWhitespace()) {
+                    inWord = false
+                } else if (!inWord) {
+                    inWord = true
+                    wordCount++
+                    if (wordCount >= 2) return true
+                }
+            }
+            return false
+        }
+
         internal fun isEligibleDialogueForHarmonization(
             block: TextBlock,
             fittedFontSize: Float,
@@ -117,7 +133,7 @@ class CanvasTextRenderer @Inject constructor(
             if (block.customImportedFontId.isNullOrBlank() && block.customFontFamily == CustomFontFamily.MANGO) return false
             if (block.customFontSize != null) return false
             if (fittedFontSize !in 13f..38f) return false
-            return renderedText.split(Regex("\\s+")).filter { it.isNotBlank() }.size >= 2
+            return hasAtLeastTwoWords(renderedText)
         }
 
         internal fun canApplyHarmonizedLayout(
@@ -291,30 +307,44 @@ class CanvasTextRenderer @Inject constructor(
 
         Log.i(TAG, "▶ [CANVAS RENDERER] Rendering ${textBlocks.size} text blocks on canvas ${resultBitmap.width}x${resultBitmap.height}")
 
-        val candidates = mutableListOf<RenderCandidate>()
+        val candidates = ArrayList<RenderCandidate>(textBlocks.size)
+        val candidatesByIndex = arrayOfNulls<RenderCandidate>(textBlocks.size)
+        val mergedBoxesByIndex = Array(textBlocks.size) { textBlocks[it].mergedBoundingBox() }
 
         for ((i, block) in textBlocks.withIndex()) {
             // Dots-only guard: failed OCR (e.g. ".....") with blank translation must NOT
             // fallback to vertical Japanese dots. Leave inpaint clean instead of giant
             // vertical "....." at 40pt (was: Block 2/6 RENDERING text="....." isVertical=true).
             if (block.translatedText.isBlank() && TextPostProcessor.isDotsOnlyOrEmpty(block.text)) {
-                Log.w(TAG, "   Block $i SKIPPED: dots-only original (\"${block.text}\"), leaving inpaint clean")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "   Block $i SKIPPED: dots-only original (\"${block.text}\"), leaving inpaint clean")
+                }
                 continue
             }
             if (block.translatedText.isNotBlank() && TextPostProcessor.isDotsOnlyOrEmpty(block.translatedText)) {
-                Log.w(TAG, "   Block $i SKIPPED: dots-only translation (\"${block.translatedText}\")")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "   Block $i SKIPPED: dots-only translation (\"${block.translatedText}\")")
+                }
                 continue
             }
             val decision = resolveRenderTextAndOrientation(block, config.direction, languageDetector)
             val textToRender = textPostProcessor.process(decision.rawText, originalText = block.text)
             if (textToRender.isBlank()) {
-                Log.w(TAG, "   Block $i SKIPPED: text is blank (orig=\"${block.text}\", trans=\"${block.translatedText}\")")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "   Block $i SKIPPED: text is blank (orig=\"${block.text}\", trans=\"${block.translatedText}\")")
+                }
                 continue
             }
 
-            val rawBounds = computeOrientedBounds(block)
+            val rawBounds = if (abs(block.angle) <= 0.5f) {
+                mergedBoxesByIndex[i]
+            } else {
+                computeOrientedBounds(block)
+            }
             if (rawBounds.width() <= 0 || rawBounds.height() <= 0) {
-                Log.w(TAG, "   Block $i SKIPPED: invalid bounds $rawBounds")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "   Block $i SKIPPED: invalid bounds $rawBounds")
+                }
                 continue
             }
 
@@ -326,7 +356,7 @@ class CanvasTextRenderer @Inject constructor(
                 if (block.isManualBounds || block.customFontSize != null || abs(block.angle) > 0.01f) {
                     rawBounds
                 } else {
-                    calculateDynamicBubbleBounds(i, textBlocks, resultBitmap)
+                    calculateDynamicBubbleBounds(i, textBlocks, mergedBoxesByIndex, resultBitmap)
                 }
             } else {
                 rawBounds
@@ -377,7 +407,9 @@ class CanvasTextRenderer @Inject constructor(
             }
 
             if (layoutResult.lines.isNotEmpty()) {
-                candidates.add(RenderCandidate(i, block, textToRender, bounds, rawBounds, isVertical, effectiveLanguage, layoutResult))
+                val candidate = RenderCandidate(i, block, textToRender, bounds, rawBounds, isVertical, effectiveLanguage, layoutResult)
+                candidates.add(candidate)
+                candidatesByIndex[i] = candidate
             }
         }
 
@@ -423,9 +455,11 @@ class CanvasTextRenderer @Inject constructor(
                         importedFontId = candidateImportedFontId
                     )
                     if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder)) {
-                        Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
+                        if (BuildConfig.DEBUG) {
+                            Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
+                        }
                         c.layoutResult = harmonized
-                    } else {
+                    } else if (BuildConfig.DEBUG) {
                         Log.d(TAG, "   Skipped Harmonization for Block ${c.index}: $medianFontSize would overflow tight bounds ${c.bounds.width()}x${c.bounds.height()}")
                     }
                 }
@@ -434,6 +468,14 @@ class CanvasTextRenderer @Inject constructor(
 
         // Render all harmonized candidates to canvas
         val bgFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
         for (c in candidates) {
             val block = c.block
             val layoutResult = c.layoutResult
@@ -456,33 +498,27 @@ class CanvasTextRenderer @Inject constructor(
                 blockImportedFontId
             )
 
-            Log.i(TAG, "   Block ${c.index} RENDERING: text=\"${c.textToRender}\"")
-            Log.i(TAG, "      rawBounds=${c.rawBounds}, expandedBounds=$bounds, fontSize=${layoutResult.fontSize}, lines=${layoutResult.lines.size}, isVertical=$isVertical")
-            layoutResult.lines.forEachIndexed { lineIdx, lineStr ->
-                Log.d(TAG, "         Line $lineIdx: \"$lineStr\"")
+            if (BuildConfig.DEBUG) {
+                Log.i(TAG, "   Block ${c.index} RENDERING: text=\"${c.textToRender}\"")
+                Log.i(TAG, "      rawBounds=${c.rawBounds}, expandedBounds=$bounds, fontSize=${layoutResult.fontSize}, lines=${layoutResult.lines.size}, isVertical=$isVertical")
+                layoutResult.lines.forEachIndexed { lineIdx, lineStr ->
+                    Log.d(TAG, "         Line $lineIdx: \"$lineStr\"")
+                }
             }
 
             val effectiveTextColor = block.getEffectiveTextColor()
             val effectiveStrokeColor = block.getEffectiveStrokeColor(effectiveTextColor)
 
             // Setup Fill Paint (Sharp dynamic text color)
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-                typeface = targetTypeface
-                textSize = layoutResult.fontSize
-                style = Paint.Style.FILL
-                color = effectiveTextColor
-            }
+            textPaint.typeface = targetTypeface
+            textPaint.textSize = layoutResult.fontSize
+            textPaint.color = effectiveTextColor
 
             // Setup Outline Paint (Bold contrasting stroke for strong readability)
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-                typeface = targetTypeface
-                textSize = layoutResult.fontSize
-                style = Paint.Style.STROKE
-                strokeJoin = Paint.Join.ROUND
-                strokeCap = Paint.Cap.ROUND
-                strokeWidth = max(5.0f, layoutResult.fontSize * 0.28f)
-                color = effectiveStrokeColor
-            }
+            strokePaint.typeface = targetTypeface
+            strokePaint.textSize = layoutResult.fontSize
+            strokePaint.strokeWidth = max(5.0f, layoutResult.fontSize * 0.28f)
+            strokePaint.color = effectiveStrokeColor
 
             canvas.save()
 
@@ -506,7 +542,7 @@ class CanvasTextRenderer @Inject constructor(
         }
 
         val updatedTextBlocks = textBlocks.mapIndexed { idx, originalBlock ->
-            val matchingCandidate = candidates.find { it.index == idx }
+            val matchingCandidate = candidatesByIndex[idx]
             if (matchingCandidate != null) {
                 originalBlock.copy(
                     translatedText = matchingCandidate.textToRender,
@@ -544,10 +580,11 @@ class CanvasTextRenderer @Inject constructor(
     private fun calculateDynamicBubbleBounds(
         blockIndex: Int,
         textBlocks: List<TextBlock>,
+        mergedBoxesByIndex: Array<RectF>,
         bitmap: Bitmap
     ): RectF {
         val block = textBlocks[blockIndex]
-        val raw = block.mergedBoundingBox()
+        val raw = mergedBoxesByIndex[blockIndex]
         val canvasWidth = bitmap.width
         val canvasHeight = bitmap.height
 
@@ -573,9 +610,9 @@ class CanvasTextRenderer @Inject constructor(
         var neighborTop = 4f
         var neighborBottom = canvasHeight - 4f
 
-        for ((j, other) in textBlocks.withIndex()) {
+        for (j in textBlocks.indices) {
             if (j == blockIndex) continue
-            val otherBounds = other.mergedBoundingBox()
+            val otherBounds = mergedBoxesByIndex[j]
             val vOverlap = max(0f, min(raw.bottom, otherBounds.bottom) - max(raw.top, otherBounds.top))
             val hOverlap = max(0f, min(raw.right, otherBounds.right) - max(raw.left, otherBounds.left))
 

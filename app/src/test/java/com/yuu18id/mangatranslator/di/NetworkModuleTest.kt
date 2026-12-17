@@ -141,4 +141,27 @@ class NetworkModuleTest {
         // 1 initial attempt + 2 retries = 3 attempts total
         assertEquals("Should stop after max 2 retries (3 total attempts)", 3, callCount)
     }
+
+    @Test
+    fun testIsLocalOrPrivateHostHandlesTrailingDotAndValidateRedirectBlocksDowngradeAndSsrf() {
+        assertTrue(NetworkModule.isLocalOrPrivateHost("localhost."))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("127.0.0.1."))
+
+        val publicHttps = okhttp3.HttpUrl.Builder().scheme("https").host("api.example.com").build()
+        val publicHttp = okhttp3.HttpUrl.Builder().scheme("http").host("api.example.com").build()
+        val otherPublicHttps = okhttp3.HttpUrl.Builder().scheme("https").host("cdn.example.com").build()
+        val privateHttps = okhttp3.HttpUrl.Builder().scheme("https").host("192.168.1.10").build()
+        val privateHttp = okhttp3.HttpUrl.Builder().scheme("http").host("localhost").build()
+
+        // Same/public HTTPS -> public HTTPS permitted
+        org.junit.Assert.assertNull(NetworkModule.validateRequestOrRedirect(publicHttps, otherPublicHttps))
+        // Direct or redirected local HTTP permitted when initiated locally
+        org.junit.Assert.assertNull(NetworkModule.validateRequestOrRedirect(privateHttp, privateHttp))
+
+        // Public HTTPS -> HTTP downgrade blocked
+        assertTrue(NetworkModule.validateRequestOrRedirect(publicHttps, publicHttp) != null)
+        // Public HTTPS -> private/localhost redirect SSRF blocked
+        assertTrue(NetworkModule.validateRequestOrRedirect(publicHttps, privateHttps) != null)
+        assertTrue(NetworkModule.validateRequestOrRedirect(publicHttps, privateHttp) != null)
+    }
 }

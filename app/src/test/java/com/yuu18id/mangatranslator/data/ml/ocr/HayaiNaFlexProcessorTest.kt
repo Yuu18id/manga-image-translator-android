@@ -176,4 +176,37 @@ class HayaiNaFlexProcessorTest {
         assertEquals(4.0f, cfg.maxScale, 1e-5f)
         assertEquals(8, cfg.padToMultipleOf)
     }
+
+    @Test
+    fun posEmbeddingCache_returnsIdenticalArrayOnHitAndMatchesReference() {
+        val file = resolveAssetFile("hayai_pos_embedding.npy") ?: return
+        val table = HayaiNaFlexProcessor.parsePosEmbeddingNpy(file.readBytes())
+        val cache = HayaiNaFlexProcessor.PosEmbeddingCache(table = table, maxEntries = 3)
+
+        val first = cache.getOrCompute(nh = 10, nw = 6)
+        val second = cache.getOrCompute(nh = 10, nw = 6)
+        assertTrue("Cache hit must return same array instance", first === second)
+
+        val ref = FloatArray(10 * 6 * table.dim)
+        HayaiNaFlexProcessor.computeAntialiasedPosEmbeds(
+            posGrid = table.weights,
+            posSide = table.posSide,
+            dim = table.dim,
+            nh = 10,
+            nw = 6,
+            outBuffer = ref
+        )
+        assertEquals(ref.size, first.size)
+        for (i in ref.indices) {
+            assertEquals(ref[i], first[i], 0f)
+        }
+
+        // Verify LRU eviction works cleanly beyond maxEntries
+        cache.getOrCompute(nh = 8, nw = 8)
+        cache.getOrCompute(nh = 6, nw = 10)
+        cache.getOrCompute(nh = 12, nw = 4) // evicts (10, 6)
+        val recomputed = cache.getOrCompute(nh = 10, nw = 6)
+        assertEquals(ref.size, recomputed.size)
+        assertEquals(ref[0], recomputed[0], 0f)
+    }
 }
