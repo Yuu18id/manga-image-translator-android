@@ -80,6 +80,21 @@ object MangaTextDrawHelper {
     private const val CODEPOINT_VS15 = 0xFE0E
     private const val CODEPOINT_VS16 = 0xFE0F
 
+    class DrawScratch {
+        internal val heartPath = Path()
+        internal val boundsRect = Rect()
+        internal val fontMetrics = Paint.FontMetrics()
+        internal val runBuffer = ArrayList<TextRun>(4)
+        internal val runTextBuilder = StringBuilder()
+        internal var runWidths = FloatArray(16)
+
+        internal fun ensureRunWidthCapacity(count: Int) {
+            if (runWidths.size < count) {
+                runWidths = FloatArray(count.coerceAtLeast(16))
+            }
+        }
+    }
+
     /**
      * Splits [line] into contiguous runs between the primary font (letters, digits, whitespace,
      * and glyphs absent from fallback) and the fallback font (non-letter, non-digit characters
@@ -91,9 +106,22 @@ object MangaTextDrawHelper {
         fallbackCoverage: FontGlyphCoverage
     ): List<TextRun> {
         if (line.isEmpty()) return emptyList()
-
         val runs = ArrayList<TextRun>(4)
-        val buffer = StringBuilder()
+        segmentLineRunsInto(line, primaryCoverage, fallbackCoverage, runs, StringBuilder())
+        return runs
+    }
+
+    private fun segmentLineRunsInto(
+        line: String,
+        primaryCoverage: FontGlyphCoverage,
+        fallbackCoverage: FontGlyphCoverage,
+        outRuns: MutableList<TextRun>,
+        buffer: StringBuilder
+    ) {
+        outRuns.clear()
+        buffer.setLength(0)
+        if (line.isEmpty()) return
+
         var currentUseFallback: Boolean? = null
 
         var i = 0
@@ -123,7 +151,7 @@ object MangaTextDrawHelper {
             }
 
             if (currentUseFallback != null && currentUseFallback != useFallback && buffer.isNotEmpty()) {
-                runs.add(TextRun(buffer.toString(), currentUseFallback))
+                outRuns.add(TextRun(buffer.toString(), currentUseFallback))
                 buffer.setLength(0)
             }
             currentUseFallback = useFallback
@@ -131,9 +159,8 @@ object MangaTextDrawHelper {
         }
 
         if (buffer.isNotEmpty() && currentUseFallback != null) {
-            runs.add(TextRun(buffer.toString(), currentUseFallback))
+            outRuns.add(TextRun(buffer.toString(), currentUseFallback))
         }
-        return runs
     }
 
     private fun isCombiningMark(codePoint: Int): Boolean {
@@ -190,6 +217,7 @@ object MangaTextDrawHelper {
         textPaint: Paint,
         strokePaint: Paint?,
         fontFallback: TextFontFallback,
+        scratch: DrawScratch? = null,
         onRun: (String) -> Unit
     ) {
         if (line.isEmpty()) return
@@ -214,7 +242,18 @@ object MangaTextDrawHelper {
             }
         }
 
-        val runs = segmentLineRuns(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)
+        val runs = if (scratch != null) {
+            segmentLineRunsInto(
+                line,
+                fontFallback.primaryCoverage,
+                fontFallback.fallbackCoverage,
+                scratch.runBuffer,
+                scratch.runTextBuilder
+            )
+            scratch.runBuffer
+        } else {
+            segmentLineRuns(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)
+        }
         val origTextTypeface = textPaint.typeface
         val origStrokeTypeface = strokePaint?.typeface
         try {
@@ -325,37 +364,98 @@ object MangaTextDrawHelper {
         strokePaint: Paint?,
         alignment: TextAlignment,
         disableFontBorder: Boolean = false,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        scratch: DrawScratch? = null
     ) {
-        val fontMetrics = textPaint.fontMetrics
+        val s = scratch ?: DrawScratch()
+        val fontMetrics = s.fontMetrics
+        textPaint.getFontMetrics(fontMetrics)
         val textHeight = fontMetrics.descent - fontMetrics.ascent
         val lineSpacing = layoutResult.fontSize * 1.18f
         val totalBlockHeight = (layoutResult.lines.size - 1) * lineSpacing + textHeight
         val firstLineBaseline = bounds.centerY() - totalBlockHeight / 2f - fontMetrics.ascent
 
-        val heartPath = Path()
+        val heartPath = s.heartPath
 
         for ((index, line) in layoutResult.lines.withIndex()) {
-            val lineWidth = measureLineWidth(line, textPaint, fontFallback)
-            val startX = computeStartX(alignment, bounds, lineWidth)
             val lineY = firstLineBaseline + index * lineSpacing
 
             if (fontFallback != null) {
-                var curX = startX
-                forEachFallbackRun(line, textPaint, strokePaint, fontFallback) { runText ->
-                    if (!disableFontBorder && strokePaint != null) {
-                        canvas.drawText(runText, curX, lineY, strokePaint)
+                if (line.isEmpty()) continue
+                when (classifySingleFallbackState(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)) {
+                    SINGLE_RUN_PRIMARY -> {
+                        val startX = computeStartX(alignment, bounds, textPaint.measureText(line))
+                        if (!disableFontBorder && strokePaint != null) {
+                            canvas.drawText(line, startX, lineY, strokePaint)
+                        }
+                        canvas.drawText(line, startX, lineY, textPaint)
                     }
-                    canvas.drawText(runText, curX, lineY, textPaint)
-                    curX += textPaint.measureText(runText)
+                    SINGLE_RUN_FALLBACK -> {
+                        val origTextTypeface = textPaint.typeface
+                        val origStrokeTypeface = strokePaint?.typeface
+                        try {
+                            textPaint.typeface = fontFallback.fallbackTypeface
+                            strokePaint?.typeface = fontFallback.fallbackTypeface
+                            val startX = computeStartX(alignment, bounds, textPaint.measureText(line))
+                            if (!disableFontBorder && strokePaint != null) {
+                                canvas.drawText(line, startX, lineY, strokePaint)
+                            }
+                            canvas.drawText(line, startX, lineY, textPaint)
+                        } finally {
+                            textPaint.typeface = origTextTypeface
+                            strokePaint?.typeface = origStrokeTypeface
+                        }
+                    }
+                    else -> {
+                        segmentLineRunsInto(
+                            line,
+                            fontFallback.primaryCoverage,
+                            fontFallback.fallbackCoverage,
+                            s.runBuffer,
+                            s.runTextBuilder
+                        )
+                        val runs = s.runBuffer
+                        s.ensureRunWidthCapacity(runs.size)
+                        val origTextTypeface = textPaint.typeface
+                        val origStrokeTypeface = strokePaint?.typeface
+                        try {
+                            var lineWidth = 0f
+                            for (ri in 0 until runs.size) {
+                                val run = runs[ri]
+                                textPaint.typeface = if (run.useFallbackFont) fontFallback.fallbackTypeface else origTextTypeface
+                                val w = textPaint.measureText(run.text)
+                                s.runWidths[ri] = w
+                                lineWidth += w
+                            }
+                            var curX = computeStartX(alignment, bounds, lineWidth)
+                            for (ri in 0 until runs.size) {
+                                val run = runs[ri]
+                                val tf = if (run.useFallbackFont) fontFallback.fallbackTypeface else origTextTypeface
+                                textPaint.typeface = tf
+                                strokePaint?.typeface = tf
+                                if (!disableFontBorder && strokePaint != null) {
+                                    canvas.drawText(run.text, curX, lineY, strokePaint)
+                                }
+                                canvas.drawText(run.text, curX, lineY, textPaint)
+                                curX += s.runWidths[ri]
+                            }
+                        } finally {
+                            textPaint.typeface = origTextTypeface
+                            strokePaint?.typeface = origStrokeTypeface
+                        }
+                    }
                 }
             } else if (!line.contains('♥') && !line.contains('♡')) {
+                val lineWidth = textPaint.measureText(line)
+                val startX = computeStartX(alignment, bounds, lineWidth)
                 if (!disableFontBorder && strokePaint != null) {
                     canvas.drawText(line, startX, lineY, strokePaint)
                 }
                 canvas.drawText(line, startX, lineY, textPaint)
             } else {
                 // Line has hearts: split and draw each chunk with exact vector hearts
+                val lineWidth = measureLineWidth(line, textPaint, null)
+                val startX = computeStartX(alignment, bounds, lineWidth)
                 val fontSize = textPaint.textSize
                 val heartW = fontSize * 0.90f
                 val heartH = fontSize * 0.82f
@@ -414,21 +514,23 @@ object MangaTextDrawHelper {
         textPaint: Paint,
         strokePaint: Paint?,
         disableFontBorder: Boolean = false,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        scratch: DrawScratch? = null
     ) {
+        val s = scratch ?: DrawScratch()
         var currentX = bounds.right - (bounds.width() - layoutResult.totalWidth) / 2f - (layoutResult.lineHeights.firstOrNull() ?: 0f) / 2f
-        val heartPath = Path()
-        val boundsRect = Rect()
-        val fontMetrics = Paint.FontMetrics()
+        val heartPath = s.heartPath
+        val boundsRect = s.boundsRect
+        val fontMetrics = s.fontMetrics
         if (fontFallback == null) {
             textPaint.getFontMetrics(fontMetrics)
         }
 
         for ((index, line) in layoutResult.lines.withIndex()) {
-            var currentY = bounds.top + (bounds.height() - calculateVerticalLineHeight(line, textPaint, fontFallback, boundsRect, fontMetrics)) / 2f
+            var currentY = bounds.top + (bounds.height() - calculateVerticalLineHeight(line, textPaint, fontFallback, boundsRect, fontMetrics, s)) / 2f
 
             if (fontFallback != null) {
-                forEachFallbackRun(line, textPaint, strokePaint, fontFallback) { runText ->
+                forEachFallbackRun(line, textPaint, strokePaint, fontFallback, s) { runText ->
                     textPaint.getFontMetrics(fontMetrics)
                     val descent = fontMetrics.descent
                     forEachCodePointRange(runText) { start, end ->
@@ -493,11 +595,12 @@ object MangaTextDrawHelper {
         paint: Paint,
         fontFallback: TextFontFallback? = null,
         bounds: Rect = Rect(),
-        fontMetrics: Paint.FontMetrics = Paint.FontMetrics()
+        fontMetrics: Paint.FontMetrics = Paint.FontMetrics(),
+        scratch: DrawScratch? = null
     ): Float {
         var height = 0f
         if (fontFallback != null) {
-            forEachFallbackRun(line, paint, null, fontFallback) { runText ->
+            forEachFallbackRun(line, paint, null, fontFallback, scratch) { runText ->
                 paint.getFontMetrics(fontMetrics)
                 val descent = fontMetrics.descent
                 forEachCodePointRange(runText) { start, end ->

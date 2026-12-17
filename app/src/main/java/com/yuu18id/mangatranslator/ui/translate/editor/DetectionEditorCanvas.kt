@@ -13,14 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
@@ -82,18 +83,19 @@ fun DetectionEditorCanvas(
     var lastDegreeAngle by remember { mutableIntStateOf(Int.MIN_VALUE) }
     var lastDegreeLabel by remember { mutableStateOf("") }
 
-    fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset {
-        val maxOffsetX = max(0f, (fitW * s - viewW) / 2f)
-        val maxOffsetY = max(0f, (fitH * s - viewH) / 2f)
-        return Offset(
-            x = off.x.coerceIn(-maxOffsetX, maxOffsetX),
-            y = off.y.coerceIn(-maxOffsetY, maxOffsetY)
-        )
-    }
+    val density = LocalDensity.current
+    val viewConfiguration = LocalViewConfiguration.current
+    val nativeImageBitmap = remember(imageBitmap) { imageBitmap.asAndroidBitmap() }
+    val selectedStrokeStyle = remember(density) { Stroke(width = with(density) { 3.5.dp.toPx() }) }
+    val normalStrokeStyle = remember(density) { Stroke(width = with(density) { 2.0.dp.toPx() }) }
+    val cornerStrokeStyle = remember(density) { Stroke(width = with(density) { 2.5.dp.toPx() }) }
+    val arcStrokeStyle = remember(density) { Stroke(width = with(density) { 1.8.dp.toPx() }, cap = StrokeCap.Round) }
+    val newBoxStrokeStyle = remember(density) { Stroke(width = with(density) { 2.5.dp.toPx() }, pathEffect = newBoxDashEffect) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(Color(0xFF181818))
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -105,9 +107,13 @@ fun DetectionEditorCanvas(
 
                     val viewWidth = size.width.toFloat()
                     val viewHeight = size.height.toFloat()
+                    if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@awaitEachGesture
+
                     val baseScale = min(viewWidth / imageWidth, viewHeight / imageHeight)
                     val fitWidth = imageWidth * baseScale
                     val fitHeight = imageHeight * baseScale
+                    val boxDragSlopPx = max(12f, viewConfiguration.touchSlop * 0.55f)
+                    val handleDragSlopPx = max(4f, viewConfiguration.touchSlop * 0.25f)
 
                     fun screenToImageUnclamped(pos: Offset, s: Float, off: Offset): PointF {
                         val cX = viewWidth / 2f + off.x
@@ -143,6 +149,7 @@ fun DetectionEditorCanvas(
                     var activeDragMode = DragMode.NONE
                     var initialBox: EditableBox? = null
                     var dragTargetBoxId: Int? = null
+                    var pendingSelectBoxId: Int? = null
                     var rotatePivotScreen = Offset.Zero
                     var rotateStartAngleRad = 0.0
 
@@ -187,7 +194,9 @@ fun DetectionEditorCanvas(
                         } else {
                             val hitBox = activeBoxes.reversed().find { it.containsPoint(downImgPtUnclamped.x, downImgPtUnclamped.y) }
                             if (hitBox != null) {
-                                currentOnSelectBox(hitBox.id)
+                                if (hitBox.id != activeSelectedId) {
+                                    pendingSelectBoxId = hitBox.id
+                                }
                                 activeDragMode = DragMode.MOVE_BOX
                                 initialBox = hitBox
                                 dragTargetBoxId = hitBox.id
@@ -207,32 +216,48 @@ fun DetectionEditorCanvas(
 
                         if (activePointers.size >= 2) {
                             // Two-finger gesture: Centroid Focal Zoom & Pan canvas
-                            val centroid = event.calculateCentroid(useCurrent = false)
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            val oldScale = scale
-                            val newScale = (scale * zoom).coerceIn(1.0f, 5.0f)
-
-                            val center = Offset(viewWidth / 2f, viewHeight / 2f)
-                            val centroidFromCenter = centroid - center
-                            val scaleFactor = newScale / oldScale
-                            val unClampedOffset = (offset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
-
+                            val (newScale, newOffset) = computePinchZoomPan(
+                                currentScale = scale,
+                                currentOffset = offset,
+                                zoom = event.calculateZoom(),
+                                pan = event.calculatePan(),
+                                centroid = event.calculateCentroid(useCurrent = false),
+                                canvasW = viewWidth,
+                                canvasH = viewHeight,
+                                fitWidth = fitWidth,
+                                fitHeight = fitHeight,
+                                maxScale = 5.0f
+                            )
                             scale = newScale
-                            offset = clampOffset(unClampedOffset, newScale, viewWidth, viewHeight, fitWidth, fitHeight)
+                            offset = newOffset
 
                             event.changes.forEach { it.consume() }
                             activeDragMode = DragMode.NONE
                             dragMode = DragMode.NONE
+                            pendingSelectBoxId = null
                             liveDrawingStartPt = null
                             liveDrawingCurrentPt = null
                             isMoved = true
                         } else if (activePointers.size == 1) {
                             val change = activePointers.first()
                             val distFromDown = (change.position - down.position).getDistance()
+                            val activeSlop = when (activeDragMode) {
+                                DragMode.ROTATE_BOX,
+                                DragMode.RESIZE_CORNER_0,
+                                DragMode.RESIZE_CORNER_1,
+                                DragMode.RESIZE_CORNER_2,
+                                DragMode.RESIZE_CORNER_3 -> handleDragSlopPx
+                                DragMode.MOVE_BOX -> boxDragSlopPx
+                                else -> 6f
+                            }
 
-                            if (distFromDown > 4f) {
+                            if (!isMoved && distFromDown > activeSlop) {
                                 isMoved = true
+                                val deferredSelectId = pendingSelectBoxId
+                                if (deferredSelectId != null) {
+                                    currentOnSelectBox(deferredSelectId)
+                                    pendingSelectBoxId = null
+                                }
                             }
 
                             if (isMoved) {
@@ -244,7 +269,7 @@ fun DetectionEditorCanvas(
                                 if (activeDragMode == DragMode.PAN) {
                                     if (scale > 1.0f) {
                                         val unClamped = offset + (change.position - change.previousPosition)
-                                        offset = clampOffset(unClamped, scale, viewWidth, viewHeight, fitWidth, fitHeight)
+                                        offset = clampCanvasOffset(unClamped, scale, viewWidth, viewHeight, fitWidth, fitHeight)
                                     }
                                 } else if (activeDragMode == DragMode.DRAW_NEW_BOX) {
                                     liveDrawingCurrentPt = curImgPt
@@ -308,17 +333,16 @@ fun DetectionEditorCanvas(
                         val hit = currentBoxes.reversed().find { it.containsPoint(downImgPtUnclamped.x, downImgPtUnclamped.y) }
                         val now = System.currentTimeMillis()
                         if (hit == null && (now - lastTapTime) < 300L && (down.position - lastTapPos).getDistance() < 40f) {
-                            if (scale > 1.05f) {
-                                scale = 1.0f
-                                offset = Offset.Zero
-                            } else {
-                                val targetScale = 2.5f
-                                val center = Offset(viewWidth / 2f, viewHeight / 2f)
-                                val tapFromCenter = down.position - center
-                                val targetOffset = -tapFromCenter * (targetScale - 1f)
-                                scale = targetScale
-                                offset = clampOffset(targetOffset, targetScale, viewWidth, viewHeight, fitWidth, fitHeight)
-                            }
+                            val (targetScale, targetOffset) = computeDoubleTapZoom(
+                                currentScale = scale,
+                                tapPosition = down.position,
+                                canvasW = viewWidth,
+                                canvasH = viewHeight,
+                                fitWidth = fitWidth,
+                                fitHeight = fitHeight
+                            )
+                            scale = targetScale
+                            offset = targetOffset
                             lastTapTime = 0L
                         } else {
                             lastTapTime = now
@@ -333,9 +357,42 @@ fun DetectionEditorCanvas(
                 }
             }
     ) {
+        // Layer 1: GPU-transformed base manga image (never reads `scale` or `offset` in DrawScope)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+        ) {
+            val viewWidth = size.width
+            val viewHeight = size.height
+            if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
+
+            val baseScale = min(viewWidth / imageWidth, viewHeight / imageHeight)
+            val fitWidth = imageWidth * baseScale
+            val fitHeight = imageHeight * baseScale
+            val fitLeft = (viewWidth - fitWidth) / 2f
+            val fitTop = (viewHeight - fitHeight) / 2f
+
+            drawIntoCanvas { canvas ->
+                val nativeCanvas = canvas.nativeCanvas
+                nativeCanvas.save()
+                nativeCanvas.translate(fitLeft, fitTop)
+                nativeCanvas.scale(baseScale, baseScale)
+                nativeCanvas.drawBitmap(nativeImageBitmap, 0f, 0f, null)
+                nativeCanvas.restore()
+            }
+        }
+
+        // Layer 2: Lightweight vector bounding boxes & handles in screen-space dp
         Canvas(modifier = Modifier.fillMaxSize()) {
             val viewWidth = size.width
             val viewHeight = size.height
+            if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
 
             val baseScale = min(viewWidth / imageWidth, viewHeight / imageHeight)
             val fitWidth = imageWidth * baseScale
@@ -350,19 +407,7 @@ fun DetectionEditorCanvas(
                 return Offset(imgLeft + imgX * currentDisplayScale, imgTop + imgY * currentDisplayScale)
             }
 
-            // 1. Draw base Manga Image
-            drawImage(
-                image = imageBitmap,
-                dstOffset = IntOffset(imgLeft.toInt(), imgTop.toInt()),
-                dstSize = IntSize((fitWidth * scale).toInt(), (fitHeight * scale).toInt())
-            )
-
-            // 2. Draw all bounding boxes
-            val selectedStrokeStyle = Stroke(width = 3.5.dp.toPx())
-            val normalStrokeStyle = Stroke(width = 2.0.dp.toPx())
-            val cornerStrokeStyle = Stroke(width = 2.5.dp.toPx())
-            val arcStrokeStyle = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-            val newBoxStrokeStyle = Stroke(width = 2.5.dp.toPx(), pathEffect = newBoxDashEffect)
+            // 2. Draw all bounding boxes (stroke styles cached per density)
 
             for (box in boxes) {
                 val isSelected = box.id == selectedBoxId

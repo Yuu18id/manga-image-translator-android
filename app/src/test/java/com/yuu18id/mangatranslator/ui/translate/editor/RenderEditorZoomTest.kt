@@ -1,7 +1,11 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
+import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,5 +40,167 @@ class RenderEditorZoomTest {
         val expectedMaxY = (1200f * 30f - 1200f) / 2f
         assertTrue(newOffset.x <= expectedMaxX + 0.01f)
         assertTrue(newOffset.y >= -expectedMaxY - 0.01f)
+    }
+
+    @Test
+    fun computeDoubleTapZoom_togglesBetweenFocalZoomAndReset() {
+        val (zoomedScale, zoomedOffset) = computeDoubleTapZoom(
+            currentScale = 1.0f,
+            tapPosition = Offset(740f, 300f),
+            canvasW = 1080f,
+            canvasH = 1200f,
+            fitWidth = 900f,
+            fitHeight = 1200f
+        )
+        assertEquals(2.5f, zoomedScale, 0.01f)
+        assertTrue("Double tap right of center should shift image left", zoomedOffset.x < 0f)
+        assertTrue("Double tap above center should shift image down", zoomedOffset.y > 0f)
+
+        val (resetScale, resetOffset) = computeDoubleTapZoom(
+            currentScale = zoomedScale,
+            tapPosition = Offset(540f, 600f),
+            canvasW = 1080f,
+            canvasH = 1200f,
+            fitWidth = 900f,
+            fitHeight = 1200f
+        )
+        assertEquals(1.0f, resetScale, 0.001f)
+        assertEquals(Offset.Zero, resetOffset)
+    }
+
+    @Test
+    fun computeBlockTileSpec_includesStrokeMarginAndCapsHugeTiles() {
+        val smallBubble = computeBlockTileSpec(
+            boxWidth = 140f,
+            boxHeight = 90f,
+            layoutTotalWidth = 120f,
+            layoutTotalHeight = 72f,
+            fontSize = 24f,
+            isOutlineEnabled = true,
+            desiredTileScale = 2.5f
+        )
+        assertNotNull(smallBubble)
+        smallBubble!!
+        assertTrue(smallBubble.padX >= 14f)
+        assertTrue(smallBubble.padY >= 14f)
+        assertEquals(2.5f, smallBubble.tileScale, 0.01f)
+        assertTrue(smallBubble.tileWidthPx <= 768)
+        assertTrue(smallBubble.tileHeightPx <= 768)
+
+        // Larger banner box scales down tileScale cleanly to respect 768px/512^2 budget
+        val banner = computeBlockTileSpec(
+            boxWidth = 650f,
+            boxHeight = 320f,
+            layoutTotalWidth = 600f,
+            layoutTotalHeight = 280f,
+            fontSize = 36f,
+            isOutlineEnabled = true,
+            desiredTileScale = 2.5f
+        )
+        assertNotNull(banner)
+        banner!!
+        assertTrue(banner.tileScale < 2.5f)
+        assertTrue(banner.tileWidthPx <= 768)
+        assertTrue(banner.tileHeightPx <= 768)
+        assertTrue(banner.tileWidthPx.toLong() * banner.tileHeightPx.toLong() <= 530_000L)
+
+        // Degenerate oversized or zero box skips tile baking gracefully
+        assertNull(
+            computeBlockTileSpec(0f, 100f, 0f, 0f, 20f, true, 2.5f)
+        )
+        assertNull(
+            computeBlockTileSpec(1400f, 1400f, 1200f, 1200f, 40f, true, 2.5f)
+        )
+    }
+
+    @Test
+    fun shouldDrawBlockAsCrispVector_usesTilesAtNormalZoomAndUpgradesVisibleBlocksOnSettledExtremeZoom() {
+        val visibleBlock = EditableRenderBlock(
+            id = 1,
+            originalText = "test",
+            translatedText = "HELLO",
+            bounds = RectF(100f, 100f, 260f, 180f)
+        )
+        val offscreenBlock = EditableRenderBlock(
+            id = 2,
+            originalText = "test2",
+            translatedText = "WORLD",
+            bounds = RectF(800f, 1200f, 950f, 1280f)
+        )
+        val rotatedEdgeBlock = EditableRenderBlock(
+            id = 3,
+            originalText = "sfx",
+            translatedText = "BOOM",
+            bounds = RectF(270f, 200f, 470f, 240f),
+            angle = 45f
+        )
+
+        // Normal zoom / during pinch gesture: settledHighZoomSpec has displayScale = 0f -> always use tiles
+        assertFalse(
+            shouldDrawBlockAsCrispVector(
+                block = visibleBlock,
+                settledSpec = SettledHighZoomSpec(),
+                tileScale = 2.5f,
+                hasValidTile = true,
+                isActivelyResizing = false
+            )
+        )
+
+        // Settled at 6x zoom around visibleBlock: visible block upgrades to crisp vector,
+        // offscreen block retains cached bitmap tile so panning won't drop it.
+        val settled6x = SettledHighZoomSpec(
+            displayScale = 6.0f,
+            visLeft = 50f,
+            visTop = 50f,
+            visRight = 320f,
+            visBottom = 260f
+        )
+        assertTrue(
+            shouldDrawBlockAsCrispVector(
+                block = visibleBlock,
+                settledSpec = settled6x,
+                tileScale = 2.5f,
+                hasValidTile = true,
+                isActivelyResizing = false
+            )
+        )
+        assertFalse(
+            shouldDrawBlockAsCrispVector(
+                block = offscreenBlock,
+                settledSpec = settled6x,
+                tileScale = 2.5f,
+                hasValidTile = true,
+                isActivelyResizing = false
+            )
+        )
+        // Rotated block whose center radius reaches into expanded viewport upgrades too
+        assertTrue(
+            shouldDrawBlockAsCrispVector(
+                block = rotatedEdgeBlock,
+                settledSpec = settled6x,
+                tileScale = 2.5f,
+                hasValidTile = true,
+                isActivelyResizing = false
+            )
+        )
+
+        // Actively resizing or missing tile falls back to direct vector immediately
+        assertTrue(
+            shouldDrawBlockAsCrispVector(
+                block = offscreenBlock,
+                settledSpec = SettledHighZoomSpec(),
+                tileScale = 2.5f,
+                hasValidTile = true,
+                isActivelyResizing = true
+            )
+        )
+    }
+
+    @Test
+    fun formatZoomBadgeLabel_formatsTenthsWithoutLocaleFormatter() {
+        assertEquals("1.1×", formatZoomBadgeLabel(11))
+        assertEquals("2.5×", formatZoomBadgeLabel(25))
+        assertEquals("10.0×", formatZoomBadgeLabel(100))
+        assertEquals("0.0×", formatZoomBadgeLabel(-3))
     }
 }

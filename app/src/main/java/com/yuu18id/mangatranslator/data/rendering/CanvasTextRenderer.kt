@@ -467,6 +467,7 @@ class CanvasTextRenderer @Inject constructor(
         }
 
         // Render all harmonized candidates to canvas
+        val drawScratch = MangaTextDrawHelper.DrawScratch()
         val bgFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             style = Paint.Style.FILL
@@ -533,9 +534,9 @@ class CanvasTextRenderer @Inject constructor(
             val effectiveAlignment = block.customAlignment ?: config.alignment
             val effectiveDisableBorder = !block.isOutlineEffective(config.disableFontBorder)
             if (isVertical) {
-                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveDisableBorder, fontFallback)
+                drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveDisableBorder, fontFallback, drawScratch)
             } else {
-                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, effectiveDisableBorder, fontFallback)
+                drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, effectiveDisableBorder, fontFallback, drawScratch)
             }
 
             canvas.restore()
@@ -742,7 +743,8 @@ class CanvasTextRenderer @Inject constructor(
         strokePaint: Paint,
         alignment: TextAlignment,
         disableFontBorder: Boolean = false,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        scratch: MangaTextDrawHelper.DrawScratch? = null
     ) {
         MangaTextDrawHelper.drawHorizontalText(
             canvas = canvas,
@@ -752,7 +754,8 @@ class CanvasTextRenderer @Inject constructor(
             strokePaint = strokePaint,
             alignment = alignment,
             disableFontBorder = disableFontBorder,
-            fontFallback = fontFallback
+            fontFallback = fontFallback,
+            scratch = scratch
         )
     }
 
@@ -763,7 +766,8 @@ class CanvasTextRenderer @Inject constructor(
         textPaint: Paint,
         strokePaint: Paint,
         disableFontBorder: Boolean = false,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        scratch: MangaTextDrawHelper.DrawScratch? = null
     ) {
         MangaTextDrawHelper.drawVerticalText(
             canvas = canvas,
@@ -772,7 +776,8 @@ class CanvasTextRenderer @Inject constructor(
             textPaint = textPaint,
             strokePaint = strokePaint,
             disableFontBorder = disableFontBorder,
-            fontFallback = fontFallback
+            fontFallback = fontFallback,
+            scratch = scratch
         )
     }
 }

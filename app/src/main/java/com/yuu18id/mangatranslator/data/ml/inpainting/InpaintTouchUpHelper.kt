@@ -223,25 +223,30 @@ object InpaintTouchUpHelper {
      * Builds a smooth quadratic-midpoint [Path] matching both on-screen brush preview and
      * offscreen mask rasterization.
      */
-    fun buildStrokePath(points: List<MaskPoint>, offsetX: Float = 0f, offsetY: Float = 0f): Path {
-        val path = Path()
-        if (points.isEmpty()) return path
+    fun buildStrokePath(
+        points: List<MaskPoint>,
+        offsetX: Float = 0f,
+        offsetY: Float = 0f,
+        outPath: Path = Path()
+    ): Path {
+        outPath.reset()
+        if (points.isEmpty()) return outPath
         val p0 = points[0]
-        path.moveTo(p0.x - offsetX, p0.y - offsetY)
+        outPath.moveTo(p0.x - offsetX, p0.y - offsetY)
         if (points.size == 1) {
-            path.lineTo(p0.x - offsetX + 0.01f, p0.y - offsetY)
-            return path
+            outPath.lineTo(p0.x - offsetX + 0.01f, p0.y - offsetY)
+            return outPath
         }
         for (i in 1 until points.size) {
             val prev = points[i - 1]
             val curr = points[i]
             val midX = (prev.x + curr.x) * 0.5f - offsetX
             val midY = (prev.y + curr.y) * 0.5f - offsetY
-            path.quadTo(prev.x - offsetX, prev.y - offsetY, midX, midY)
+            outPath.quadTo(prev.x - offsetX, prev.y - offsetY, midX, midY)
         }
         val last = points.last()
-        path.lineTo(last.x - offsetX, last.y - offsetY)
-        return path
+        outPath.lineTo(last.x - offsetX, last.y - offsetY)
+        return outPath
     }
 
     /**
@@ -255,14 +260,20 @@ object InpaintTouchUpHelper {
         originY: Float,
         paintColor: Int,
         useClearEraser: Boolean,
-        radiusExpansionPx: Float = 0f
+        radiusExpansionPx: Float = 0f,
+        scratchPath: Path? = null,
+        scratchPaint: Paint? = null
     ) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = (scratchPaint ?: Paint(Paint.ANTI_ALIAS_FLAG)).apply {
+            isAntiAlias = true
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        val clearXfermode = if (useClearEraser) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
+        val strokePath = scratchPath ?: Path()
+        val clearXfermode = if (useClearEraser && strokes.any { it.isEraser }) {
+            PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        } else null
 
         for (stroke in strokes) {
             if (stroke.points.isEmpty()) continue
@@ -286,7 +297,7 @@ object InpaintTouchUpHelper {
                 canvas.drawCircle(p.x - originX, p.y - originY, effectiveRadius, paint)
                 paint.style = Paint.Style.STROKE
             } else {
-                canvas.drawPath(buildStrokePath(stroke.points, originX, originY), paint)
+                canvas.drawPath(buildStrokePath(stroke.points, originX, originY, strokePath), paint)
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
+import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
@@ -28,15 +29,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintOperation
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTextOverlayMode
@@ -60,12 +66,14 @@ import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import java.util.Locale
 
 import dagger.hilt.EntryPoint
@@ -81,30 +89,104 @@ interface EditorDependenciesEntryPoint {
     fun settingsRepository(): SettingsRepository
 }
 
-private data class LayoutCacheKey(
-    val blockId: Int,
-    val text: String,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-    val language: Language?,
-    val isVertical: Boolean,
-    val customFontSize: Float?,
-    val customAlignment: TextAlignment,
-    val customFontStyle: CustomFontStyle,
-    val customFontFamily: CustomFontFamily,
-    val customImportedFontId: String?,
-    val isOutlineEnabled: Boolean
+internal data class BlockTileSpec(
+    val padX: Float,
+    val padY: Float,
+    val tileScale: Float,
+    val tileWidthPx: Int,
+    val tileHeightPx: Int
 )
+
+internal fun computeBlockTileSpec(
+    boxWidth: Float,
+    boxHeight: Float,
+    layoutTotalWidth: Float,
+    layoutTotalHeight: Float,
+    fontSize: Float,
+    isOutlineEnabled: Boolean,
+    desiredTileScale: Float
+): BlockTileSpec? {
+    if (boxWidth <= 0f || boxHeight <= 0f || desiredTileScale <= 0f) return null
+    val strokeExtra = if (isOutlineEnabled) max(5.0f, fontSize * 0.28f) * 0.70f + 4f else 4f
+    val overflowX = max(0f, layoutTotalWidth - boxWidth) + fontSize * 0.35f
+    val overflowY = max(0f, layoutTotalHeight - boxHeight) + fontSize * 0.35f
+    val padX = ceil((strokeExtra + overflowX).toDouble()).toFloat()
+    val padY = ceil((strokeExtra + overflowY).toDouble()).toFloat()
+
+    val logicalW = boxWidth + padX * 2f
+    val logicalH = boxHeight + padY * 2f
+    if (logicalW <= 0f || logicalH <= 0f) return null
+
+    val maxTileDim = 768f
+    val maxTileArea = 512f * 512f
+    val maxScaleByDim = min(maxTileDim / logicalW, maxTileDim / logicalH)
+    val maxScaleByArea = sqrt(maxTileArea / (logicalW * logicalH))
+    val effectiveScale = min(desiredTileScale, min(maxScaleByDim, maxScaleByArea)).coerceAtMost(3.0f)
+    if (effectiveScale < 0.75f) return null
+
+    val tileW = ceil((logicalW * effectiveScale).toDouble()).toInt().coerceAtLeast(1)
+    val tileH = ceil((logicalH * effectiveScale).toDouble()).toInt().coerceAtLeast(1)
+    return BlockTileSpec(
+        padX = padX,
+        padY = padY,
+        tileScale = effectiveScale,
+        tileWidthPx = tileW,
+        tileHeightPx = tileH
+    )
+}
+
+internal data class SettledHighZoomSpec(
+    val displayScale: Float = 0f,
+    val visLeft: Float = 0f,
+    val visTop: Float = 0f,
+    val visRight: Float = 0f,
+    val visBottom: Float = 0f
+)
+
+internal fun doesBlockIntersectExpandedViewport(
+    block: EditableRenderBlock,
+    visLeft: Float,
+    visTop: Float,
+    visRight: Float,
+    visBottom: Float
+): Boolean {
+    val b = block.bounds
+    if (abs(block.angle) <= 0.01f) {
+        return b.right >= visLeft && b.left <= visRight && b.bottom >= visTop && b.top <= visBottom
+    }
+    val cx = b.centerX()
+    val cy = b.centerY()
+    val halfRadius = hypot(b.width().toDouble(), b.height().toDouble()).toFloat() * 0.5f
+    return (cx + halfRadius) >= visLeft &&
+        (cx - halfRadius) <= visRight &&
+        (cy + halfRadius) >= visTop &&
+        (cy - halfRadius) <= visBottom
+}
+
+internal fun shouldDrawBlockAsCrispVector(
+    block: EditableRenderBlock,
+    settledSpec: SettledHighZoomSpec,
+    tileScale: Float,
+    hasValidTile: Boolean,
+    isActivelyResizing: Boolean
+): Boolean {
+    if (isActivelyResizing || !hasValidTile) return true
+    if (settledSpec.displayScale <= 0f) return false
+    if (settledSpec.displayScale <= tileScale * 1.35f) return false
+    return doesBlockIntersectExpandedViewport(
+        block = block,
+        visLeft = settledSpec.visLeft,
+        visTop = settledSpec.visTop,
+        visRight = settledSpec.visRight,
+        visBottom = settledSpec.visBottom
+    )
+}
 
 private class CachedBlockRenderEntry(
     val rawTranslatedText: String,
     val rawOriginalText: String,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
+    val width: Float,
+    val height: Float,
     val rawLanguage: Language?,
     val rawIsVertical: Boolean,
     val customFontSize: Float?,
@@ -120,14 +202,24 @@ private class CachedBlockRenderEntry(
     val fontFallback: TextFontFallback?,
     val layoutResult: LayoutResult
 ) {
-    fun matches(block: EditableRenderBlock): Boolean {
+    var tileBitmap: Bitmap? = null
+    var tilePadX: Float = 0f
+    var tilePadY: Float = 0f
+    var tileScale: Float = 0f
+    var tileDesiredScale: Float = 0f
+    var tileBytes: Int = 0
+    var tileTextColor: Int = 0
+    var tileStrokeColor: Int = 0
+    var tileCustomBgColor: Int? = null
+    var hasBakedTile: Boolean = false
+    var lastUsedStamp: Long = 0L
+
+    fun matchesLayout(block: EditableRenderBlock): Boolean {
         val b = block.bounds
-        return rawTranslatedText == block.translatedText &&
+        return abs(width - b.width()) < 0.01f &&
+            abs(height - b.height()) < 0.01f &&
+            rawTranslatedText == block.translatedText &&
             rawOriginalText == block.originalText &&
-            left == b.left &&
-            top == b.top &&
-            right == b.right &&
-            bottom == b.bottom &&
             rawLanguage == block.language &&
             rawIsVertical == block.isVertical &&
             customFontSize == block.customFontSize &&
@@ -136,6 +228,380 @@ private class CachedBlockRenderEntry(
             customFontFamily == block.customFontFamily &&
             customImportedFontId == block.customImportedFontId &&
             isOutlineEnabled == block.isOutlineEnabled
+    }
+
+    fun matchesTileAppearance(block: EditableRenderBlock, desiredScale: Float): Boolean {
+        if (!hasBakedTile) return false
+        val bmp = tileBitmap
+        if (bmp == null || bmp.isRecycled) return false
+        if (abs(tileDesiredScale - desiredScale) > 0.25f) return false
+        val textColor = block.getEffectiveTextColor()
+        val strokeColor = block.getEffectiveStrokeColor(textColor)
+        return tileTextColor == textColor &&
+            tileStrokeColor == strokeColor &&
+            tileCustomBgColor == block.customBgColor
+    }
+
+    fun clearTile(): Int {
+        val freed = tileBytes
+        tileBitmap = null
+        tileBytes = 0
+        tileScale = 0f
+        tileDesiredScale = 0f
+        tilePadX = 0f
+        tilePadY = 0f
+        hasBakedTile = false
+        return freed
+    }
+}
+
+private class EditorBlockRenderCache(
+    private val maxTileBytes: Int = 20 * 1024 * 1024
+) {
+    private val entries = LinkedHashMap<Int, CachedBlockRenderEntry>()
+    private var totalTileBytes: Int = 0
+    private var stampCounter: Long = 0L
+    private val retainedIds = HashSet<Int>()
+
+    fun nextStamp(): Long = ++stampCounter
+
+    fun pruneToActiveBlocks(blocks: List<EditableRenderBlock>) {
+        if (entries.size <= blocks.size) return
+        retainedIds.clear()
+        for (blk in blocks) retainedIds.add(blk.id)
+        val iter = entries.entries.iterator()
+        while (iter.hasNext()) {
+            val e = iter.next()
+            if (e.key !in retainedIds) {
+                totalTileBytes -= e.value.clearTile()
+                iter.remove()
+            }
+        }
+    }
+
+    fun getOrComputeLayout(
+        block: EditableRenderBlock,
+        languageDetector: LanguageDetector,
+        fontManager: FontManager,
+        layoutEngine: TextLayoutEngine
+    ): CachedBlockRenderEntry {
+        val stamp = nextStamp()
+        val existing = entries[block.id]
+        if (existing != null && existing.matchesLayout(block)) {
+            existing.lastUsedStamp = stamp
+            return existing
+        }
+        if (existing != null) {
+            totalTileBytes -= existing.clearTile()
+        }
+
+        val b = block.bounds
+        val textToRender = TextPostProcessor.processText(block.translatedText, block.originalText)
+        val effectiveLang = block.language ?: languageDetector.detectScript(textToRender) ?: Language.ENG
+        val blockTypeface = fontManager.getTypefaceForLanguage(
+            language = effectiveLang,
+            fontStyle = block.customFontStyle,
+            fontFamily = block.customFontFamily,
+            importedFontId = block.customImportedFontId
+        )
+        val blockFallback = fontManager.getFallbackSpec(
+            language = effectiveLang,
+            fontStyle = block.customFontStyle,
+            fontFamily = block.customFontFamily,
+            importedFontId = block.customImportedFontId
+        )
+        val isCJK = effectiveLang in EDITOR_CJK_LANGUAGES
+        val isEffectiveVertical = isCJK && block.isVertical
+        val computedLayout = if (textToRender.isBlank()) {
+            LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
+        } else {
+            val renderConfig = RenderConfig(
+                alignment = block.customAlignment,
+                direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
+                disableFontBorder = !block.isOutlineEnabled
+            )
+            if (block.customFontSize != null) {
+                layoutEngine.layoutWithFontSize(
+                    text = textToRender,
+                    targetWidth = b.width(),
+                    targetHeight = b.height(),
+                    fontSize = block.customFontSize,
+                    language = effectiveLang,
+                    config = renderConfig,
+                    isVertical = isEffectiveVertical,
+                    fontStyle = block.customFontStyle,
+                    fontFamily = block.customFontFamily,
+                    importedFontId = block.customImportedFontId
+                )
+            } else {
+                layoutEngine.calculateLayout(
+                    text = textToRender,
+                    targetWidth = b.width(),
+                    targetHeight = b.height(),
+                    estimatedOriginalFontSize = b.height() / 3f,
+                    language = effectiveLang,
+                    config = renderConfig,
+                    isVertical = isEffectiveVertical,
+                    fontStyle = block.customFontStyle,
+                    fontFamily = block.customFontFamily,
+                    importedFontId = block.customImportedFontId
+                )
+            }
+        }
+
+        val created = CachedBlockRenderEntry(
+            rawTranslatedText = block.translatedText,
+            rawOriginalText = block.originalText,
+            width = b.width(),
+            height = b.height(),
+            rawLanguage = block.language,
+            rawIsVertical = block.isVertical,
+            customFontSize = block.customFontSize,
+            customAlignment = block.customAlignment,
+            customFontStyle = block.customFontStyle,
+            customFontFamily = block.customFontFamily,
+            customImportedFontId = block.customImportedFontId,
+            isOutlineEnabled = block.isOutlineEnabled,
+            textToRender = textToRender,
+            effectiveLang = effectiveLang,
+            isEffectiveVertical = isEffectiveVertical,
+            typeface = blockTypeface,
+            fontFallback = blockFallback,
+            layoutResult = computedLayout
+        ).apply {
+            lastUsedStamp = stamp
+        }
+        entries[block.id] = created
+        return created
+    }
+
+    fun ensureTileBaked(
+        block: EditableRenderBlock,
+        entry: CachedBlockRenderEntry,
+        desiredTileScale: Float,
+        fillPaint: Paint,
+        strokePaint: Paint,
+        bgFillPaint: Paint,
+        drawScratch: MangaTextDrawHelper.DrawScratch,
+        localBoundsScratch: RectF
+    ) {
+        if (entry.matchesTileAppearance(block, desiredTileScale)) return
+
+        val oldBytes = entry.clearTile()
+        totalTileBytes -= oldBytes
+
+        val b = block.bounds
+        val spec = computeBlockTileSpec(
+            boxWidth = b.width(),
+            boxHeight = b.height(),
+            layoutTotalWidth = entry.layoutResult.totalWidth,
+            layoutTotalHeight = entry.layoutResult.totalHeight,
+            fontSize = entry.layoutResult.fontSize,
+            isOutlineEnabled = block.isOutlineEnabled,
+            desiredTileScale = desiredTileScale
+        ) ?: return
+
+        val neededBytes = spec.tileWidthPx * spec.tileHeightPx * 4
+        if (neededBytes > maxTileBytes) return
+
+        while (totalTileBytes + neededBytes > maxTileBytes) {
+            var oldestEntry: CachedBlockRenderEntry? = null
+            var oldestStamp = Long.MAX_VALUE
+            for (candidate in entries.values) {
+                if (candidate !== entry && candidate.hasBakedTile && candidate.lastUsedStamp < oldestStamp) {
+                    oldestStamp = candidate.lastUsedStamp
+                    oldestEntry = candidate
+                }
+            }
+            if (oldestEntry == null) break
+            totalTileBytes -= oldestEntry.clearTile()
+        }
+
+        val bmp = try {
+            Bitmap.createBitmap(spec.tileWidthPx, spec.tileHeightPx, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return
+        }
+
+        val tileCanvas = android.graphics.Canvas(bmp)
+        tileCanvas.scale(spec.tileScale, spec.tileScale)
+        tileCanvas.translate(spec.padX, spec.padY)
+
+        localBoundsScratch.set(0f, 0f, b.width(), b.height())
+        val blockTextColor = block.getEffectiveTextColor()
+        val blockStrokeColor = block.getEffectiveStrokeColor(blockTextColor)
+
+        if (block.customBgColor != null) {
+            MangaTextDrawHelper.drawBlockBackgroundFill(
+                tileCanvas,
+                localBoundsScratch,
+                block.customBgColor,
+                bgFillPaint
+            )
+        }
+
+        if (entry.textToRender.isNotBlank() && entry.layoutResult.lines.isNotEmpty()) {
+            fillPaint.typeface = entry.typeface
+            strokePaint.typeface = entry.typeface
+            fillPaint.color = blockTextColor
+            strokePaint.color = blockStrokeColor
+            fillPaint.alpha = 255
+            strokePaint.alpha = 255
+
+            val fontSize = entry.layoutResult.fontSize
+            fillPaint.textSize = fontSize
+            strokePaint.textSize = fontSize
+            strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
+
+            if (entry.isEffectiveVertical) {
+                MangaTextDrawHelper.drawVerticalText(
+                    canvas = tileCanvas,
+                    layoutResult = entry.layoutResult,
+                    bounds = localBoundsScratch,
+                    textPaint = fillPaint,
+                    strokePaint = strokePaint,
+                    disableFontBorder = !block.isOutlineEnabled,
+                    fontFallback = entry.fontFallback,
+                    scratch = drawScratch
+                )
+            } else {
+                MangaTextDrawHelper.drawHorizontalText(
+                    canvas = tileCanvas,
+                    layoutResult = entry.layoutResult,
+                    bounds = localBoundsScratch,
+                    textPaint = fillPaint,
+                    strokePaint = strokePaint,
+                    alignment = block.customAlignment,
+                    disableFontBorder = !block.isOutlineEnabled,
+                    fontFallback = entry.fontFallback,
+                    scratch = drawScratch
+                )
+            }
+        }
+
+        runCatching { bmp.prepareToDraw() }
+
+        val actualBytes = bmp.allocationByteCount.coerceAtLeast(neededBytes)
+        entry.tileBitmap = bmp
+        entry.tilePadX = spec.padX
+        entry.tilePadY = spec.padY
+        entry.tileScale = spec.tileScale
+        entry.tileDesiredScale = desiredTileScale
+        entry.tileBytes = actualBytes
+        entry.tileTextColor = blockTextColor
+        entry.tileStrokeColor = blockStrokeColor
+        entry.tileCustomBgColor = block.customBgColor
+        entry.hasBakedTile = true
+        totalTileBytes += actualBytes
+    }
+
+    fun clear() {
+        entries.clear()
+        totalTileBytes = 0
+    }
+}
+
+private class StagedMaskBitmapCache {
+    private var cachedStrokes: List<StagedMaskStroke> = emptyList()
+    private var cachedTintColor: Int = 0
+    private var cachedImageW: Int = 0
+    private var cachedImageH: Int = 0
+    var bitmap: Bitmap? = null
+        private set
+    var boundsLeft: Float = 0f
+        private set
+    var boundsTop: Float = 0f
+        private set
+    var boundsRight: Float = 0f
+        private set
+    var boundsBottom: Float = 0f
+        private set
+
+    private fun strokesMatch(current: List<StagedMaskStroke>): Boolean {
+        if (cachedStrokes.size != current.size) return false
+        for (i in current.indices) {
+            if (cachedStrokes[i] !== current[i]) return false
+        }
+        return true
+    }
+
+    fun getOrRebuild(
+        strokes: List<StagedMaskStroke>,
+        tintColor: Int,
+        imageWidth: Int,
+        imageHeight: Int,
+        scratchPath: android.graphics.Path,
+        scratchPaint: Paint
+    ): Bitmap? {
+        if (strokes.isEmpty() || imageWidth <= 0 || imageHeight <= 0) {
+            clear()
+            return null
+        }
+        val existing = bitmap
+        if (existing != null && !existing.isRecycled &&
+            cachedTintColor == tintColor &&
+            cachedImageW == imageWidth &&
+            cachedImageH == imageHeight &&
+            strokesMatch(strokes)
+        ) {
+            return existing
+        }
+
+        val bounds = InpaintTouchUpHelper.computeDirtyStrokeBounds(
+            strokes = strokes,
+            imageWidth = imageWidth,
+            imageHeight = imageHeight,
+            extraPaddingPx = 8
+        )
+        if (bounds == null || bounds.width <= 0 || bounds.height <= 0) {
+            clear()
+            return null
+        }
+
+        val area = bounds.width.toLong() * bounds.height.toLong()
+        val maxArea = 1024L * 1024L
+        val cacheScale = if (area > maxArea) sqrt(maxArea.toDouble() / area.toDouble()).toFloat() else 1.0f
+        val bmpW = ceil((bounds.width * cacheScale).toDouble()).toInt().coerceAtLeast(1)
+        val bmpH = ceil((bounds.height * cacheScale).toDouble()).toInt().coerceAtLeast(1)
+
+        val nextBmp = try {
+            Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            clear()
+            return null
+        }
+
+        val canvas = android.graphics.Canvas(nextBmp)
+        if (cacheScale < 1.0f) {
+            canvas.scale(cacheScale, cacheScale)
+        }
+        InpaintTouchUpHelper.drawStrokesToCanvas(
+            canvas = canvas,
+            strokes = strokes,
+            originX = bounds.left.toFloat(),
+            originY = bounds.top.toFloat(),
+            paintColor = tintColor,
+            useClearEraser = true,
+            scratchPath = scratchPath,
+            scratchPaint = scratchPaint
+        )
+        runCatching { nextBmp.prepareToDraw() }
+
+        cachedStrokes = strokes.toList()
+        cachedTintColor = tintColor
+        cachedImageW = imageWidth
+        cachedImageH = imageHeight
+        bitmap = nextBmp
+        boundsLeft = bounds.left.toFloat()
+        boundsTop = bounds.top.toFloat()
+        boundsRight = bounds.left.toFloat() + bmpW / cacheScale
+        boundsBottom = bounds.top.toFloat() + bmpH / cacheScale
+        return nextBmp
+    }
+
+    fun clear() {
+        cachedStrokes = emptyList()
+        bitmap = null
     }
 }
 
@@ -176,6 +642,7 @@ fun RenderEditorCanvas(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val viewConfiguration = LocalViewConfiguration.current
     val (fontManager, layoutEngine) = remember(context) {
         val entryPoint = EntryPointAccessors.fromApplication(
             context.applicationContext,
@@ -184,10 +651,26 @@ fun RenderEditorCanvas(
         Pair(entryPoint.fontManager(), entryPoint.textLayoutEngine())
     }
     val languageDetector = remember { LanguageDetector() }
-    val layoutCache = remember { mutableMapOf<Int, CachedBlockRenderEntry>() }
+    val blockRenderCache = remember { EditorBlockRenderCache() }
+    val stagedMaskCache = remember { StagedMaskBitmapCache() }
+    val textDrawScratch = remember { MangaTextDrawHelper.DrawScratch() }
+    val localBoundsScratch = remember { RectF() }
+    val tileDstRect = remember { RectF() }
+    val stagedMaskDstRect = remember { RectF() }
+    val stagedMaskSrcBounds = remember { Rect() }
+    val liveStrokePathScratch = remember { android.graphics.Path() }
+    val liveStrokePaintScratch = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val singleLiveStrokeBuffer = remember { ArrayList<StagedMaskStroke>(1) }
+    val opaqueMaskPaint = remember { Paint().apply { alpha = 255 } }
+    val tileBitmapPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
 
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var settledHighZoomSpec by remember { mutableStateOf(SettledHighZoomSpec()) }
+    var activeResizingBlockId by remember { mutableStateOf<Int?>(null) }
     var lastTapTime by remember { mutableLongStateOf(0L) }
     var lastTapPos by remember { mutableStateOf(Offset.Zero) }
     var activeDragModeUi by remember { mutableStateOf(CanvasDragMode.NONE) }
@@ -221,6 +704,13 @@ fun RenderEditorCanvas(
     val liveMaskPoints = remember { mutableStateListOf<MaskPoint>() }
     var brushCursorImgPt by remember { mutableStateOf<MaskPoint?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            blockRenderCache.clear()
+            stagedMaskCache.clear()
+        }
+    }
+
     DisposableEffect(isInpaintMode) {
         onDispose {
             liveMaskPoints.clear()
@@ -228,7 +718,19 @@ fun RenderEditorCanvas(
         }
     }
 
-    val sampleSourceBitmap = (originalBitmap ?: inpaintedBitmap).asAndroidBitmap()
+    val sampleSourceBitmap = remember(originalBitmap, inpaintedBitmap) {
+        (originalBitmap ?: inpaintedBitmap).asAndroidBitmap()
+    }
+    val useMacroPixelBitmap by remember(imageWidth, imageHeight) {
+        derivedStateOf {
+            if (!currentIsInpaintMode || viewportSize.width <= 0 || viewportSize.height <= 0 || imageWidth <= 0f || imageHeight <= 0f) {
+                false
+            } else {
+                val baseScale = min(viewportSize.width / imageWidth, viewportSize.height / imageHeight)
+                baseScale * scale >= 4.0f
+            }
+        }
+    }
 
     // Remembered Paint objects for zero-allocation 60 FPS rendering
     val fillPaint = remember {
@@ -421,10 +923,43 @@ fun RenderEditorCanvas(
     fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset =
         clampCanvasOffset(off, s, viewW, viewH, fitW, fitH)
 
+    fun refreshSettledHighZoom(
+        s: Float,
+        off: Offset,
+        canvasW: Float,
+        canvasH: Float,
+        baseScale: Float,
+        fitWidth: Float,
+        fitHeight: Float
+    ) {
+        val displayScale = baseScale * s
+        if (displayScale <= 2.8f || canvasW <= 0f || canvasH <= 0f) {
+            if (settledHighZoomSpec.displayScale != 0f) {
+                settledHighZoomSpec = SettledHighZoomSpec()
+            }
+            return
+        }
+        val centerX = canvasW / 2f + off.x
+        val centerY = canvasH / 2f + off.y
+        val imgLeft = centerX - (fitWidth * s) / 2f
+        val imgTop = centerY - (fitHeight * s) / 2f
+        val padW = canvasW * 0.5f
+        val padH = canvasH * 0.5f
+        settledHighZoomSpec = SettledHighZoomSpec(
+            displayScale = displayScale,
+            visLeft = (-padW - imgLeft) / displayScale,
+            visTop = (-padH - imgTop) / displayScale,
+            visRight = (canvasW + padW - imgLeft) / displayScale,
+            visBottom = (canvasH + padH - imgTop) / displayScale
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(Color(0xFF181818))
+            .onSizeChanged { viewportSize = it }
             .pointerInput(imageWidth, imageHeight, isEyedropperActive, isInpaintMode) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -437,6 +972,8 @@ fun RenderEditorCanvas(
                     val fitWidth = imageWidth * baseScale
                     val fitHeight = imageHeight * baseScale
                     val maxZoomScale = maxEditorZoomScale(baseScale)
+                    val boxDragSlopPx = max(12f, viewConfiguration.touchSlop * 0.55f)
+                    val handleDragSlopPx = max(4f, viewConfiguration.touchSlop * 0.25f)
 
                     fun screenToImageUnclamped(pos: Offset, s: Float, off: Offset): PointF {
                         val cX = canvasW / 2f + off.x
@@ -473,6 +1010,7 @@ fun RenderEditorCanvas(
                         eyedropperImgPt = PointF(px.toFloat(), py.toFloat())
                         sampledColorInt = col
                         currentOnColorSampled?.invoke(col)
+                        var didPinchZoom = false
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -494,6 +1032,7 @@ fun RenderEditorCanvas(
                                 )
                                 scale = newScale
                                 offset = newOffset
+                                didPinchZoom = true
 
                                 event.changes.forEach { it.consume() }
                             } else if (downPointers.size == 1) {
@@ -509,6 +1048,9 @@ fun RenderEditorCanvas(
                                 downPointers[0].consume()
                             }
                         }
+                        if (didPinchZoom) {
+                            refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
+                        }
                         return@awaitEachGesture
                     }
 
@@ -520,6 +1062,7 @@ fun RenderEditorCanvas(
                         var strokeDistancePx = 0f
                         var lastScreenPos = startPos
                         var cancelledForZoom = false
+                        var didPinchZoom = false
 
                         liveMaskPoints.clear()
                         liveMaskPoints.add(startMaskPt)
@@ -553,6 +1096,7 @@ fun RenderEditorCanvas(
                                 )
                                 scale = newScale
                                 offset = newOffset
+                                didPinchZoom = true
                                 event.changes.forEach { it.consume() }
                             } else if (downPointers.size == 1 && !cancelledForZoom) {
                                 val change = downPointers[0]
@@ -580,6 +1124,9 @@ fun RenderEditorCanvas(
                         }
                         liveMaskPoints.clear()
                         brushCursorImgPt = null
+                        if (didPinchZoom) {
+                            refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
+                        }
                         return@awaitEachGesture
                     }
 
@@ -591,6 +1138,7 @@ fun RenderEditorCanvas(
 
                     var dragMode = CanvasDragMode.NONE
                     var initialBlock = currentBlocks.find { it.id == currentSelectedBlockId }
+                    var pendingSelectBlockId: Int? = null
                     var rotatePivotScreen = Offset.Zero
                     var rotateStartAngleRad = 0.0
 
@@ -635,7 +1183,9 @@ fun RenderEditorCanvas(
                         if (dragMode == CanvasDragMode.NONE) {
                             val clickedBlock = currentBlocks.findLast { it.containsPoint(startImgPtUnclamped.x, startImgPtUnclamped.y) }
                             if (clickedBlock != null) {
-                                currentOnSelectBlock(clickedBlock.id)
+                                // Defer selection until single-finger drag or tap-up so a 2-finger pinch
+                                // starting over a bubble doesn't pop open the bottom Inspector Card mid-pinch.
+                                pendingSelectBlockId = clickedBlock.id
                                 initialBlock = clickedBlock
                                 dragMode = CanvasDragMode.MOVE_BOX
                             } else {
@@ -646,6 +1196,7 @@ fun RenderEditorCanvas(
 
                     activeDragModeUi = dragMode
                     var hasDragged = false
+                    var didViewportTransform = false
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -671,17 +1222,41 @@ fun RenderEditorCanvas(
 
                             event.changes.forEach { it.consume() }
                             dragMode = CanvasDragMode.NONE
+                            pendingSelectBlockId = null
                             activeDragModeUi = CanvasDragMode.NONE
+                            activeResizingBlockId = null
                             rotatingBlockId = null
                             liveDrawingStartPt = null
                             liveDrawingCurrentPt = null
                             hasDragged = true
+                            didViewportTransform = true
                         } else if (downPointers.size == 1) {
                             val change = downPointers.first()
                             val distFromDown = (change.position - startPos).getDistance()
+                            val activeSlop = when (dragMode) {
+                                CanvasDragMode.ROTATE_BOX,
+                                CanvasDragMode.RESIZE_CORNER_0,
+                                CanvasDragMode.RESIZE_CORNER_1,
+                                CanvasDragMode.RESIZE_CORNER_2,
+                                CanvasDragMode.RESIZE_CORNER_3 -> handleDragSlopPx
+                                CanvasDragMode.MOVE_BOX -> boxDragSlopPx
+                                else -> 6f
+                            }
 
-                            if (distFromDown > 4f) {
+                            if (!hasDragged && distFromDown > activeSlop) {
                                 hasDragged = true
+                                val deferredSelectId = pendingSelectBlockId
+                                if (deferredSelectId != null) {
+                                    currentOnSelectBlock(deferredSelectId)
+                                    pendingSelectBlockId = null
+                                }
+                                if (dragMode == CanvasDragMode.RESIZE_CORNER_0 ||
+                                    dragMode == CanvasDragMode.RESIZE_CORNER_1 ||
+                                    dragMode == CanvasDragMode.RESIZE_CORNER_2 ||
+                                    dragMode == CanvasDragMode.RESIZE_CORNER_3
+                                ) {
+                                    activeResizingBlockId = initialBlock?.id
+                                }
                             }
 
                             if (hasDragged) {
@@ -695,6 +1270,7 @@ fun RenderEditorCanvas(
                                         if (scale > 1.0f) {
                                             val unClamped = offset + (change.position - change.previousPosition)
                                             offset = clampOffset(unClamped, scale, canvasW, canvasH, fitWidth, fitHeight)
+                                            didViewportTransform = true
                                         }
                                     }
                                     CanvasDragMode.ROTATE_BOX -> {
@@ -749,6 +1325,7 @@ fun RenderEditorCanvas(
                     val drawEnd = liveDrawingCurrentPt
 
                     activeDragModeUi = CanvasDragMode.NONE
+                    activeResizingBlockId = null
                     rotatingBlockId = null
                     liveDrawingStartPt = null
                     liveDrawingCurrentPt = null
@@ -783,17 +1360,17 @@ fun RenderEditorCanvas(
                         val now = System.currentTimeMillis()
                         if (hitBlock == null && (now - lastTapTime) < 300L && (firstDown.position - lastTapPos).getDistance() < 40f) {
                             // Double tap: toggle zoom 2.5x to focal point or reset to 1.0x
-                            if (scale > 1.05f) {
-                                scale = 1.0f
-                                offset = Offset.Zero
-                            } else {
-                                val targetScale = 2.5f
-                                val center = Offset(canvasW / 2f, canvasH / 2f)
-                                val tapFromCenter = firstDown.position - center
-                                val targetOffset = -tapFromCenter * (targetScale - 1f)
-                                scale = targetScale
-                                offset = clampOffset(targetOffset, targetScale, canvasW, canvasH, fitWidth, fitHeight)
-                            }
+                            val (targetScale, targetOffset) = computeDoubleTapZoom(
+                                currentScale = scale,
+                                tapPosition = firstDown.position,
+                                canvasW = canvasW,
+                                canvasH = canvasH,
+                                fitWidth = fitWidth,
+                                fitHeight = fitHeight
+                            )
+                            scale = targetScale
+                            offset = targetOffset
+                            didViewportTransform = true
                             lastTapTime = 0L
                         } else {
                             lastTapTime = now
@@ -801,9 +1378,281 @@ fun RenderEditorCanvas(
                             currentOnSelectBlock(hitBlock?.id)
                         }
                     }
+
+                    if (didViewportTransform) {
+                        refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
+                    }
                 }
             }
     ) {
+        // Layer 1: GPU-transformed base content (image + cached text tiles + staged inpaint mask).
+        // Never reads `scale` or `offset` directly inside DrawScope, so pinch-zoom and pan skip
+        // both Composition and Canvas Draw recording!
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+        ) {
+            val canvasW = size.width
+            val canvasH = size.height
+            if (canvasW <= 0f || canvasH <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
+
+            val baseScale = min(canvasW / imageWidth, canvasH / imageHeight)
+            val fitWidth = imageWidth * baseScale
+            val fitHeight = imageHeight * baseScale
+            val fitLeft = (canvasW - fitWidth) / 2f
+            val fitTop = (canvasH - fitHeight) / 2f
+            val desiredTileScale = max(2.2f, baseScale * 1.5f).coerceAtMost(3.0f)
+
+            drawIntoCanvas { canvas ->
+                val nativeCanvas = canvas.nativeCanvas
+                nativeCanvas.save()
+                nativeCanvas.translate(fitLeft, fitTop)
+                nativeCanvas.scale(baseScale, baseScale)
+
+                // 1. Draw Background Bitmap (Original when showOriginal or in eyedropper mode, otherwise Inpainted)
+                val sourceImageBitmap = if (currentShowOriginal || currentIsEyedropperActive) (originalBitmap ?: inpaintedBitmap) else inpaintedBitmap
+                val nativeBitmap = sourceImageBitmap.asAndroidBitmap()
+                val bitmapPaint = if (useMacroPixelBitmap) macroPixelPaint else null
+                nativeCanvas.drawBitmap(nativeBitmap, 0f, 0f, bitmapPaint)
+
+                // 2. Render Text Blocks using cached supersampled tiles during pan/zoom/move/rotate,
+                // upgrading to crisp vector draw on settled extreme zoom or live corner resize.
+                val hideBlocksForInpaint = currentIsInpaintMode &&
+                    currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
+                if ((!currentShowOriginal || currentIsEyedropperActive) && !hideBlocksForInpaint) {
+                    val overlayAlpha = when {
+                        currentIsEyedropperActive -> 45
+                        currentIsInpaintMode && currentInpaintTextOverlayMode == InpaintTextOverlayMode.DIMMED -> 88
+                        else -> 255
+                    }
+                    blockRenderCache.pruneToActiveBlocks(blocks)
+                    val resizingBlockId = activeResizingBlockId
+                    val settledSpec = settledHighZoomSpec
+
+                    for (block in blocks) {
+                        val b = block.bounds
+                        if (b.width() <= 0f || b.height() <= 0f) continue
+
+                        val entry = blockRenderCache.getOrComputeLayout(
+                            block = block,
+                            languageDetector = languageDetector,
+                            fontManager = fontManager,
+                            layoutEngine = layoutEngine
+                        )
+
+                        val hasText = entry.textToRender.isNotBlank()
+                        if (!hasText && block.customBgColor == null) continue
+
+                        val isResizingThis = resizingBlockId == block.id
+                        if (!isResizingThis) {
+                            blockRenderCache.ensureTileBaked(
+                                block = block,
+                                entry = entry,
+                                desiredTileScale = desiredTileScale,
+                                fillPaint = fillPaint,
+                                strokePaint = strokePaint,
+                                bgFillPaint = bgFillPaint,
+                                drawScratch = textDrawScratch,
+                                localBoundsScratch = localBoundsScratch
+                            )
+                        }
+
+                        val tileBmp = entry.tileBitmap
+                        val hasValidTile = !isResizingThis &&
+                            entry.hasBakedTile &&
+                            tileBmp != null &&
+                            !tileBmp.isRecycled
+
+                        val drawAsVector = shouldDrawBlockAsCrispVector(
+                            block = block,
+                            settledSpec = settledSpec,
+                            tileScale = entry.tileScale,
+                            hasValidTile = hasValidTile,
+                            isActivelyResizing = isResizingThis
+                        )
+
+                        if (abs(block.angle) > 0.01f) {
+                            nativeCanvas.save()
+                            nativeCanvas.rotate(block.angle, b.centerX(), b.centerY())
+                        }
+
+                        if (!drawAsVector && tileBmp != null) {
+                            tileBitmapPaint.alpha = overlayAlpha
+                            tileDstRect.set(
+                                b.left - entry.tilePadX,
+                                b.top - entry.tilePadY,
+                                b.left - entry.tilePadX + tileBmp.width / entry.tileScale,
+                                b.top - entry.tilePadY + tileBmp.height / entry.tileScale
+                            )
+                            nativeCanvas.drawBitmap(tileBmp, null, tileDstRect, tileBitmapPaint)
+                        } else {
+                            if (block.customBgColor != null) {
+                                val effectiveBgColor = if (overlayAlpha < 255) {
+                                    (block.customBgColor and 0x00FFFFFF) or (overlayAlpha shl 24)
+                                } else {
+                                    block.customBgColor
+                                }
+                                MangaTextDrawHelper.drawBlockBackgroundFill(nativeCanvas, b, effectiveBgColor, bgFillPaint)
+                            }
+
+                            if (hasText && entry.layoutResult.lines.isNotEmpty()) {
+                                fillPaint.typeface = entry.typeface
+                                strokePaint.typeface = entry.typeface
+
+                                val blockTextColor = block.getEffectiveTextColor()
+                                val blockStrokeColor = block.getEffectiveStrokeColor(blockTextColor)
+                                fillPaint.color = blockTextColor
+                                strokePaint.color = blockStrokeColor
+
+                                fillPaint.alpha = overlayAlpha
+                                strokePaint.alpha = overlayAlpha
+
+                                val layoutResult = entry.layoutResult
+                                val fontSize = layoutResult.fontSize
+                                fillPaint.textSize = fontSize
+                                strokePaint.textSize = fontSize
+                                strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
+
+                                if (entry.isEffectiveVertical) {
+                                    MangaTextDrawHelper.drawVerticalText(
+                                        canvas = nativeCanvas,
+                                        layoutResult = layoutResult,
+                                        bounds = b,
+                                        textPaint = fillPaint,
+                                        strokePaint = strokePaint,
+                                        disableFontBorder = !block.isOutlineEnabled,
+                                        fontFallback = entry.fontFallback,
+                                        scratch = textDrawScratch
+                                    )
+                                } else {
+                                    MangaTextDrawHelper.drawHorizontalText(
+                                        canvas = nativeCanvas,
+                                        layoutResult = layoutResult,
+                                        bounds = b,
+                                        textPaint = fillPaint,
+                                        strokePaint = strokePaint,
+                                        alignment = block.customAlignment,
+                                        disableFontBorder = !block.isOutlineEnabled,
+                                        fontFallback = entry.fontFallback,
+                                        scratch = textDrawScratch
+                                    )
+                                }
+                            }
+                        }
+
+                        if (abs(block.angle) > 0.01f) {
+                            nativeCanvas.restore()
+                        }
+                    }
+                }
+
+                // 2b. Staged brush mask overlay in Inpaint Mode
+                if (currentIsInpaintMode && !currentShowOriginal) {
+                    val maskTintColor = when (currentInpaintOperation) {
+                        InpaintOperation.AI_CLEAN -> android.graphics.Color.rgb(229, 57, 53)
+                        InpaintOperation.RESTORE_ORIGINAL -> android.graphics.Color.rgb(0, 172, 193)
+                    }
+                    val cachedMaskBmp = stagedMaskCache.getOrRebuild(
+                        strokes = currentStagedMaskStrokes,
+                        tintColor = maskTintColor,
+                        imageWidth = imageWidth.toInt(),
+                        imageHeight = imageHeight.toInt(),
+                        scratchPath = liveStrokePathScratch,
+                        scratchPaint = liveStrokePaintScratch
+                    )
+
+                    if (liveMaskPoints.isEmpty()) {
+                        if (cachedMaskBmp != null && !cachedMaskBmp.isRecycled) {
+                            stagedMaskDstRect.set(
+                                stagedMaskCache.boundsLeft,
+                                stagedMaskCache.boundsTop,
+                                stagedMaskCache.boundsRight,
+                                stagedMaskCache.boundsBottom
+                            )
+                            nativeCanvas.drawBitmap(cachedMaskBmp, null, stagedMaskDstRect, maskLayerPaint)
+                        }
+                    } else {
+                        val activeStroke = StagedMaskStroke(
+                            points = liveMaskPoints.toList(),
+                            radiusPx = currentBrushRadiusPx,
+                            isEraser = currentIsInpaintEraser
+                        )
+                        singleLiveStrokeBuffer.clear()
+                        singleLiveStrokeBuffer.add(activeStroke)
+                        val liveBounds = InpaintTouchUpHelper.computeDirtyStrokeBounds(
+                            strokes = singleLiveStrokeBuffer,
+                            imageWidth = imageWidth.toInt(),
+                            imageHeight = imageHeight.toInt(),
+                            extraPaddingPx = 8
+                        )
+                        val dirtyLeft = when {
+                            cachedMaskBmp != null && liveBounds != null -> min(stagedMaskCache.boundsLeft, liveBounds.left.toFloat())
+                            cachedMaskBmp != null -> stagedMaskCache.boundsLeft
+                            liveBounds != null -> liveBounds.left.toFloat()
+                            else -> 0f
+                        }
+                        val dirtyTop = when {
+                            cachedMaskBmp != null && liveBounds != null -> min(stagedMaskCache.boundsTop, liveBounds.top.toFloat())
+                            cachedMaskBmp != null -> stagedMaskCache.boundsTop
+                            liveBounds != null -> liveBounds.top.toFloat()
+                            else -> 0f
+                        }
+                        val dirtyRight = when {
+                            cachedMaskBmp != null && liveBounds != null -> max(stagedMaskCache.boundsRight, liveBounds.right.toFloat())
+                            cachedMaskBmp != null -> stagedMaskCache.boundsRight
+                            liveBounds != null -> liveBounds.right.toFloat()
+                            else -> 0f
+                        }
+                        val dirtyBottom = when {
+                            cachedMaskBmp != null && liveBounds != null -> max(stagedMaskCache.boundsBottom, liveBounds.bottom.toFloat())
+                            cachedMaskBmp != null -> stagedMaskCache.boundsBottom
+                            liveBounds != null -> liveBounds.bottom.toFloat()
+                            else -> 0f
+                        }
+                        if (dirtyRight > dirtyLeft && dirtyBottom > dirtyTop) {
+                            val saveCount = nativeCanvas.saveLayer(
+                                dirtyLeft,
+                                dirtyTop,
+                                dirtyRight,
+                                dirtyBottom,
+                                maskLayerPaint
+                            )
+                            if (cachedMaskBmp != null && !cachedMaskBmp.isRecycled) {
+                                stagedMaskDstRect.set(
+                                    stagedMaskCache.boundsLeft,
+                                    stagedMaskCache.boundsTop,
+                                    stagedMaskCache.boundsRight,
+                                    stagedMaskCache.boundsBottom
+                                )
+                                nativeCanvas.drawBitmap(cachedMaskBmp, null, stagedMaskDstRect, opaqueMaskPaint)
+                            }
+                            InpaintTouchUpHelper.drawStrokesToCanvas(
+                                canvas = nativeCanvas,
+                                strokes = singleLiveStrokeBuffer,
+                                originX = 0f,
+                                originY = 0f,
+                                paintColor = maskTintColor,
+                                useClearEraser = true,
+                                scratchPath = liveStrokePathScratch,
+                                scratchPaint = liveStrokePaintScratch
+                            )
+                            nativeCanvas.restoreToCount(saveCount)
+                        }
+                    }
+                }
+
+                nativeCanvas.restore()
+            }
+        }
+
+        // Layer 2: Lightweight interactive overlay (at most 1 selected block's handles,
+        // live new box preview, brush cursor ring, eyedropper loupe) in screen-space dp.
         Canvas(modifier = Modifier.fillMaxSize()) {
             val canvasW = size.width
             val canvasH = size.height
@@ -819,275 +1668,127 @@ fun RenderEditorCanvas(
             val imgLeft = centerX - (fitWidth * scale) / 2f
             val imgTop = centerY - (fitHeight * scale) / 2f
 
+            val hideBlocksForInpaint = currentIsInpaintMode &&
+                currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
+            val selectedBlock = if (selectedBlockId != null &&
+                (!currentShowOriginal || currentIsEyedropperActive) &&
+                !hideBlocksForInpaint
+            ) {
+                blocks.find { it.id == selectedBlockId }
+            } else {
+                null
+            }
+            val showNewBoxPreview = activeDragModeUi == CanvasDragMode.DRAW_NEW_BOX &&
+                liveDrawingStartPt != null && liveDrawingCurrentPt != null
+            val showBrushCursor = currentIsInpaintMode && !currentShowOriginal && brushCursorImgPt != null
+            val showLoupe = currentIsEyedropperActive &&
+                eyedropperScreenPos != null && eyedropperImgPt != null && sampledColorInt != null
+
+            if (selectedBlock == null && !showNewBoxPreview && !showBrushCursor && !showLoupe) {
+                return@Canvas
+            }
+
             drawIntoCanvas { canvas ->
                 val nativeCanvas = canvas.nativeCanvas
                 nativeCanvas.save()
-
-                // Translate & Scale native canvas so all drawing is in 1:1 image pixel space!
                 nativeCanvas.translate(imgLeft, imgTop)
                 nativeCanvas.scale(currentDisplayScale, currentDisplayScale)
 
-                // 1. Draw Background Bitmap (Original when showOriginal or in eyedropper mode, otherwise Inpainted)
-                val sourceImageBitmap = if (currentShowOriginal || currentIsEyedropperActive) (originalBitmap ?: inpaintedBitmap) else inpaintedBitmap
-                val nativeBitmap = sourceImageBitmap.asAndroidBitmap()
-                val bitmapPaint = if (currentIsInpaintMode && currentDisplayScale >= 4.0f) macroPixelPaint else null
-                nativeCanvas.drawBitmap(nativeBitmap, 0f, 0f, bitmapPaint)
-
-                // 2. Render Text Blocks using the Unified Layout Engine (100% WYSIWYG match to final render)
-                val hideBlocksForInpaint = currentIsInpaintMode &&
-                    currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
-                if ((!currentShowOriginal || currentIsEyedropperActive) && !hideBlocksForInpaint) {
-                    val overlayAlpha = when {
-                        currentIsEyedropperActive -> 45
-                        currentIsInpaintMode && currentInpaintTextOverlayMode == InpaintTextOverlayMode.DIMMED -> 88
-                        else -> 255
+                // 3. Selection Box & High-Visibility Handles (only for the 1 selected block)
+                if (selectedBlock != null && selectedBlock.bounds.width() > 0f && selectedBlock.bounds.height() > 0f) {
+                    val b = selectedBlock.bounds
+                    if (abs(selectedBlock.angle) > 0.01f) {
+                        nativeCanvas.save()
+                        nativeCanvas.rotate(selectedBlock.angle, b.centerX(), b.centerY())
                     }
-                    if (layoutCache.size > blocks.size * 2) {
-                        val currentIds = HashSet<Int>(blocks.size)
-                        for (blk in blocks) currentIds.add(blk.id)
-                        layoutCache.keys.retainAll(currentIds)
+
+                    val strokeWInImg = 2.5.dp.toPx() / currentDisplayScale
+                    borderPaint.strokeWidth = strokeWInImg
+
+                    nativeCanvas.drawRect(b.left, b.top, b.right, b.bottom, bgHighlightPaint)
+                    nativeCanvas.drawRect(b.left, b.top, b.right, b.bottom, borderPaint)
+
+                    val handleRadius = 8.dp.toPx() / currentDisplayScale
+                    handleBorderPaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
+
+                    cornerXs[0] = b.left; cornerYs[0] = b.top
+                    cornerXs[1] = b.right; cornerYs[1] = b.top
+                    cornerXs[2] = b.right; cornerYs[2] = b.bottom
+                    cornerXs[3] = b.left; cornerYs[3] = b.bottom
+                    val shadowOffset = 1.5f / currentDisplayScale
+                    val shadowRadius = handleRadius + 1f / currentDisplayScale
+                    for (ci in 0 until 4) {
+                        val cxCorner = cornerXs[ci]
+                        val cyCorner = cornerYs[ci]
+                        nativeCanvas.drawCircle(cxCorner, cyCorner + shadowOffset, shadowRadius, shadowPaint)
+                        nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleFillPaint)
+                        nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleBorderPaint)
                     }
-                    for (block in blocks) {
-                        val isSelected = block.id == selectedBlockId
-                        val b = block.bounds
-                        if (b.width() <= 0 || b.height() <= 0) continue
 
-                        val cached = layoutCache[block.id]
-                        val entry = if (cached != null && cached.matches(block)) {
-                            cached
-                        } else {
-                            val textToRender = TextPostProcessor.processText(block.translatedText, block.originalText)
-                            val effectiveLang = block.language ?: languageDetector.detectScript(textToRender) ?: Language.ENG
-                            val blockTypeface = fontManager.getTypefaceForLanguage(
-                                language = effectiveLang,
-                                fontStyle = block.customFontStyle,
-                                fontFamily = block.customFontFamily,
-                                importedFontId = block.customImportedFontId
+                    val stemImg = 32.dp.toPx() / currentDisplayScale
+                    val knobRadiusImg = 12.dp.toPx() / currentDisplayScale
+                    val topMidX = b.centerX()
+                    val topY = b.top
+                    val knobY = topY - stemImg
+                    val isRotatingThis = activeDragModeUi == CanvasDragMode.ROTATE_BOX && selectedBlock.id == rotatingBlockId
+
+                    stemShadowPaint.strokeWidth = 4.dp.toPx() / currentDisplayScale
+                    stemLinePaint.color = if (isRotatingThis) android.graphics.Color.rgb(255, 171, 0) else android.graphics.Color.rgb(255, 152, 0)
+                    stemLinePaint.strokeWidth = 2.dp.toPx() / currentDisplayScale
+                    nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemShadowPaint)
+                    nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemLinePaint)
+
+                    if (isRotatingThis) {
+                        guidePaint.strokeWidth = 1.5.dp.toPx() / currentDisplayScale
+                        if (abs(lastGuideDashScale - currentDisplayScale) > 0.001f || cachedGuideDashEffect == null) {
+                            lastGuideDashScale = currentDisplayScale
+                            cachedGuideDashEffect = android.graphics.DashPathEffect(
+                                floatArrayOf(8f / currentDisplayScale, 6f / currentDisplayScale),
+                                0f
                             )
-                            val blockFallback = fontManager.getFallbackSpec(
-                                language = effectiveLang,
-                                fontStyle = block.customFontStyle,
-                                fontFamily = block.customFontFamily,
-                                importedFontId = block.customImportedFontId
-                            )
-                            val isCJK = effectiveLang in EDITOR_CJK_LANGUAGES
-                            val isEffectiveVertical = isCJK && block.isVertical
-                            val computedLayout = if (textToRender.isBlank()) {
-                                LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
-                            } else {
-                                val renderConfig = RenderConfig(
-                                    alignment = block.customAlignment,
-                                    direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
-                                    disableFontBorder = !block.isOutlineEnabled
-                                )
-                                if (block.customFontSize != null) {
-                                    layoutEngine.layoutWithFontSize(
-                                        text = textToRender,
-                                        targetWidth = b.width(),
-                                        targetHeight = b.height(),
-                                        fontSize = block.customFontSize,
-                                        language = effectiveLang,
-                                        config = renderConfig,
-                                        isVertical = isEffectiveVertical,
-                                        fontStyle = block.customFontStyle,
-                                        fontFamily = block.customFontFamily,
-                                        importedFontId = block.customImportedFontId
-                                    )
-                                } else {
-                                    layoutEngine.calculateLayout(
-                                        text = textToRender,
-                                        targetWidth = b.width(),
-                                        targetHeight = b.height(),
-                                        estimatedOriginalFontSize = b.height() / 3f,
-                                        language = effectiveLang,
-                                        config = renderConfig,
-                                        isVertical = isEffectiveVertical,
-                                        fontStyle = block.customFontStyle,
-                                        fontFamily = block.customFontFamily,
-                                        importedFontId = block.customImportedFontId
-                                    )
-                                }
-                            }
-                            CachedBlockRenderEntry(
-                                rawTranslatedText = block.translatedText,
-                                rawOriginalText = block.originalText,
-                                left = b.left,
-                                top = b.top,
-                                right = b.right,
-                                bottom = b.bottom,
-                                rawLanguage = block.language,
-                                rawIsVertical = block.isVertical,
-                                customFontSize = block.customFontSize,
-                                customAlignment = block.customAlignment,
-                                customFontStyle = block.customFontStyle,
-                                customFontFamily = block.customFontFamily,
-                                customImportedFontId = block.customImportedFontId,
-                                isOutlineEnabled = block.isOutlineEnabled,
-                                textToRender = textToRender,
-                                effectiveLang = effectiveLang,
-                                isEffectiveVertical = isEffectiveVertical,
-                                typeface = blockTypeface,
-                                fontFallback = blockFallback,
-                                layoutResult = computedLayout
-                            ).also { layoutCache[block.id] = it }
                         }
+                        guidePaint.pathEffect = cachedGuideDashEffect
+                        nativeCanvas.drawCircle(b.centerX(), b.centerY(), 4.dp.toPx() / currentDisplayScale, centerDotPaint)
+                        nativeCanvas.drawLine(b.centerX(), b.centerY(), topMidX, topY, guidePaint)
+                    }
 
-                        val textToRender = entry.textToRender
-                        val hasText = textToRender.isNotBlank()
-                        if (!hasText && block.customBgColor == null && !isSelected) continue
+                    nativeCanvas.drawCircle(topMidX, knobY + 1.5f / currentDisplayScale, knobRadiusImg + 1.5f / currentDisplayScale, shadowPaint)
+                    val activeKnobFillPaint = if (isRotatingThis) activeRotateKnobFillPaint else handleFillPaint
+                    nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, activeKnobFillPaint)
+                    nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, handleBorderPaint)
 
-                        if (abs(block.angle) > 0.01f) {
-                            nativeCanvas.save()
-                            nativeCanvas.rotate(block.angle, b.centerX(), b.centerY())
-                        }
+                    val glyphR = 5.5.dp.toPx() / currentDisplayScale
+                    val glyphColorInt = if (isRotatingThis) android.graphics.Color.WHITE else android.graphics.Color.rgb(230, 81, 0)
+                    rotateArcPaint.color = glyphColorInt
+                    rotateArcPaint.strokeWidth = 1.8.dp.toPx() / currentDisplayScale
+                    rotateArcRect.set(topMidX - glyphR, knobY - glyphR, topMidX + glyphR, knobY + glyphR)
+                    nativeCanvas.drawArc(
+                        rotateArcRect,
+                        -55f,
+                        265f,
+                        false,
+                        rotateArcPaint
+                    )
+                    val tipRad = (-55.0) * PI / 180.0
+                    val tipX = topMidX + (glyphR * cos(tipRad)).toFloat()
+                    val tipY = knobY + (glyphR * sin(tipRad)).toFloat()
+                    val pxUnit = 1f / currentDisplayScale
+                    rotateTipArrowPaint.color = glyphColorInt
+                    val dp = context.resources.displayMetrics.density * pxUnit
+                    rotateArrowPath.reset()
+                    rotateArrowPath.moveTo(tipX + 2.5f * dp, tipY + 1f * dp)
+                    rotateArrowPath.lineTo(tipX - 2.5f * dp, tipY + 2f * dp)
+                    rotateArrowPath.lineTo(tipX + 0.5f * dp, tipY - 3f * dp)
+                    rotateArrowPath.close()
+                    nativeCanvas.drawPath(rotateArrowPath, rotateTipArrowPaint)
 
-                        if (block.customBgColor != null) {
-                            val effectiveBgColor = if (overlayAlpha < 255) {
-                                (block.customBgColor and 0x00FFFFFF) or (overlayAlpha shl 24)
-                            } else {
-                                block.customBgColor
-                            }
-                            MangaTextDrawHelper.drawBlockBackgroundFill(nativeCanvas, b, effectiveBgColor, bgFillPaint)
-                        }
-
-                        if (hasText) {
-                            fillPaint.typeface = entry.typeface
-                            strokePaint.typeface = entry.typeface
-
-                            val blockTextColor = block.getEffectiveTextColor()
-                            val blockStrokeColor = block.getEffectiveStrokeColor(blockTextColor)
-                            fillPaint.color = blockTextColor
-                            strokePaint.color = blockStrokeColor
-
-                            fillPaint.alpha = overlayAlpha
-                            strokePaint.alpha = overlayAlpha
-
-                            val layoutResult = entry.layoutResult
-                            if (layoutResult.lines.isNotEmpty()) {
-                                val fontSize = layoutResult.fontSize
-                                fillPaint.textSize = fontSize
-                                strokePaint.textSize = fontSize
-                                strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
-
-                                if (entry.isEffectiveVertical) {
-                                    drawVerticalTextOnCanvas(
-                                        canvas = nativeCanvas,
-                                        layoutResult = layoutResult,
-                                        bounds = b,
-                                        textPaint = fillPaint,
-                                        strokePaint = strokePaint,
-                                        disableFontBorder = !block.isOutlineEnabled,
-                                        fontFallback = entry.fontFallback
-                                    )
-                                } else {
-                                    drawHorizontalTextOnCanvas(
-                                        canvas = nativeCanvas,
-                                        layoutResult = layoutResult,
-                                        bounds = b,
-                                        textPaint = fillPaint,
-                                        strokePaint = strokePaint,
-                                        alignment = block.customAlignment,
-                                        disableFontBorder = !block.isOutlineEnabled,
-                                        fontFallback = entry.fontFallback
-                                    )
-                                }
-                            }
-                        }
-
-                        // 3. Selection Box & High-Visibility Handles
-                        if (isSelected) {
-                        val strokeWInImg = 2.5.dp.toPx() / currentDisplayScale
-                        borderPaint.strokeWidth = strokeWInImg
-
-                        nativeCanvas.drawRect(b.left, b.top, b.right, b.bottom, bgHighlightPaint)
-                        nativeCanvas.drawRect(b.left, b.top, b.right, b.bottom, borderPaint)
-
-                        // 4 corner handles
-                        val handleRadius = (8.dp.toPx()) / currentDisplayScale
-                        handleBorderPaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
-
-                        cornerXs[0] = b.left; cornerYs[0] = b.top
-                        cornerXs[1] = b.right; cornerYs[1] = b.top
-                        cornerXs[2] = b.right; cornerYs[2] = b.bottom
-                        cornerXs[3] = b.left; cornerYs[3] = b.bottom
-                        val shadowOffset = 1.5f / currentDisplayScale
-                        val shadowRadius = handleRadius + 1f / currentDisplayScale
-                        for (ci in 0 until 4) {
-                            val cxCorner = cornerXs[ci]
-                            val cyCorner = cornerYs[ci]
-                            nativeCanvas.drawCircle(cxCorner, cyCorner + shadowOffset, shadowRadius, shadowPaint)
-                            nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleFillPaint)
-                            nativeCanvas.drawCircle(cxCorner, cyCorner, handleRadius, handleBorderPaint)
-                        }
-
-                        // Rotation stem & top handle (drawn in block's local rotated frame above top edge)
-                        val stemImg = 32.dp.toPx() / currentDisplayScale
-                        val knobRadiusImg = 12.dp.toPx() / currentDisplayScale
-                        val topMidX = b.centerX()
-                        val topY = b.top
-                        val knobY = topY - stemImg
-                        val isRotatingThis = activeDragModeUi == CanvasDragMode.ROTATE_BOX && block.id == rotatingBlockId
-
-                        stemShadowPaint.strokeWidth = 4.dp.toPx() / currentDisplayScale
-                        stemLinePaint.color = if (isRotatingThis) android.graphics.Color.rgb(255, 171, 0) else android.graphics.Color.rgb(255, 152, 0)
-                        stemLinePaint.strokeWidth = 2.dp.toPx() / currentDisplayScale
-                        nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemShadowPaint)
-                        nativeCanvas.drawLine(topMidX, topY, topMidX, knobY, stemLinePaint)
-
-                        if (isRotatingThis) {
-                            guidePaint.strokeWidth = 1.5.dp.toPx() / currentDisplayScale
-                            if (abs(lastGuideDashScale - currentDisplayScale) > 0.001f || cachedGuideDashEffect == null) {
-                                lastGuideDashScale = currentDisplayScale
-                                cachedGuideDashEffect = android.graphics.DashPathEffect(
-                                    floatArrayOf(8f / currentDisplayScale, 6f / currentDisplayScale),
-                                    0f
-                                )
-                            }
-                            guidePaint.pathEffect = cachedGuideDashEffect
-                            nativeCanvas.drawCircle(b.centerX(), b.centerY(), 4.dp.toPx() / currentDisplayScale, centerDotPaint)
-                            nativeCanvas.drawLine(b.centerX(), b.centerY(), topMidX, topY, guidePaint)
-                        }
-
-                        nativeCanvas.drawCircle(topMidX, knobY + 1.5f / currentDisplayScale, knobRadiusImg + 1.5f / currentDisplayScale, shadowPaint)
-                        val activeKnobFillPaint = if (isRotatingThis) activeRotateKnobFillPaint else handleFillPaint
-                        nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, activeKnobFillPaint)
-                        nativeCanvas.drawCircle(topMidX, knobY, knobRadiusImg, handleBorderPaint)
-
-                        // Circular rotate glyph inside knob
-                        val glyphR = 5.5.dp.toPx() / currentDisplayScale
-                        val glyphColorInt = if (isRotatingThis) android.graphics.Color.WHITE else android.graphics.Color.rgb(230, 81, 0)
-                        rotateArcPaint.color = glyphColorInt
-                        rotateArcPaint.strokeWidth = 1.8.dp.toPx() / currentDisplayScale
-                        rotateArcRect.set(topMidX - glyphR, knobY - glyphR, topMidX + glyphR, knobY + glyphR)
-                        nativeCanvas.drawArc(
-                            rotateArcRect,
-                            -55f,
-                            265f,
-                            false,
-                            rotateArcPaint
-                        )
-                        val tipRad = (-55.0) * PI / 180.0
-                        val tipX = topMidX + (glyphR * cos(tipRad)).toFloat()
-                        val tipY = knobY + (glyphR * sin(tipRad)).toFloat()
-                        val pxUnit = 1f / currentDisplayScale
-                        rotateTipArrowPaint.color = glyphColorInt
-                        val dp = context.resources.displayMetrics.density * pxUnit
-                        rotateArrowPath.reset()
-                        rotateArrowPath.moveTo(tipX + 2.5f * dp, tipY + 1f * dp)
-                        rotateArrowPath.lineTo(tipX - 2.5f * dp, tipY + 2f * dp)
-                        rotateArrowPath.lineTo(tipX + 0.5f * dp, tipY - 3f * dp)
-                        rotateArrowPath.close()
-                        nativeCanvas.drawPath(rotateArrowPath, rotateTipArrowPaint)
-                        }
-
-                        if (abs(block.angle) > 0.01f) {
-                            nativeCanvas.restore()
-                        }
+                    if (abs(selectedBlock.angle) > 0.01f) {
+                        nativeCanvas.restore()
                     }
                 }
 
                 // Live dashed preview rectangle while drawing a new manual text box
-                if (activeDragModeUi == CanvasDragMode.DRAW_NEW_BOX && liveDrawingStartPt != null && liveDrawingCurrentPt != null) {
+                if (showNewBoxPreview) {
                     val p1 = liveDrawingStartPt!!
                     val p2 = liveDrawingCurrentPt!!
                     newBoxDrawRect.set(min(p1.x, p2.x), min(p1.y, p2.y), max(p1.x, p2.x), max(p1.y, p2.y))
@@ -1104,98 +1805,51 @@ fun RenderEditorCanvas(
                     nativeCanvas.drawRect(newBoxDrawRect, newBoxStrokePaint)
                 }
 
-                // 2b. Staged brush mask overlay + live brush cursor for Inpaint Mode
-                if (currentIsInpaintMode && !currentShowOriginal) {
-                    val activeStroke = if (liveMaskPoints.isNotEmpty()) {
-                        StagedMaskStroke(
-                            points = liveMaskPoints.toList(),
-                            radiusPx = currentBrushRadiusPx,
-                            isEraser = currentIsInpaintEraser
-                        )
-                    } else null
-
-                    val allMaskStrokes = if (activeStroke != null) {
-                        currentStagedMaskStrokes + activeStroke
-                    } else {
-                        currentStagedMaskStrokes
-                    }
-
-                    val strokeBounds = InpaintTouchUpHelper.computeDirtyStrokeBounds(
-                        strokes = allMaskStrokes,
-                        imageWidth = imageWidth.toInt(),
-                        imageHeight = imageHeight.toInt(),
-                        extraPaddingPx = 8
-                    )
-                    if (strokeBounds != null) {
-                        val maskTintColor = when (currentInpaintOperation) {
-                            InpaintOperation.AI_CLEAN -> android.graphics.Color.rgb(229, 57, 53)
-                            InpaintOperation.RESTORE_ORIGINAL -> android.graphics.Color.rgb(0, 172, 193)
-                        }
-                        val saveCount = nativeCanvas.saveLayer(
-                            strokeBounds.left.toFloat(),
-                            strokeBounds.top.toFloat(),
-                            strokeBounds.right.toFloat(),
-                            strokeBounds.bottom.toFloat(),
-                            maskLayerPaint
-                        )
-                        InpaintTouchUpHelper.drawStrokesToCanvas(
-                            canvas = nativeCanvas,
-                            strokes = allMaskStrokes,
-                            originX = 0f,
-                            originY = 0f,
-                            paintColor = maskTintColor,
-                            useClearEraser = true
-                        )
-                        nativeCanvas.restoreToCount(saveCount)
-                    }
-
-                    brushCursorImgPt?.let { cursorPt ->
-                        val strokePx = 2.dp.toPx() / currentDisplayScale
-                        brushRingInnerPaint.strokeWidth = strokePx * 1.8f
-                        brushRingOuterPaint.strokeWidth = strokePx
-                        nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingInnerPaint)
-                        nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingOuterPaint)
-                    }
+                // Live brush cursor ring for Inpaint Mode
+                if (showBrushCursor) {
+                    val cursorPt = brushCursorImgPt!!
+                    val strokePx = 2.dp.toPx() / currentDisplayScale
+                    brushRingInnerPaint.strokeWidth = strokePx * 1.8f
+                    brushRingOuterPaint.strokeWidth = strokePx
+                    nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingInnerPaint)
+                    nativeCanvas.drawCircle(cursorPt.x, cursorPt.y, currentBrushRadiusPx, brushRingOuterPaint)
                 }
 
                 nativeCanvas.restore()
 
                 // Upright screen-space degree pill above rotation knob while dragging ROTATE_BOX
-                if (activeDragModeUi == CanvasDragMode.ROTATE_BOX && rotatingBlockId != null) {
-                    val rotatingBlk = blocks.find { it.id == rotatingBlockId }
-                    if (rotatingBlk != null) {
-                        val stemImg = 32.dp.toPx() / currentDisplayScale
-                        val knobImg = rotatingBlk.rotationHandlePoint(stemImg)
-                        val knobScrX = imgLeft + knobImg.x * currentDisplayScale
-                        val knobScrY = imgTop + knobImg.y * currentDisplayScale
-                        val angleInt = rotatingBlk.angle.roundToInt()
-                        if (angleInt != lastAnglePillValue) {
-                            lastAnglePillValue = angleInt
-                            lastAnglePillLabel = "${angleInt}°"
-                        }
-                        val label = lastAnglePillLabel
-                        pillTextPaint.textSize = 12.dp.toPx()
-                        val padX = 8.dp.toPx()
-                        val padY = 4.dp.toPx()
-                        val textW = pillTextPaint.measureText(label)
-                        pillTextPaint.getFontMetrics(pillFontMetrics)
-                        val textH = pillFontMetrics.descent - pillFontMetrics.ascent
-                        val knobRadPx = 12.dp.toPx()
-                        val pillCy = (knobScrY - knobRadPx - 18.dp.toPx()).coerceAtLeast(textH)
-                        pillRect.set(
-                            knobScrX - textW / 2f - padX,
-                            pillCy - textH / 2f - padY,
-                            knobScrX + textW / 2f + padX,
-                            pillCy + textH / 2f + padY
-                        )
-                        nativeCanvas.drawRoundRect(pillRect, 8.dp.toPx(), 8.dp.toPx(), pillBgPaint)
-                        val baseline = pillCy - (pillFontMetrics.ascent + pillFontMetrics.descent) / 2f
-                        nativeCanvas.drawText(label, knobScrX, baseline, pillTextPaint)
+                if (selectedBlock != null && activeDragModeUi == CanvasDragMode.ROTATE_BOX && rotatingBlockId == selectedBlock.id) {
+                    val stemImg = 32.dp.toPx() / currentDisplayScale
+                    val knobImg = selectedBlock.rotationHandlePoint(stemImg)
+                    val knobScrX = imgLeft + knobImg.x * currentDisplayScale
+                    val knobScrY = imgTop + knobImg.y * currentDisplayScale
+                    val angleInt = selectedBlock.angle.roundToInt()
+                    if (angleInt != lastAnglePillValue) {
+                        lastAnglePillValue = angleInt
+                        lastAnglePillLabel = "${angleInt}°"
                     }
+                    val label = lastAnglePillLabel
+                    pillTextPaint.textSize = 12.dp.toPx()
+                    val padX = 8.dp.toPx()
+                    val padY = 4.dp.toPx()
+                    val textW = pillTextPaint.measureText(label)
+                    pillTextPaint.getFontMetrics(pillFontMetrics)
+                    val textH = pillFontMetrics.descent - pillFontMetrics.ascent
+                    val knobRadPx = 12.dp.toPx()
+                    val pillCy = (knobScrY - knobRadPx - 18.dp.toPx()).coerceAtLeast(textH)
+                    pillRect.set(
+                        knobScrX - textW / 2f - padX,
+                        pillCy - textH / 2f - padY,
+                        knobScrX + textW / 2f + padX,
+                        pillCy + textH / 2f + padY
+                    )
+                    nativeCanvas.drawRoundRect(pillRect, 8.dp.toPx(), 8.dp.toPx(), pillBgPaint)
+                    val baseline = pillCy - (pillFontMetrics.ascent + pillFontMetrics.descent) / 2f
+                    nativeCanvas.drawText(label, knobScrX, baseline, pillTextPaint)
                 }
 
                 // 4. Magnifier Loupe when Eyedropper mode is active
-                if (currentIsEyedropperActive && eyedropperScreenPos != null && eyedropperImgPt != null && sampledColorInt != null) {
+                if (showLoupe) {
                     val scrPos = eyedropperScreenPos!!
                     val imgPt = eyedropperImgPt!!
                     val sampleCol = sampledColorInt!!
@@ -1208,7 +1862,6 @@ fun RenderEditorCanvas(
                     }
                     val loupeCenter = Offset(scrPos.x.coerceIn(loupeRadius + 24f, canvasW - loupeRadius - 24f), loupeY)
 
-                    // Draw magnified image circular clip
                     nativeCanvas.save()
                     loupeClipPath.reset()
                     loupeClipPath.addCircle(loupeCenter.x, loupeCenter.y, loupeRadius, android.graphics.Path.Direction.CW)
@@ -1224,25 +1877,21 @@ fun RenderEditorCanvas(
                     nativeCanvas.drawBitmap(sampleSourceBitmap, 0f, 0f, null)
                     nativeCanvas.restore()
 
-                    // Draw outer color ring and borders
                     ringPaint.color = sampleCol
-
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius, ringPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius + 7f, ringBorderPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius - 7f, ringBorderPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, loupeRadius + 9f, ringShadowPaint)
 
-                    // Draw center crosshairs
                     val chSize = 18f
                     nativeCanvas.drawLine(loupeCenter.x - chSize, loupeCenter.y, loupeCenter.x + chSize, loupeCenter.y, crossPaint)
                     nativeCanvas.drawLine(loupeCenter.x, loupeCenter.y - chSize, loupeCenter.x, loupeCenter.y + chSize, crossPaint)
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, 4f, crossPaint)
 
-                    // Hex code badge below the loupe
                     val maskedColor = 0xFFFFFF and sampleCol
                     if (maskedColor != lastLoupeColor) {
                         lastLoupeColor = maskedColor
-                        lastLoupeHexLabel = String.format("#%06X", maskedColor)
+                        lastLoupeHexLabel = String.format(Locale.US, "#%06X", maskedColor)
                     }
                     loupeTagRect.set(loupeCenter.x - 75f, loupeCenter.y + loupeRadius + 10f, loupeCenter.x + 75f, loupeCenter.y + loupeRadius + 52f)
                     nativeCanvas.drawRoundRect(loupeTagRect, 16f, 16f, loupeTextBgPaint)
@@ -1251,40 +1900,94 @@ fun RenderEditorCanvas(
             }
         }
 
-        if (scale > 1.05f && !isEyedropperActive) {
-            Surface(
-                onClick = {
-                    scale = 1f
-                    offset = Offset.Zero
-                },
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xCC1C1C1E),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", scale)}×",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
+        EditorZoomBadge(
+            scaleProvider = { scale },
+            visibleProvider = { !isEyedropperActive },
+            onResetZoom = {
+                scale = 1f
+                offset = Offset.Zero
+                settledHighZoomSpec = SettledHighZoomSpec()
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+        )
+    }
+}
+
+@Composable
+internal fun EditorZoomBadge(
+    scaleProvider: () -> Float,
+    visibleProvider: () -> Boolean,
+    onResetZoom: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shouldShow by remember {
+        derivedStateOf { visibleProvider() && scaleProvider() > 1.05f }
+    }
+    if (!shouldShow) return
+
+    val labelTenths by remember {
+        derivedStateOf { (scaleProvider() * 10f).roundToInt() }
+    }
+    Surface(
+        onClick = onResetZoom,
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xCC1C1C1E),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = formatZoomBadgeLabel(labelTenths),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.size(13.dp)
+            )
         }
     }
+}
+
+internal fun formatZoomBadgeLabel(tenthScale: Int): String {
+    val safe = tenthScale.coerceAtLeast(0)
+    val whole = safe / 10
+    val frac = safe % 10
+    return "$whole.$frac×"
+}
+
+internal fun computeDoubleTapZoom(
+    currentScale: Float,
+    tapPosition: Offset,
+    canvasW: Float,
+    canvasH: Float,
+    fitWidth: Float,
+    fitHeight: Float,
+    targetZoomScale: Float = 2.5f
+): Pair<Float, Offset> {
+    if (currentScale > 1.05f) {
+        return 1.0f to Offset.Zero
+    }
+    val center = Offset(canvasW / 2f, canvasH / 2f)
+    val tapFromCenter = tapPosition - center
+    val targetOffset = -tapFromCenter * (targetZoomScale - 1f)
+    return targetZoomScale to clampCanvasOffset(
+        off = targetOffset,
+        scale = targetZoomScale,
+        viewW = canvasW,
+        viewH = canvasH,
+        fitW = fitWidth,
+        fitH = fitHeight
+    )
 }
 
 internal fun maxEditorZoomScale(baseScale: Float): Float {
@@ -1292,7 +1995,7 @@ internal fun maxEditorZoomScale(baseScale: Float): Float {
     return (24f / baseScale.coerceAtLeast(0.05f)).coerceIn(16.0f, 64.0f)
 }
 
-private fun clampCanvasOffset(
+internal fun clampCanvasOffset(
     off: Offset,
     scale: Float,
     viewW: Float,
@@ -1326,46 +2029,4 @@ internal fun computePinchZoomPan(
     val scaleFactor = newScale / currentScale
     val unclamped = (currentOffset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
     return newScale to clampCanvasOffset(unclamped, newScale, canvasW, canvasH, fitWidth, fitHeight)
-}
-
-private fun drawHorizontalTextOnCanvas(
-    canvas: android.graphics.Canvas,
-    layoutResult: LayoutResult,
-    bounds: RectF,
-    textPaint: Paint,
-    strokePaint: Paint,
-    alignment: TextAlignment,
-    disableFontBorder: Boolean = false,
-    fontFallback: TextFontFallback? = null
-) {
-    MangaTextDrawHelper.drawHorizontalText(
-        canvas = canvas,
-        layoutResult = layoutResult,
-        bounds = bounds,
-        textPaint = textPaint,
-        strokePaint = strokePaint,
-        alignment = alignment,
-        disableFontBorder = disableFontBorder,
-        fontFallback = fontFallback
-    )
-}
-
-private fun drawVerticalTextOnCanvas(
-    canvas: android.graphics.Canvas,
-    layoutResult: LayoutResult,
-    bounds: RectF,
-    textPaint: Paint,
-    strokePaint: Paint,
-    disableFontBorder: Boolean = false,
-    fontFallback: TextFontFallback? = null
-) {
-    MangaTextDrawHelper.drawVerticalText(
-        canvas = canvas,
-        layoutResult = layoutResult,
-        bounds = bounds,
-        textPaint = textPaint,
-        strokePaint = strokePaint,
-        disableFontBorder = disableFontBorder,
-        fontFallback = fontFallback
-    )
 }
