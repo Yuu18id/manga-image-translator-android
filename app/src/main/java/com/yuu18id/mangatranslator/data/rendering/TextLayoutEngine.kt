@@ -142,7 +142,7 @@ class TextLayoutEngine @Inject constructor(
             val lineHeights = List(lines.size) { fontSize * 1.15f }
             LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
         } else {
-            val useCharacterWrapping = isCharacterWrapFont(fontFamily)
+            val useCharacterWrapping = isCharacterWrapFont(fontFamily, importedFontId)
             val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback, useCharacterWrapping)
             val lineSpacing = fontSize * LINE_HEIGHT_MULTIPLIER
             val totalH = lines.size * lineSpacing
@@ -331,20 +331,71 @@ class TextLayoutEngine @Inject constructor(
             }
         }
 
+        internal fun containsCjkCodePoint(codePoint: Int): Boolean {
+            return codePoint in 0x3040..0x30FF || // Hiragana & Katakana
+                codePoint in 0x3400..0x4DBF || // CJK Extension A
+                codePoint in 0x4E00..0x9FFF || // CJK Unified Ideographs
+                codePoint in 0xF900..0xFAFF || // CJK Compatibility Ideographs
+                codePoint in 0xAC00..0xD7AF || // Hangul Syllables
+                codePoint in 0x1100..0x11FF    // Hangul Jamo
+        }
+
         internal fun containsCjkScript(token: String): Boolean {
             for (ch in token) {
-                val code = ch.code
-                if (code in 0x3040..0x30FF || // Hiragana & Katakana
-                    code in 0x3400..0x4DBF || // CJK Extension A
-                    code in 0x4E00..0x9FFF || // CJK Unified Ideographs
-                    code in 0xF900..0xFAFF || // CJK Compatibility Ideographs
-                    code in 0xAC00..0xD7AF || // Hangul Syllables
-                    code in 0x1100..0x11FF    // Hangul Jamo
-                ) {
+                if (containsCjkCodePoint(ch.code)) {
                     return true
                 }
             }
             return false
+        }
+
+        private fun isCombiningMarkCp(codePoint: Int): Boolean {
+            val type = Character.getType(codePoint)
+            return type == Character.NON_SPACING_MARK.toInt() ||
+                type == Character.COMBINING_SPACING_MARK.toInt() ||
+                type == Character.ENCLOSING_MARK.toInt()
+        }
+
+        private fun splitCodePointUnits(text: String): List<String> {
+            if (text.isEmpty()) return emptyList()
+            val units = ArrayList<String>(text.length)
+            var i = 0
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                var end = i + Character.charCount(cp)
+                while (end < text.length) {
+                    val nextCp = text.codePointAt(end)
+                    if (!isCombiningMarkCp(nextCp)) break
+                    end += Character.charCount(nextCp)
+                }
+                units.add(text.substring(i, end))
+                i = end
+            }
+            return units
+        }
+
+        private fun isBlankUnit(unit: String): Boolean {
+            if (unit.isEmpty()) return true
+            val cp = unit.codePointAt(0)
+            return Character.isWhitespace(cp)
+        }
+
+        private fun isDashUnit(unit: String): Boolean {
+            return unit == "-" || unit == "\u2010" || unit == "\u2013" || unit == "\u2014"
+        }
+
+        private fun isHyphenatableWordUnit(unit: String): Boolean {
+            if (unit.isEmpty()) return false
+            val cp = unit.codePointAt(0)
+            return !containsCjkCodePoint(cp) && Character.isLetterOrDigit(cp)
+        }
+
+        private fun joinUnits(units: List<String>, start: Int, end: Int, out: StringBuilder): String {
+            out.setLength(0)
+            for (i in start until end) {
+                out.append(units[i])
+            }
+            return out.toString()
         }
 
         /**
@@ -419,8 +470,9 @@ class TextLayoutEngine @Inject constructor(
         }
 
         /**
-         * Character-wraps [text] within [maxSpan], ignoring word boundaries so lines break
-         * wherever characters reach the box edge while respecting explicit `\n` line breaks.
+         * Character-wraps [text] within [maxSpan], breaking words across lines when needed and
+         * appending a hyphen (`-`) to split non-CJK word segments while keeping clean space breaks,
+         * trailing punctuation, and explicit `\n` line breaks intact.
          */
         internal fun wrapCharacterLines(
             text: String,
@@ -437,37 +489,117 @@ class TextLayoutEngine @Inject constructor(
             measureWidth: (String) -> Float
         ): List<String> {
             val lines = mutableListOf<String>()
+            val scratch = StringBuilder()
 
             for (paragraph in paragraphs) {
-                val activeBuffer = StringBuilder()
-                var index = 0
-                while (index < paragraph.length) {
-                    val codePoint = paragraph.codePointAt(index)
-                    val charCount = Character.charCount(codePoint)
-                    val ch = paragraph.substring(index, index + charCount)
-                    index += charCount
+                val units = splitCodePointUnits(paragraph)
+                var start = 0
+                while (start < units.size) {
+                    while (start < units.size && isBlankUnit(units[start])) {
+                        start++
+                    }
+                    if (start >= units.size) break
 
-                    if (ch.isBlank() && activeBuffer.isEmpty()) {
-                        continue
+                    scratch.setLength(0)
+                    scratch.append(units[start])
+                    var fitEnd = start + 1
+                    while (fitEnd < units.size) {
+                        val unit = units[fitEnd]
+                        val prevLen = scratch.length
+                        scratch.append(unit)
+                        if (measureWidth(scratch.toString()) > maxSpan) {
+                            scratch.setLength(prevLen)
+                            break
+                        }
+                        fitEnd++
                     }
 
-                    val candidate = activeBuffer.toString() + ch
-                    if (measureWidth(candidate) > maxSpan && activeBuffer.isNotEmpty()) {
-                        val completed = activeBuffer.toString().trimEnd()
+                    if (fitEnd >= units.size) {
+                        val trailing = joinUnits(units, start, units.size, scratch).trimEnd()
+                        if (trailing.isNotEmpty()) {
+                            lines.add(trailing)
+                        }
+                        break
+                    }
+
+                    val leftUnit = units[fitEnd - 1]
+                    val rightUnit = units[fitEnd]
+                    val isCjkBoundary = containsCjkCodePoint(leftUnit.codePointAt(0)) ||
+                        containsCjkCodePoint(rightUnit.codePointAt(0))
+                    val isCleanWordBoundary = isBlankUnit(leftUnit) || isBlankUnit(rightUnit) || isCjkBoundary
+
+                    if (isCleanWordBoundary) {
+                        val completed = joinUnits(units, start, fitEnd, scratch).trimEnd()
                         if (completed.isNotEmpty()) {
                             lines.add(completed)
                         }
-                        activeBuffer.setLength(0)
-                        if (!ch.isBlank()) {
-                            activeBuffer.append(ch)
-                        }
-                    } else {
-                        activeBuffer.append(ch)
+                        start = fitEnd
+                        continue
                     }
-                }
-                val trailing = activeBuffer.toString().trimEnd()
-                if (trailing.isNotEmpty()) {
-                    lines.add(trailing)
+
+                    // Mid-token split: locate contiguous token bounds around fitEnd
+                    var wordStart = fitEnd - 1
+                    while (wordStart > start && !isBlankUnit(units[wordStart - 1])) {
+                        wordStart--
+                    }
+
+                    if (fitEnd - 1 > wordStart && isDashUnit(leftUnit) && isHyphenatableWordUnit(rightUnit)) {
+                        val completed = joinUnits(units, start, fitEnd, scratch).trimEnd()
+                        if (completed.isNotEmpty()) {
+                            lines.add(completed)
+                        }
+                        start = fitEnd
+                        continue
+                    }
+
+                    var chosenCut = -1
+                    var useHyphenAtCut = false
+                    for (cut in fitEnd downTo (wordStart + 1)) {
+                        val prev = units[cut - 1]
+                        val next = units[cut]
+                        if (cut < fitEnd && cut - 1 > wordStart && isDashUnit(prev)) {
+                            val prefix = joinUnits(units, start, cut, scratch)
+                            if (measureWidth(prefix) <= maxSpan) {
+                                chosenCut = cut
+                                useHyphenAtCut = false
+                                break
+                            }
+                        }
+                        if (isHyphenatableWordUnit(prev) && isHyphenatableWordUnit(next)) {
+                            val prefix = joinUnits(units, start, cut, scratch)
+                            val withHyphen = "$prefix-"
+                            if (measureWidth(withHyphen) <= maxSpan) {
+                                chosenCut = cut
+                                useHyphenAtCut = true
+                                break
+                            }
+                        }
+                    }
+
+                    when {
+                        chosenCut > wordStart -> {
+                            val prefix = joinUnits(units, start, chosenCut, scratch)
+                            lines.add(if (useHyphenAtCut) "$prefix-" else prefix)
+                            start = chosenCut
+                        }
+                        wordStart > start -> {
+                            // No hyphenated fragment fit inside the remaining tail on this line:
+                            // cleanly wrap at the space before the broken word with no hyphen.
+                            val completed = joinUnits(units, start, wordStart, scratch).trimEnd()
+                            if (completed.isNotEmpty()) {
+                                lines.add(completed)
+                            }
+                            start = wordStart
+                        }
+                        else -> {
+                            // Degenerate narrow box or punctuation-only cut: emit without hyphen.
+                            val completed = joinUnits(units, start, fitEnd, scratch).trimEnd()
+                            if (completed.isNotEmpty()) {
+                                lines.add(completed)
+                            }
+                            start = fitEnd
+                        }
+                    }
                 }
             }
 

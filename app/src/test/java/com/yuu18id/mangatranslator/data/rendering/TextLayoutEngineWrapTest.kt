@@ -111,16 +111,23 @@ class TextLayoutEngineWrapTest {
     }
 
     @Test
-    fun wrapCharacterLines_ignoresWordBoundariesCleansEdgeSpacesAndHonorsNewlines() {
+    fun wrapCharacterLines_hyphenatesMidWordBreaksPreservingWidthAndCleanSpaces() {
         val codePointMeasurer: (String) -> Float = { s -> s.codePointCount(0, s.length) * 10f }
 
-        // Splits directly at maxSpan regardless of spaces/word boundaries
+        // "OH MY G-" is 80px (> 70px), so stepping back lands on the space before "GOD",
+        // leaving "GOD" intact without forcing a hyphen.
         assertEquals(
-            listOf("OH MY G", "OD"),
+            listOf("OH MY", "GOD"),
             TextLayoutEngine.wrapCharacterLines("OH MY GOD", 70f, codePointMeasurer)
         )
 
-        // Drops trailing/leading spaces cleanly when break lands on or adjacent to space
+        // When the hyphenated prefix DOES fit maxSpan (80px), mid-word break inserts "-"
+        assertEquals(
+            listOf("OH MY G-", "OD"),
+            TextLayoutEngine.wrapCharacterLines("OH MY GOD", 80f, codePointMeasurer)
+        )
+
+        // Drops trailing/leading spaces cleanly when break lands on or adjacent to space (no hyphen)
         assertEquals(
             listOf("OH MY", "GOD"),
             TextLayoutEngine.wrapCharacterLines("OH MY GOD", 60f, codePointMeasurer)
@@ -130,16 +137,71 @@ class TextLayoutEngineWrapTest {
             TextLayoutEngine.wrapCharacterLines("OH MY GOD", 50f, codePointMeasurer)
         )
 
-        // Breaks single long SFX word letter-by-letter to follow narrow box width
+        // Breaks single long SFX word with trailing "-" while fitting <= 30px per line
         assertEquals(
-            listOf("BAA", "AMM", "M"),
+            listOf("BA-", "AA-", "MMM"),
             TextLayoutEngine.wrapCharacterLines("BAAAMMM", 30f, codePointMeasurer)
         )
 
-        // Respects explicit manual line breaks and keeps supplementary emoji code points intact
+        // Handles proportional character widths where "-" is narrower than wide letters:
+        // "MENGHAN-" = 76px (> 70px), so it backs up to "MENGHA-" (66px <= 70px) leaving "NCURKAN" (70px)
+        val proportionalWidth: (String) -> Float = { s ->
+            s.sumOf { ch -> if (ch == '-') 6.0 else 10.0 }.toFloat()
+        }
+        val proportionalWrapped = TextLayoutEngine.wrapCharacterLines("MENGHANCURKAN", 70f, proportionalWidth)
+        assertEquals(listOf("MENGHA-", "NCURKAN"), proportionalWrapped)
+        assertTrue(proportionalWrapped.all { proportionalWidth(it) <= 70f })
+
+        val proportionalTight = TextLayoutEngine.wrapCharacterLines("MENGHANCURKAN", 60f, proportionalWidth)
+        assertEquals(listOf("MENGH-", "ANCUR-", "KAN"), proportionalTight)
+        assertTrue(proportionalTight.all { proportionalWidth(it) <= 60f })
+
+        // Respects explicit manual line breaks (no hyphen) and preserves emoji code points
         assertEquals(
             listOf("GO😂", "NOW"),
             TextLayoutEngine.wrapCharacterLines("GO😂\nNOW", 30f, codePointMeasurer)
+        )
+    }
+
+    @Test
+    fun wrapCharacterLines_avoidsPunctuationOrphansDoubleHyphensAndCjkHyphens() {
+        val codePointMeasurer: (String) -> Float = { s -> s.codePointCount(0, s.length) * 10f }
+
+        // Never strands trailing punctuation as "BERHENTI-" / "!" -> pulls word char down cleanly
+        assertEquals(
+            listOf("BERHENT-", "I!"),
+            TextLayoutEngine.wrapCharacterLines("BERHENTI!", 80f, codePointMeasurer)
+        )
+        assertEquals(
+            listOf("WHO-", "A!!!"),
+            TextLayoutEngine.wrapCharacterLines("WHOA!!!", 50f, codePointMeasurer)
+        )
+
+        // Never adds a second hyphen after an existing dash ("TERUS--")
+        assertEquals(
+            listOf("TERUS-", "MENER-", "US"),
+            TextLayoutEngine.wrapCharacterLines("TERUS-MENERUS", 60f, codePointMeasurer)
+        )
+        // And pulls a letter down instead of starting the next line with "-MENERUS"
+        assertEquals(
+            listOf("TERU-", "S-ME-", "NERUS"),
+            TextLayoutEngine.wrapCharacterLines("TERUS-MENERUS", 50f, codePointMeasurer)
+        )
+
+        // CJK characters wrap without inserting ASCII hyphens
+        assertEquals(
+            listOf("すごい長", "い言葉"),
+            TextLayoutEngine.wrapCharacterLines("すごい長い言葉", 40f, codePointMeasurer)
+        )
+
+        // Box narrower than char + "-" or punctuation-only cut degrades cleanly without "-" or loops
+        assertEquals(
+            listOf("B", "A", "M"),
+            TextLayoutEngine.wrapCharacterLines("BAM", 10f, codePointMeasurer)
+        )
+        assertEquals(
+            listOf("A", "!"),
+            TextLayoutEngine.wrapCharacterLines("A!", 10f, codePointMeasurer)
         )
     }
 
@@ -183,7 +245,16 @@ class TextLayoutEngineWrapTest {
             measureAtFontSize = proportionalMeasurer
         )
         assertTrue("Narrow box must wrap single word into multiple lines downwards (${narrowTallFit.lines})", narrowTallFit.lines.size >= 3)
-        assertEquals("BAAAMMM", narrowTallFit.lines.joinToString(""))
+        assertTrue(
+            "Broken word lines before final line should carry trailing hyphen (${narrowTallFit.lines})",
+            narrowTallFit.lines.dropLast(1).all { it.endsWith("-") }
+        )
+        assertEquals(
+            "BAAAMMM",
+            narrowTallFit.lines.mapIndexed { idx, line ->
+                if (idx < narrowTallFit.lines.lastIndex) line.removeSuffix("-") else line
+            }.joinToString("")
+        )
         assertTrue("Font should stay large while stacking downwards (${narrowTallFit.fontSize})", narrowTallFit.fontSize > 25f)
         assertTrue(narrowTallFit.totalWidth <= 70f * 1.05f)
         assertTrue(narrowTallFit.totalHeight <= 240f)
