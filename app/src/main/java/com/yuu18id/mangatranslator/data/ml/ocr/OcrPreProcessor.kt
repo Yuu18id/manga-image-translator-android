@@ -77,6 +77,12 @@ class OcrPreProcessor @Inject constructor() {
         private const val SPLIT_AXIS_HYSTERESIS = 0.05f
         private const val MIN_TRIMMED_DIM_PX = 16
         private const val MIN_RETAINED_RATIO = 0.40f
+        private const val SEAM_GUTTER_EXTEND_PX = 14
+        private const val SEAM_BAND_TARGET_HEIGHT_PX = 24
+        private const val MIN_BAND_SPLIT_SPAN_PX = 48
+        private const val MAX_SEAM_BANDS = 10
+        private const val DIVIDER_WALL_MIN_DENSITY = 0.68f
+        private const val DIVIDER_WALL_MAX_THICKNESS_PX = 6
 
         internal fun buildNeighborCropPlan(
             target: BoxF,
@@ -129,8 +135,10 @@ class OcrPreProcessor @Inject constructor() {
                 val rawHOverlap = min(target.right, n.right) - max(target.left, n.left)
                 val vCoverageTarget = if (target.height > 0f) rawVOverlap / target.height else 0f
                 val hCoverageTarget = if (target.width > 0f) rawHOverlap / target.width else 0f
+                val vAxisRatio = rawVOverlap / min(target.height, n.height).coerceAtLeast(1f)
+                val hAxisRatio = rawHOverlap / min(target.width, n.width).coerceAtLeast(1f)
 
-                if (rawVOverlap > 0f && vCoverageTarget >= SIDE_CLAMP_COVERAGE_RATIO && (rawHOverlap <= 0f || vCoverageTarget >= hCoverageTarget)) {
+                if (rawVOverlap > 0f && vCoverageTarget >= SIDE_CLAMP_COVERAGE_RATIO && (rawHOverlap <= 0f || vAxisRatio >= hAxisRatio)) {
                     if (n.centerX >= target.centerX) {
                         val clampR = if (n.left >= target.right) {
                             max(rectRightInt, floor(((target.right + n.left) * 0.5f).toDouble()).toInt())
@@ -336,14 +344,148 @@ class OcrPreProcessor @Inject constructor() {
             return (0xFF shl 24) or (avgR shl 16) or (avgG shl 8) or avgB
         }
 
+        internal data class SeamBandCut(
+            val orthoStart: Int,
+            val orthoEnd: Int,
+            val cut: Int
+        )
+
+        internal data class SeamSearchWindow(
+            val axisStart: Int,
+            val axisEnd: Int,
+            val hasInkBefore: Boolean,
+            val hasInkAfter: Boolean
+        )
+
         internal fun findBestProjectionCut(
             pixels: IntArray,
             cropW: Int,
             cropH: Int,
             bgRgb: Int,
             overlapBox: IntBox,
-            splitVertically: Boolean
+            splitVertically: Boolean,
+            neighborOnHighSide: Boolean = true
         ): Int {
+            return computePiecewiseSeamCuts(
+                pixels = pixels,
+                cropW = cropW,
+                cropH = cropH,
+                bgRgb = bgRgb,
+                overlapBox = overlapBox,
+                splitVertically = splitVertically,
+                neighborOnHighSide = neighborOnHighSide
+            ).first
+        }
+
+        private fun computeSliceInkCount(
+            pixels: IntArray,
+            cropW: Int,
+            axisCoord: Int,
+            orthoStart: Int,
+            orthoEnd: Int,
+            splitVertically: Boolean,
+            bgR: Int,
+            bgG: Int,
+            bgB: Int,
+            bgLum: Int
+        ): Int {
+            var ink = 0
+            if (splitVertically) {
+                for (y in orthoStart until orthoEnd) {
+                    if (isInkPixel(pixels[y * cropW + axisCoord], bgR, bgG, bgB, bgLum)) ink++
+                }
+            } else {
+                val rowOff = axisCoord * cropW
+                for (x in orthoStart until orthoEnd) {
+                    if (isInkPixel(pixels[rowOff + x], bgR, bgG, bgB, bgLum)) ink++
+                }
+            }
+            return ink
+        }
+
+        private fun expandSeamSearchWindow(
+            pixels: IntArray,
+            cropW: Int,
+            axisStart: Int,
+            axisEnd: Int,
+            axisMax: Int,
+            orthoStart: Int,
+            orthoEnd: Int,
+            splitVertically: Boolean,
+            bgR: Int,
+            bgG: Int,
+            bgB: Int,
+            bgLum: Int
+        ): SeamSearchWindow {
+            val orthoSpan = (orthoEnd - orthoStart).coerceAtLeast(1)
+            val lowInkTol = max(1, orthoSpan / 80)
+            val substantialInk = max(3, orthoSpan / 18)
+
+            var sx0 = axisStart
+            var stepsLeft = 0
+            var hasInkBefore = false
+            while (sx0 > 0 && stepsLeft < SEAM_GUTTER_EXTEND_PX) {
+                val c = computeSliceInkCount(
+                    pixels, cropW, sx0 - 1, orthoStart, orthoEnd, splitVertically, bgR, bgG, bgB, bgLum
+                )
+                if (c > lowInkTol) {
+                    hasInkBefore = c >= substantialInk
+                    break
+                }
+                sx0--
+                stepsLeft++
+            }
+            if (!hasInkBefore && sx0 > 0) {
+                val edgeInk = computeSliceInkCount(
+                    pixels, cropW, sx0 - 1, orthoStart, orthoEnd, splitVertically, bgR, bgG, bgB, bgLum
+                )
+                hasInkBefore = edgeInk >= substantialInk
+            }
+            if (!hasInkBefore) {
+                sx0 = axisStart
+            }
+
+            var sx1 = axisEnd
+            var stepsRight = 0
+            var hasInkAfter = false
+            while (sx1 < axisMax && stepsRight < SEAM_GUTTER_EXTEND_PX) {
+                val c = computeSliceInkCount(
+                    pixels, cropW, sx1, orthoStart, orthoEnd, splitVertically, bgR, bgG, bgB, bgLum
+                )
+                if (c > lowInkTol) {
+                    hasInkAfter = c >= substantialInk
+                    break
+                }
+                sx1++
+                stepsRight++
+            }
+            if (!hasInkAfter && sx1 < axisMax) {
+                val edgeInk = computeSliceInkCount(
+                    pixels, cropW, sx1, orthoStart, orthoEnd, splitVertically, bgR, bgG, bgB, bgLum
+                )
+                hasInkAfter = edgeInk >= substantialInk
+            }
+            if (!hasInkAfter) {
+                sx1 = axisEnd
+            }
+
+            return SeamSearchWindow(
+                axisStart = sx0,
+                axisEnd = sx1,
+                hasInkBefore = hasInkBefore,
+                hasInkAfter = hasInkAfter
+            )
+        }
+
+        private fun computePiecewiseSeamCuts(
+            pixels: IntArray,
+            cropW: Int,
+            cropH: Int,
+            bgRgb: Int,
+            overlapBox: IntBox,
+            splitVertically: Boolean,
+            neighborOnHighSide: Boolean
+        ): Pair<Int, List<SeamBandCut>> {
             val bgR = (bgRgb ushr 16) and 0xFF
             val bgG = (bgRgb ushr 8) and 0xFF
             val bgB = bgRgb and 0xFF
@@ -354,47 +496,167 @@ class OcrPreProcessor @Inject constructor() {
             val y0 = overlapBox.top.coerceIn(0, max(0, cropH - 1))
             val y1 = overlapBox.bottom.coerceIn(min(cropH, y0 + 1), cropH)
 
-            if (splitVertically) {
-                val spanX = x1 - x0
-                if (spanX <= 2) return (x0 + x1) / 2
-                val rawH = y1 - y0
-                val insetY = if (rawH >= 32) min(18, (rawH * 0.12f).roundToInt()) else 0
-                val sy0 = (y0 + insetY).coerceIn(y0, max(y0, y1 - 1))
-                val sy1 = (y1 - insetY).coerceIn(sy0 + 1, y1)
+            val origAxisStart = if (splitVertically) x0 else y0
+            val origAxisEnd = if (splitVertically) x1 else y1
+            val origOrthoStart = if (splitVertically) y0 else x0
+            val origOrthoEnd = if (splitVertically) y1 else x1
+            val axisMax = if (splitVertically) cropW else cropH
 
-                val counts = IntArray(spanX)
-                for (dx in 0 until spanX) {
-                    val x = x0 + dx
-                    var ink = 0
-                    for (y in sy0 until sy1) {
-                        val p = pixels[y * cropW + x]
-                        if (isInkPixel(p, bgR, bgG, bgB, bgLum)) ink++
-                    }
-                    counts[dx] = ink
-                }
-                val bestOffset = pickLowestSmoothedValleyOffset(counts, crossSpan = sy1 - sy0)
-                return (x0 + bestOffset).coerceIn(x0, x1)
-            } else {
-                val spanY = y1 - y0
-                if (spanY <= 2) return (y0 + y1) / 2
-                val rawW = x1 - x0
-                val insetX = if (rawW >= 32) min(18, (rawW * 0.12f).roundToInt()) else 0
-                val sx0 = (x0 + insetX).coerceIn(x0, max(x0, x1 - 1))
-                val sx1 = (x1 - insetX).coerceIn(sx0 + 1, x1)
+            val rawOrtho = origOrthoEnd - origOrthoStart
+            val inset = if (rawOrtho >= 32) min(12, (rawOrtho * 0.08f).roundToInt()) else 0
+            val globalOrthoStart = (origOrthoStart + inset).coerceIn(origOrthoStart, max(origOrthoStart, origOrthoEnd - 1))
+            val globalOrthoEnd = (origOrthoEnd - inset).coerceIn(globalOrthoStart + 1, origOrthoEnd)
 
-                val counts = IntArray(spanY)
-                for (dy in 0 until spanY) {
-                    val rowOff = (y0 + dy) * cropW
-                    var ink = 0
-                    for (x in sx0 until sx1) {
-                        val p = pixels[rowOff + x]
-                        if (isInkPixel(p, bgR, bgG, bgB, bgLum)) ink++
-                    }
-                    counts[dy] = ink
-                }
-                val bestOffset = pickLowestSmoothedValleyOffset(counts, crossSpan = sx1 - sx0)
-                return (y0 + bestOffset).coerceIn(y0, y1)
+            val window = expandSeamSearchWindow(
+                pixels = pixels,
+                cropW = cropW,
+                axisStart = origAxisStart,
+                axisEnd = origAxisEnd,
+                axisMax = axisMax,
+                orthoStart = globalOrthoStart,
+                orthoEnd = globalOrthoEnd,
+                splitVertically = splitVertically,
+                bgR = bgR,
+                bgG = bgG,
+                bgB = bgB,
+                bgLum = bgLum
+            )
+
+            val searchSpan = window.axisEnd - window.axisStart
+            if (searchSpan <= 2) {
+                val mid = (window.axisStart + window.axisEnd) / 2
+                return mid to listOf(SeamBandCut(origOrthoStart, origOrthoEnd, mid))
             }
+
+            val bandCount = if (rawOrtho >= MIN_BAND_SPLIT_SPAN_PX) {
+                (rawOrtho / SEAM_BAND_TARGET_HEIGHT_PX).coerceIn(2, MAX_SEAM_BANDS)
+            } else {
+                1
+            }
+
+            val bandBounds = Array(bandCount) { idx ->
+                val bs = origOrthoStart + (idx * rawOrtho) / bandCount
+                val be = origOrthoStart + ((idx + 1) * rawOrtho) / bandCount
+                bs to max(bs + 1, be)
+            }
+
+            val bandCounts = Array(bandCount) { IntArray(searchSpan) }
+            val globalCounts = IntArray(searchSpan)
+
+            for (b in 0 until bandCount) {
+                val (bs, be) = bandBounds[b]
+                val counts = bandCounts[b]
+                if (splitVertically) {
+                    for (y in bs until be) {
+                        val rowOff = y * cropW
+                        val inGlobal = y in globalOrthoStart until globalOrthoEnd
+                        for (dx in 0 until searchSpan) {
+                            if (isInkPixel(pixels[rowOff + window.axisStart + dx], bgR, bgG, bgB, bgLum)) {
+                                counts[dx]++
+                                if (inGlobal) globalCounts[dx]++
+                            }
+                        }
+                    }
+                } else {
+                    for (dy in 0 until searchSpan) {
+                        val rowOff = (window.axisStart + dy) * cropW
+                        var ink = 0
+                        var gInk = 0
+                        for (x in bs until be) {
+                            if (isInkPixel(pixels[rowOff + x], bgR, bgG, bgB, bgLum)) {
+                                ink++
+                                if (x in globalOrthoStart until globalOrthoEnd) gInk++
+                            }
+                        }
+                        counts[dy] = ink
+                        globalCounts[dy] += gInk
+                    }
+                }
+            }
+
+            val rawAnchor = (((origAxisStart + origAxisEnd) / 2) - window.axisStart).coerceIn(0, searchSpan - 1)
+            val globalOffset = pickBestSeamOffset(
+                counts = globalCounts,
+                crossSpan = (globalOrthoEnd - globalOrthoStart).coerceAtLeast(1),
+                anchorOffset = rawAnchor,
+                hasInkBeforeWindow = window.hasInkBefore,
+                hasInkAfterWindow = window.hasInkAfter,
+                neighborOnHighSide = neighborOnHighSide
+            )
+            val globalCut = (window.axisStart + globalOffset).coerceIn(window.axisStart, window.axisEnd)
+
+            if (bandCount == 1) {
+                return globalCut to listOf(SeamBandCut(origOrthoStart, origOrthoEnd, globalCut))
+            }
+
+            // If globalCut sits on a completely clean zero-ink column strictly inside the overlap window,
+            // it already cleanly separates both sides without needing piecewise curve adjustments.
+            val globalSplitsInterior = globalCut > origAxisStart + 2 && globalCut < origAxisEnd - 2
+            val globalTotalInk = bandCounts.sumOf { it[globalOffset] }
+            if (globalTotalInk == 0 && globalSplitsInterior) {
+                return globalCut to listOf(SeamBandCut(origOrthoStart, origOrthoEnd, globalCut))
+            }
+
+            val maxDrift = max(20, (searchSpan * 0.45f).roundToInt())
+            val outBands = ArrayList<SeamBandCut>(bandCount)
+            val initialAnchor = if (globalOffset == 0 || globalOffset == searchSpan - 1) rawAnchor else globalOffset
+            var prevOffset = initialAnchor
+
+            for (b in 0 until bandCount) {
+                val (bs, be) = bandBounds[b]
+                val bandH = (be - bs).coerceAtLeast(1)
+                val counts = bandCounts[b]
+
+                val scanEndRef = max(globalOffset, prevOffset).coerceIn(0, searchSpan - 1)
+                val scanStartRef = min(globalOffset, prevOffset).coerceIn(0, searchSpan - 1)
+                val neighborSideHasInk = if (neighborOnHighSide) {
+                    var found = window.hasInkAfter
+                    if (!found) {
+                        for (i in scanStartRef until searchSpan) {
+                            if (counts[i] >= 2) {
+                                found = true
+                                break
+                            }
+                        }
+                    }
+                    found
+                } else {
+                    var found = window.hasInkBefore
+                    if (!found) {
+                        for (i in 0..scanEndRef) {
+                            if (counts[i] >= 2) {
+                                found = true
+                                break
+                            }
+                        }
+                    }
+                    found
+                }
+
+                val bandCut = if (!neighborSideHasInk) {
+                    globalCut
+                } else {
+                    val chosenOff = pickBestSeamOffset(
+                        counts = counts,
+                        crossSpan = bandH,
+                        anchorOffset = prevOffset,
+                        hasInkBeforeWindow = window.hasInkBefore,
+                        hasInkAfterWindow = window.hasInkAfter,
+                        neighborOnHighSide = neighborOnHighSide
+                    )
+                    val safeOff = if (neighborOnHighSide) {
+                        max(chosenOff, max(0, prevOffset - maxDrift))
+                    } else {
+                        min(chosenOff, min(searchSpan - 1, prevOffset + maxDrift))
+                    }
+                    prevOffset = safeOff
+                    (window.axisStart + safeOff).coerceIn(window.axisStart, window.axisEnd)
+                }
+
+                outBands.add(SeamBandCut(bs, be, bandCut))
+            }
+
+            return globalCut to outBands
         }
 
         private fun isInkPixel(p: Int, bgR: Int, bgG: Int, bgB: Int, bgLum: Int): Boolean {
@@ -407,40 +669,254 @@ class OcrPreProcessor @Inject constructor() {
             return abs(lum - bgLum) >= 35
         }
 
-        private fun pickLowestSmoothedValleyOffset(counts: IntArray, crossSpan: Int): Int {
+        private fun minIntInRange(arr: IntArray, startInclusive: Int, endExclusive: Int): Int {
+            var m = Int.MAX_VALUE
+            for (k in startInclusive until endExclusive) {
+                if (arr[k] < m) m = arr[k]
+            }
+            return m
+        }
+
+        private fun maxIntInRange(arr: IntArray, startInclusive: Int, endExclusive: Int): Int {
+            var m = Int.MIN_VALUE
+            for (k in startInclusive until endExclusive) {
+                if (arr[k] > m) m = arr[k]
+            }
+            return m
+        }
+
+        private fun anyAtLeastInRange(arr: IntArray, startInclusive: Int, endExclusive: Int, minVal: Int): Boolean {
+            for (k in startInclusive until endExclusive) {
+                if (arr[k] >= minVal) return true
+            }
+            return false
+        }
+
+        private fun findDividerWallCutOffset(
+            counts: IntArray,
+            crossSpan: Int,
+            anchorOffset: Int,
+            hasInkBeforeWindow: Boolean,
+            hasInkAfterWindow: Boolean,
+            neighborOnHighSide: Boolean
+        ): Int? {
             val n = counts.size
-            if (n <= 2) return n / 2
+            if (n < 3 || crossSpan < 12) return null
+
+            val wallThreshold = max(8, (crossSpan * DIVIDER_WALL_MIN_DENSITY).roundToInt())
+            val neighborInkMin = max(3, crossSpan / 18)
+            var bestCut: Int? = null
+            var bestDist = Int.MAX_VALUE
+
+            var i = 0
+            while (i < n) {
+                if (counts[i] >= wallThreshold) {
+                    var j = i
+                    while (j + 1 < n && counts[j + 1] >= wallThreshold) {
+                        j++
+                    }
+                    val wallWidth = j - i + 1
+                    if (wallWidth <= DIVIDER_WALL_MAX_THICKNESS_PX) {
+                        val peakInk = maxIntInRange(counts, i, j + 1)
+                        val targetMarginDrop = if (neighborOnHighSide) {
+                            if (i > 0) minIntInRange(counts, max(0, i - 4), i) else Int.MAX_VALUE
+                        } else {
+                            if (j + 1 < n) minIntInRange(counts, j + 1, min(n, j + 5)) else Int.MAX_VALUE
+                        }
+                        val neighborHasContext = if (neighborOnHighSide) {
+                            hasInkAfterWindow || (j + 1 < n && anyAtLeastInRange(counts, j + 1, n, neighborInkMin))
+                        } else {
+                            hasInkBeforeWindow || (i > 0 && anyAtLeastInRange(counts, 0, i, neighborInkMin))
+                        }
+
+                        if (neighborHasContext && targetMarginDrop <= (peakInk * 0.55f).roundToInt()) {
+                            val cutIdx = if (neighborOnHighSide) {
+                                var bestIdx = i - 1
+                                var minVal = Int.MAX_VALUE
+                                for (k in max(0, i - 3) until i) {
+                                    if (counts[k] < minVal) {
+                                        minVal = counts[k]
+                                        bestIdx = k
+                                    }
+                                }
+                                bestIdx.coerceIn(0, n - 1)
+                            } else {
+                                var bestIdx = j + 1
+                                var minVal = Int.MAX_VALUE
+                                for (k in (j + 1)..min(n - 1, j + 3)) {
+                                    if (counts[k] < minVal) {
+                                        minVal = counts[k]
+                                        bestIdx = k
+                                    }
+                                }
+                                bestIdx.coerceIn(0, n - 1)
+                            }
+                            val dist = abs(((i + j) / 2) - anchorOffset)
+                            if (dist < bestDist) {
+                                bestDist = dist
+                                bestCut = cutIdx
+                            }
+                        }
+                    }
+                    i = j + 1
+                } else {
+                    i++
+                }
+            }
+            return bestCut
+        }
+
+        private fun pickBestSeamOffset(
+            counts: IntArray,
+            crossSpan: Int,
+            anchorOffset: Int,
+            hasInkBeforeWindow: Boolean,
+            hasInkAfterWindow: Boolean,
+            neighborOnHighSide: Boolean
+        ): Int {
+            val n = counts.size
+            if (n <= 1) return 0
+            if (n == 2) return if (counts[0] <= counts[1]) 0 else 1
+
+            val cleanMaxInk = max(1, crossSpan / 80)
+            val substantialInk = max(3, crossSpan / 18)
+
+            val prefixMax = IntArray(n)
+            var pMax = 0
+            for (i in 0 until n) {
+                if (counts[i] > pMax) pMax = counts[i]
+                prefixMax[i] = pMax
+            }
+            val suffixMax = IntArray(n)
+            var sMax = 0
+            for (i in n - 1 downTo 0) {
+                if (counts[i] > sMax) sMax = counts[i]
+                suffixMax[i] = sMax
+            }
+
+            data class CleanRun(
+                val start: Int,
+                val end: Int,
+                val minInk: Int,
+                val leftHasInk: Boolean,
+                val rightHasInk: Boolean
+            ) {
+                val isInterior: Boolean get() = leftHasInk && rightHasInk
+            }
+
+            fun pickRunOffset(pool: List<CleanRun>): Int {
+                val bestRun = pool.minBy { run ->
+                    val width = run.end - run.start + 1
+                    val center = (run.start + run.end) / 2
+                    val dist = abs(center - anchorOffset)
+                    run.minInk * 10_000 + (dist - min(width, 16) * 2)
+                }
+                val r0 = bestRun.start
+                val r1 = bestRun.end
+                var subStart = -1
+                var bestSubStart = r0
+                var bestSubEnd = r0
+                for (k in r0..r1) {
+                    if (counts[k] == bestRun.minInk) {
+                        if (subStart < 0) subStart = k
+                        if (k - subStart >= bestSubEnd - bestSubStart) {
+                            bestSubStart = subStart
+                            bestSubEnd = k
+                        }
+                    } else {
+                        subStart = -1
+                    }
+                }
+                return ((bestSubStart + bestSubEnd) / 2).coerceIn(0, n - 1)
+            }
+
+            val cleanRuns = ArrayList<CleanRun>()
+            var idx = 0
+            while (idx < n) {
+                if (counts[idx] <= cleanMaxInk) {
+                    var end = idx
+                    var minInk = counts[idx]
+                    while (end + 1 < n && counts[end + 1] <= cleanMaxInk) {
+                        end++
+                        if (counts[end] < minInk) minInk = counts[end]
+                    }
+                    val leftHasInk = (idx > 0 && prefixMax[idx - 1] >= substantialInk) || (idx == 0 && hasInkBeforeWindow)
+                    val rightHasInk = (end + 1 < n && suffixMax[end + 1] >= substantialInk) || (end + 1 == n && hasInkAfterWindow)
+                    cleanRuns.add(CleanRun(idx, end, minInk, leftHasInk, rightHasInk))
+                    idx = end + 1
+                } else {
+                    idx++
+                }
+            }
+
+            val interiorRuns = cleanRuns.filter { it.isInterior }
+            if (interiorRuns.isNotEmpty()) {
+                return pickRunOffset(interiorRuns)
+            }
+
+            // Before letting an outer-edge empty region win, check if a continuous balloon
+            // divider wall separates neighbor-side text from target-side text.
+            findDividerWallCutOffset(
+                counts = counts,
+                crossSpan = crossSpan,
+                anchorOffset = anchorOffset,
+                hasInkBeforeWindow = hasInkBeforeWindow,
+                hasInkAfterWindow = hasInkAfterWindow,
+                neighborOnHighSide = neighborOnHighSide
+            )?.let { return it }
+
+            // Only accept a non-interior edge gap when it is at least 3px wide and sits strictly on
+            // the neighbor side of target's ink (never cut away target's column on a 1-2px border sliver).
+            val neighborSideEdgeRuns = cleanRuns.filter { run ->
+                val width = run.end - run.start + 1
+                width >= 3 && if (neighborOnHighSide) run.leftHasInk && !run.rightHasInk else !run.leftHasInk && run.rightHasInk
+            }
+            if (neighborSideEdgeRuns.isNotEmpty()) {
+                return pickRunOffset(neighborSideEdgeRuns)
+            }
 
             val smoothed = IntArray(n)
             for (i in 0 until n) {
-                var sum = counts[i]
-                var taps = 1
-                if (i > 0) {
-                    sum += counts[i - 1]
-                    taps++
-                }
-                if (i + 1 < n) {
-                    sum += counts[i + 1]
-                    taps++
-                }
-                smoothed[i] = (sum * 3) / taps
+                val left = if (i > 0) counts[i - 1] else counts[0]
+                val right = if (i + 1 < n) counts[i + 1] else counts[n - 1]
+                smoothed[i] = left + counts[i] + right
             }
 
-            var minVal = Int.MAX_VALUE
-            for (v in smoothed) {
-                if (v < minVal) minVal = v
+            var minRaw = Int.MAX_VALUE
+            var minSmooth = Int.MAX_VALUE
+            var anyTargetGuarded = false
+            for (i in 0 until n) {
+                val targetSideHasInk = if (neighborOnHighSide) {
+                    hasInkBeforeWindow || prefixMax[i] >= substantialInk
+                } else {
+                    hasInkAfterWindow || suffixMax[i] >= substantialInk
+                }
+                if (targetSideHasInk) {
+                    anyTargetGuarded = true
+                    if (counts[i] < minRaw) minRaw = counts[i]
+                    if (smoothed[i] < minSmooth) minSmooth = smoothed[i]
+                }
             }
-            val plateauTol = max(3, (crossSpan * 3) / 40)
-            val mid = n / 2
-            var bestIdx = mid
+            if (!anyTargetGuarded) {
+                for (i in 0 until n) {
+                    if (counts[i] < minRaw) minRaw = counts[i]
+                    if (smoothed[i] < minSmooth) minSmooth = smoothed[i]
+                }
+            }
+
+            var bestIdx = anchorOffset.coerceIn(0, n - 1)
             var bestDist = Int.MAX_VALUE
             var bestScore = Int.MAX_VALUE
-
             for (i in 0 until n) {
+                val targetSideHasInk = !anyTargetGuarded || if (neighborOnHighSide) {
+                    hasInkBeforeWindow || prefixMax[i] >= substantialInk
+                } else {
+                    hasInkAfterWindow || suffixMax[i] >= substantialInk
+                }
                 val score = smoothed[i]
-                if (score <= minVal + plateauTol) {
-                    val dist = abs(i - mid)
-                    if (score < bestScore - 3 || (abs(score - bestScore) <= 3 && dist < bestDist)) {
+                if (targetSideHasInk && counts[i] <= minRaw + 1 && abs(score - minSmooth) <= 1) {
+                    val dist = abs(i - anchorOffset)
+                    if (score < bestScore || (score == bestScore && dist < bestDist)) {
                         bestIdx = i
                         bestDist = dist
                         bestScore = score
@@ -461,7 +937,7 @@ class OcrPreProcessor @Inject constructor() {
             }
 
             val bgRgb = estimateBackgroundRgb(pixels, cropW, cropH, plan.targetCoreInCrop)
-            val fillRects = ArrayList<IntBox>(plan.staticMasksInCrop.size + plan.overlapSplits.size)
+            val fillRects = ArrayList<IntBox>(plan.staticMasksInCrop.size + plan.overlapSplits.size * MAX_SEAM_BANDS)
             fillRects.addAll(plan.staticMasksInCrop)
 
             var trimLeft = 0
@@ -473,43 +949,75 @@ class OcrPreProcessor @Inject constructor() {
             val minKeepH = max(MIN_TRIMMED_DIM_PX, (plan.targetCoreInCrop.height * MIN_RETAINED_RATIO).roundToInt())
 
             for (split in plan.overlapSplits) {
-                val cut = findBestProjectionCut(
+                val (globalCut, bandCuts) = computePiecewiseSeamCuts(
                     pixels = pixels,
                     cropW = cropW,
                     cropH = cropH,
                     bgRgb = bgRgb,
                     overlapBox = split.overlapInCrop,
-                    splitVertically = split.splitVertically
+                    splitVertically = split.splitVertically,
+                    neighborOnHighSide = split.neighborOnHighSide
                 )
 
                 val nBox = split.neighborInCrop
                 val oBox = split.overlapInCrop
+                val minCut = bandCuts.minOfOrNull { it.cut } ?: globalCut
+                val maxCut = bandCuts.maxOfOrNull { it.cut } ?: globalCut
+
                 if (split.splitVertically) {
                     if (split.neighborOnHighSide) {
-                        if (split.trimCropEdge && cut - trimLeft >= minKeepW) {
-                            trimRight = min(trimRight, cut)
-                        } else if (nBox.right > cut) {
-                            fillRects.add(IntBox(cut, oBox.top, nBox.right, oBox.bottom))
+                        val trimmedEdge = if (split.trimCropEdge && maxCut - trimLeft >= minKeepW) {
+                            trimRight = min(trimRight, maxCut)
+                            maxCut
+                        } else {
+                            nBox.right
+                        }
+                        for (band in bandCuts) {
+                            val fillRight = min(trimmedEdge, nBox.right)
+                            if (fillRight > band.cut) {
+                                fillRects.add(IntBox(band.cut, band.orthoStart, fillRight, band.orthoEnd))
+                            }
                         }
                     } else {
-                        if (split.trimCropEdge && trimRight - cut >= minKeepW) {
-                            trimLeft = max(trimLeft, cut)
-                        } else if (cut > nBox.left) {
-                            fillRects.add(IntBox(nBox.left, oBox.top, cut, oBox.bottom))
+                        val trimmedEdge = if (split.trimCropEdge && trimRight - minCut >= minKeepW) {
+                            trimLeft = max(trimLeft, minCut)
+                            minCut
+                        } else {
+                            nBox.left
+                        }
+                        for (band in bandCuts) {
+                            val fillLeft = max(trimmedEdge, nBox.left)
+                            if (band.cut > fillLeft) {
+                                fillRects.add(IntBox(fillLeft, band.orthoStart, band.cut, band.orthoEnd))
+                            }
                         }
                     }
                 } else {
                     if (split.neighborOnHighSide) {
-                        if (split.trimCropEdge && cut - trimTop >= minKeepH) {
-                            trimBottom = min(trimBottom, cut)
-                        } else if (nBox.bottom > cut) {
-                            fillRects.add(IntBox(oBox.left, cut, oBox.right, nBox.bottom))
+                        val trimmedEdge = if (split.trimCropEdge && maxCut - trimTop >= minKeepH) {
+                            trimBottom = min(trimBottom, maxCut)
+                            maxCut
+                        } else {
+                            nBox.bottom
+                        }
+                        for (band in bandCuts) {
+                            val fillBottom = min(trimmedEdge, nBox.bottom)
+                            if (fillBottom > band.cut) {
+                                fillRects.add(IntBox(band.orthoStart, band.cut, band.orthoEnd, fillBottom))
+                            }
                         }
                     } else {
-                        if (split.trimCropEdge && trimBottom - cut >= minKeepH) {
-                            trimTop = max(trimTop, cut)
-                        } else if (cut > nBox.top) {
-                            fillRects.add(IntBox(oBox.left, nBox.top, oBox.right, cut))
+                        val trimmedEdge = if (split.trimCropEdge && trimBottom - minCut >= minKeepH) {
+                            trimTop = max(trimTop, minCut)
+                            minCut
+                        } else {
+                            nBox.top
+                        }
+                        for (band in bandCuts) {
+                            val fillTop = max(trimmedEdge, nBox.top)
+                            if (band.cut > fillTop) {
+                                fillRects.add(IntBox(band.orthoStart, fillTop, band.orthoEnd, band.cut))
+                            }
                         }
                     }
                 }

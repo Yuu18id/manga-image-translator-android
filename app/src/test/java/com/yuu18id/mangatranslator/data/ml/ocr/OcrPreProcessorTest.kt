@@ -224,6 +224,190 @@ class OcrPreProcessorTest {
         assertEquals(1, lPlan.staticMasksInCrop.size)
     }
 
+    @Test
+    fun applyNeighborMasksAndTrim_prefersZeroInkValleyOverLowInkMidpointStain() {
+        val leftBalloon = BoxF(100f, 100f, 320f, 340f)
+        val rightBalloon = BoxF(280f, 100f, 500f, 340f)
+
+        val fullW = 600
+        val fullH = 440
+        val pagePixels = IntArray(fullW * fullH) { white }
+
+        for (y in 120 until 320) {
+            for (x in 280..286) pagePixels[y * fullW + x] = black // Left's rightmost column
+            for (x in 306..320) pagePixels[y * fullW + x] = black // Right's leftmost column
+        }
+        // Single 1px speck/furigana stroke near midpoint x=300 that previously scored <= 3 and beat 0-ink gap [287..295]
+        pagePixels[200 * fullW + 300] = black
+        for (y in 120 until 320) {
+            for (x in 299..301) {
+                if (y in 150..151) pagePixels[y * fullW + x] = black
+            }
+        }
+        // Clean 0-ink gutter is [287..298]; [302..305] also clean, while [299..301] has speck
+        val rightPlan = OcrPreProcessor.buildNeighborCropPlan(
+            target = rightBalloon,
+            targetLines = listOf(rightBalloon),
+            neighborRegions = listOf(leftBalloon),
+            padX = 24,
+            padY = 24,
+            imageWidth = fullW,
+            imageHeight = fullH
+        )
+        val rBox = rightPlan.cropBox
+        val rCrop = extractSubPixels(pagePixels, fullW, rBox)
+        val trimmed = OcrPreProcessor.applyNeighborMasksAndTrim(rCrop, rBox.width, rBox.height, rightPlan)
+        val keptLeftWorld = rBox.left + trimmed.left
+        assertTrue("Clean 0-ink cut ($keptLeftWorld) must exclude Left's column (>=287)", keptLeftWorld >= 287)
+        assertTrue("Clean 0-ink cut ($keptLeftWorld) must preserve Right's column (<=305)", keptLeftWorld <= 305)
+        // Crucially it must NOT stay on 300/301 speck if 287..298 is completely clean
+        assertTrue("Cut ($keptLeftWorld) should land inside 0-ink gutter", keptLeftWorld in 287..298 || keptLeftWorld in 302..305)
+    }
+
+    @Test
+    fun applyNeighborMasksAndTrim_extendsIntoAdjacentGutterWhenOneBoxStopsShortOfSeam() {
+        // Left balloon stops at 285 (just after its rightmost column [264..282]),
+        // while Right balloon overshoots left across Left's inner gap [259..263] and col1 [264..282].
+        val leftBalloon = BoxF(100f, 100f, 285f, 340f)
+        val rightBalloon = BoxF(258f, 100f, 500f, 340f)
+
+        val fullW = 600
+        val fullH = 440
+        val pagePixels = IntArray(fullW * fullH) { white }
+
+        for (y in 120 until 320) {
+            for (x in 240..258) pagePixels[y * fullW + x] = black // Left col 2
+            // [259..263] = Left inner gap (5px)
+            for (x in 264..282) pagePixels[y * fullW + x] = black // Left col 1 ("awal balon kiri")
+            // [283..291] = True seam gutter (9px)
+            for (x in 292..310) pagePixels[y * fullW + x] = black // Right col_last ("akhir balon kanan")
+        }
+
+        val rightPlan = OcrPreProcessor.buildNeighborCropPlan(
+            target = rightBalloon,
+            targetLines = listOf(rightBalloon),
+            neighborRegions = listOf(leftBalloon),
+            padX = 24,
+            padY = 24,
+            imageWidth = fullW,
+            imageHeight = fullH
+        )
+        val rBox = rightPlan.cropBox
+        val rCrop = extractSubPixels(pagePixels, fullW, rBox)
+        val trimmed = OcrPreProcessor.applyNeighborMasksAndTrim(rCrop, rBox.width, rBox.height, rightPlan)
+        val keptLeftWorld = rBox.left + trimmed.left
+        assertTrue("Right crop ($keptLeftWorld) must cut past Left's col1 (>=283)", keptLeftWorld >= 283)
+        assertTrue("Right crop ($keptLeftWorld) must not clip Right's col_last (<=292)", keptLeftWorld <= 292)
+    }
+
+    @Test
+    fun applyNeighborMasksAndTrim_separatesCurvedWallFusedBalloonsPiecewise() {
+        // Two fused balloons sharing a diagonal/curved dividing wall shifting from x=286 (top) to x=312 (bottom).
+        // Both Left and Right boxes overlap [272..326] across the diagonal boundary.
+        val leftBalloon = BoxF(100f, 100f, 326f, 340f)
+        val rightBalloon = BoxF(272f, 100f, 500f, 340f)
+
+        val fullW = 600
+        val fullH = 440
+        val pagePixels = IntArray(fullW * fullH) { white }
+
+        fun wallXAt(y: Int): Int {
+            val t = ((y - 100f) / 240f).coerceIn(0f, 1f)
+            return (286f + t * 26f).toInt() // 286 at y=100 -> 312 at y=340
+        }
+
+        for (y in 105 until 335) {
+            val wx = wallXAt(y)
+            // 3px curved black balloon divider wall
+            for (x in (wx - 1)..(wx + 1)) {
+                pagePixels[y * fullW + x] = black
+            }
+            // Left balloon ("awal kiri") hugs 5px..13px left of curved wall
+            for (x in (wx - 13)..(wx - 5)) {
+                pagePixels[y * fullW + x] = black
+            }
+            // Right balloon ("akhir kanan") hugs 5px..13px right of curved wall
+            for (x in (wx + 5)..(wx + 13)) {
+                pagePixels[y * fullW + x] = black
+            }
+        }
+
+        // 1) Check Right balloon crop: top & bottom Left-side ink (including wx(320)-9 = 301 > 286!) must be erased!
+        val rightPlan = OcrPreProcessor.buildNeighborCropPlan(
+            target = rightBalloon,
+            targetLines = listOf(rightBalloon),
+            neighborRegions = listOf(leftBalloon),
+            padX = 24,
+            padY = 24,
+            imageWidth = fullW,
+            imageHeight = fullH
+        )
+        val rBox = rightPlan.cropBox
+        val rCrop = extractSubPixels(pagePixels, fullW, rBox)
+        val rTrim = OcrPreProcessor.applyNeighborMasksAndTrim(rCrop, rBox.width, rBox.height, rightPlan)
+
+        for (y in 115 until 325 step 10) {
+            val wx = wallXAt(y)
+            val leftColSampleX = wx - 8
+            if (leftColSampleX in (rBox.left + rTrim.left) until (rBox.left + rTrim.right)) {
+                val px = rCrop[(y - rBox.top) * rBox.width + (leftColSampleX - rBox.left)]
+                assertEquals("Left balloon pixel at ($leftColSampleX,$y) must be masked in Right crop", white, px)
+            }
+            val rightColSampleX = wx + 8
+            assertTrue("Right crop must preserve own stroke at ($rightColSampleX,$y)", rightColSampleX >= rBox.left + rTrim.left)
+            val ownPx = rCrop[(y - rBox.top) * rBox.width + (rightColSampleX - rBox.left)]
+            assertEquals("Right balloon pixel at ($rightColSampleX,$y) must stay intact", black, ownPx)
+        }
+
+        // 2) Check Left balloon crop: top & bottom Right-side ink (including wx(120)+8 = 296 < 312!) must be erased!
+        val leftPlan = OcrPreProcessor.buildNeighborCropPlan(
+            target = leftBalloon,
+            targetLines = listOf(leftBalloon),
+            neighborRegions = listOf(rightBalloon),
+            padX = 24,
+            padY = 24,
+            imageWidth = fullW,
+            imageHeight = fullH
+        )
+        val lBox = leftPlan.cropBox
+        val lCrop = extractSubPixels(pagePixels, fullW, lBox)
+        val lTrim = OcrPreProcessor.applyNeighborMasksAndTrim(lCrop, lBox.width, lBox.height, leftPlan)
+
+        for (y in 115 until 325 step 10) {
+            val wx = wallXAt(y)
+            val rightColSampleX = wx + 8
+            if (rightColSampleX in (lBox.left + lTrim.left) until (lBox.left + lTrim.right)) {
+                val px = lCrop[(y - lBox.top) * lBox.width + (rightColSampleX - lBox.left)]
+                assertEquals("Right balloon pixel at ($rightColSampleX,$y) must be masked in Left crop", white, px)
+            }
+            val leftColSampleX = wx - 8
+            assertTrue("Left crop must preserve own stroke at ($leftColSampleX,$y)", leftColSampleX < lBox.left + lTrim.right)
+            val ownPx = lCrop[(y - lBox.top) * lBox.width + (leftColSampleX - lBox.left)]
+            assertEquals("Left balloon pixel at ($leftColSampleX,$y) must stay intact", black, ownPx)
+        }
+    }
+
+    @Test
+    fun buildNeighborCropPlan_clampsSideNotTopBottomForTallNarrowColumnNextToWideNeighbor() {
+        val narrowRight = BoxF(300f, 100f, 360f, 360f) // 60x260
+        val wideLeft = BoxF(140f, 120f, 335f, 320f)    // 195x200: overlaps 35px H, 200px V
+
+        val plan = OcrPreProcessor.buildNeighborCropPlan(
+            target = narrowRight,
+            targetLines = listOf(narrowRight),
+            neighborRegions = listOf(wideLeft),
+            padX = 24,
+            padY = 24,
+            imageWidth = 600,
+            imageHeight = 600
+        )
+
+        // Should clamp left facing padding (300) and keep top/bottom padding intact (76..384)
+        assertEquals(300, plan.cropBox.left)
+        assertEquals(76, plan.cropBox.top)
+        assertEquals(384, plan.cropBox.bottom)
+    }
+
     private fun extractSubPixels(full: IntArray, fullW: Int, box: IntBox): IntArray {
         val out = IntArray(box.width * box.height)
         for (dy in 0 until box.height) {

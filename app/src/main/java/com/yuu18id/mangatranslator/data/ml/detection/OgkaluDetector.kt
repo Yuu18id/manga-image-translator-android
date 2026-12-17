@@ -294,7 +294,7 @@ class OgkaluDetector @Inject constructor(
 
         val env = modelManager.ortEnvironment
         val rgbaMat = Mat()
-        val resizedRgbaMat = Mat()
+        val tileRgbMat = Mat()
         val resizedRgbMat = Mat()
         val allRawDetections = mutableListOf<RawBoxDetection>()
 
@@ -320,20 +320,21 @@ class OgkaluDetector @Inject constructor(
                     var sizesTensor: OnnxTensor? = null
                     var result: OrtSession.Result? = null
                     try {
-                        // Resize first at 640x640, then convert RGBA -> RGB to skip ~10x full-page pixel conversion
+                        // Convert per-tile RGBA -> RGB before 640x640 resize to preserve exact detection box fidelity
+                        // without allocating a full-page RGB Mat on multi-tile webtoon strips
+                        if (needsColorConvert) {
+                            Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_RGBA2RGB)
+                        } else {
+                            Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_GRAY2RGB)
+                        }
                         Imgproc.resize(
-                            tileSubmat,
-                            resizedRgbaMat,
+                            tileRgbMat,
+                            resizedRgbMat,
                             Size(INPUT_SIZE.toDouble(), INPUT_SIZE.toDouble()),
                             0.0,
                             0.0,
                             Imgproc.INTER_LINEAR
                         )
-                        if (needsColorConvert) {
-                            Imgproc.cvtColor(resizedRgbaMat, resizedRgbMat, Imgproc.COLOR_RGBA2RGB)
-                        } else {
-                            Imgproc.cvtColor(resizedRgbaMat, resizedRgbMat, Imgproc.COLOR_GRAY2RGB)
-                        }
                         resizedRgbMat.get(0, 0, rgbBytes)
 
                         for (pixelIdx in 0 until planeSize) {
@@ -398,7 +399,7 @@ class OgkaluDetector @Inject constructor(
             )
             } finally {
                 rgbaMat.release()
-                resizedRgbaMat.release()
+                tileRgbMat.release()
                 resizedRgbMat.release()
             }
         }
