@@ -244,6 +244,10 @@
     <string name="settings_version">バージョン %1$s</string>
     <string name="settings_developed_by">開発者: @%1$s</string>
     <string name="settings_github">GitHub リポジトリ</string>
+    <string name="settings_open_source_licenses">オープンソースライセンス</string>
+    <string name="settings_licenses_subtitle">MLモデル、同梱フォント、サードパーティライブラリ</string>
+    <string name="settings_licenses_tab_notices">一覧・通知</string>
+    <string name="settings_licenses_load_error">ライセンス文を読み込めませんでした。</string>
 
     <!-- Batch Translation Screen -->
     <string name="batch_title">一括翻訳</string>

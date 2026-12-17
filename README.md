@@ -245,3 +245,5 @@ Text detection (**ogkalu RT-DETR-v2**) and OCR (**Hayai OCR v2.7 INT8**) are fix
 ## License
 
 Licensed under the **GNU General Public License v3.0 (GPLv3)**. See [LICENSE](LICENSE) for details.
+
+Third-party model weights, bundled fonts, and runtime library notices (with full license texts) are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and bundled inside the APK under `app/src/main/assets/licenses/` (viewable in-app under **Settings → About → Open Source Licenses**).

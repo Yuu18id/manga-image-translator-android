@@ -607,6 +607,14 @@ fun <T> SettingsDropdownItem(
 @Composable
 fun AboutAppSection() {
     val context = LocalContext.current
+    var showLicensesSheet by remember { mutableStateOf(false) }
+
+    if (showLicensesSheet) {
+        OpenSourceLicensesBottomSheet(
+            onDismiss = { showLicensesSheet = false }
+        )
+    }
+
     SettingsSection(
         title = stringResource(R.string.settings_about),
         icon = Icons.Default.Info
@@ -636,45 +644,70 @@ fun AboutAppSection() {
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
             )
 
-            Surface(
+            AboutActionRow(
+                icon = Icons.Default.Code,
+                label = "GitHub Repository",
+                trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                trailingIconSize = 16.dp,
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yuu18id/manga-image-translator-android"))
                     context.startActivity(intent)
-                },
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Code,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "GitHub Repository",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
+            )
+
+            AboutActionRow(
+                icon = Icons.Default.Description,
+                label = stringResource(R.string.settings_open_source_licenses),
+                trailingIcon = Icons.Default.ChevronRight,
+                trailingIconSize = 18.dp,
+                onClick = { showLicensesSheet = true }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutActionRow(
+    icon: ImageVector,
+    label: String,
+    trailingIcon: ImageVector,
+    trailingIconSize: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
             }
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(trailingIconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

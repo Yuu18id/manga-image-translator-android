@@ -1,0 +1,100 @@
+Manga Translator Android — Third-Party Licenses & Notices
+============================================================
+
+Application License
+-------------------
+Manga Translator Android is licensed under the GNU General Public License v3.0
+(GPL-3.0). See LICENSE in the repository root or GPL-3.0.txt in this folder.
+
+
+1. Bundled On-Device Machine Learning Models (app/src/main/assets/models/)
+--------------------------------------------------------------------------
+
+1.1 ogkalu/comic-text-and-bubble-detector (ogkalu_detector_v4_s_int8.onnx)
+    - Source: https://huggingface.co/ogkalu/comic-text-and-bubble-detector
+    - Base Architecture: RT-DETR-v2 (r50vd)
+    - License: Apache License 2.0 (see APACHE-2.0.txt)
+    - Modification Notice (Apache 2.0 §4b):
+      Used in INT8-quantized ONNX format (`ogkalu_detector_v4_s_int8.onnx`)
+      for on-device CPU inference with vertical sliding-window tiling in
+      OgkaluDetector.kt.
+
+1.2 Hayai OCR v2.7 Supernova (hayai_prefill_int8.onnx, hayai_decode_int8.onnx,
+    hayai_onnx_config.json, hayai_pos_embedding.npy, hayai_tokenizer.json)
+    - Source (Weights): https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova
+    - Source (ONNX): https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx
+    - Vision Encoder Base: Google SigLIP 2 NaFlex (Apache License 2.0)
+    - License: Apache License 2.0 (see APACHE-2.0.txt)
+    - Modification Notice (Apache 2.0 §4b):
+      Bundled as split INT8 ONNX prefill/decoder graphs with NaFlex
+      positional embedding table, tokenizer vocabulary, and config metadata
+      executed by HayaiOcrEngine.kt.
+
+1.3 Comic Text Mask Segmenter (comic_text_mask.onnx)
+    - Source (Original): https://huggingface.co/TareHimself/comic-text-mask
+    - Source (ONNX): https://huggingface.co/DeWoke/comic-text-mask-onnx
+    - Attribution: TareHimself (comic-text-mask / comic-localizer-text-masking)
+      and DeWoke (ONNX conversion)
+    - License: MIT License (see MIT.txt)
+
+1.4 AOT-GAN Inpainter (aot_inpainter.onnx)
+    - Model Architecture: researchmm/AOT-GAN-for-Inpainting
+      https://github.com/researchmm/AOT-GAN-for-Inpainting
+      License: Apache License 2.0 (see APACHE-2.0.txt)
+    - Weights Checkpoint Source: zyddnys/manga-image-translator (beta-0.3/inpainting.ckpt)
+      https://github.com/zyddnys/manga-image-translator
+      License: GNU GPL v3.0 (repository) / MIT-style checkpoint attribution
+      (see GPL-3.0.txt and MIT.txt)
+    - Modification Notice:
+      Exported and wrapped from PyTorch checkpoint into ONNX graph
+      (`aot_inpainter.onnx`) via models/export_aot_onnx.py.
+
+
+2. Bundled Fonts (app/src/main/assets/fonts/)
+---------------------------------------------
+
+2.1 Your High School Crush (YourHighschoolCrush-Regular.otf)
+    - Copyright (c) 2020, Vixen (twitter.com/manko_gush)
+    - Reserved Font Name: Your High School Crush
+    - License: SIL Open Font License, Version 1.1 (see OFL-1.1.txt)
+    - Note: Font software may be bundled with this application, must not be
+      sold by itself, and must preserve the OFL-1.1 copyright and license text.
+
+2.2 Mango (Mango.otf)
+    - Embedded Font Metadata:
+      "Vixen (@manko_gush), 2018. Not for sale, free to use any way you want!"
+    - Attribution: Vixen (@manko_gush), 2018.
+    - Notice: Redistributed strictly with the author's original notice.
+      Because the embedded font metadata states "Not for sale", standalone
+      commercial sale of this font file (or downstream commercial GPLv3
+      redistribution containing this specific font asset) requires explicit
+      author permission or substituting Mango.otf with an OFL/Apache/MIT font.
+
+
+3. Core Runtime & Third-Party Libraries
+---------------------------------------
+
+- Microsoft ONNX Runtime for Android (com.microsoft.onnxruntime:onnxruntime-android)
+  Copyright (c) Microsoft Corporation
+  License: MIT License (see MIT.txt)
+
+- OpenCV for Android (com.quickbirdstudios:opencv, OpenCV 4.5.3.0)
+  Copyright (c) OpenCV team / QuickBird Studios
+  License: Apache License 2.0 (see APACHE-2.0.txt)
+
+- AndroidX, Jetpack Compose, Material 3, Room, DataStore, Navigation,
+  Google Material Components, Dagger / Hilt
+  Copyright (c) Google LLC / The Android Open Source Project
+  License: Apache License 2.0 (see APACHE-2.0.txt)
+
+- Kotlin Standard Library, kotlinx.coroutines, kotlinx.serialization
+  Copyright (c) JetBrains s.r.o. and Kotlin Programming Language contributors
+  License: Apache License 2.0 (see APACHE-2.0.txt)
+
+- OkHttp, Retrofit
+  Copyright (c) Square, Inc.
+  License: Apache License 2.0 (see APACHE-2.0.txt)
+
+- Coil
+  Copyright (c) Coil Contributors
+  License: Apache License 2.0 (see APACHE-2.0.txt)

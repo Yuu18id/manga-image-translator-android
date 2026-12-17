@@ -266,6 +266,10 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_developed_by">Developed by @%1$s</string>
     <string name="settings_github">GitHub Repository</string>
+    <string name="settings_open_source_licenses">Open Source Licenses</string>
+    <string name="settings_licenses_subtitle">ML models, bundled fonts, and third-party libraries</string>
+    <string name="settings_licenses_tab_notices">Notices</string>
+    <string name="settings_licenses_load_error">Unable to load license text.</string>
 
     <!-- Batch Translation Screen -->
     <string name="batch_title">Batch Translate</string>

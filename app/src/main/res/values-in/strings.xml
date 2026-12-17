@@ -266,6 +266,10 @@
     <string name="settings_version">Versi %1$s</string>
     <string name="settings_developed_by">Dikembangkan oleh @%1$s</string>
     <string name="settings_github">Repositori GitHub</string>
+    <string name="settings_open_source_licenses">Lisensi Sumber Terbuka</string>
+    <string name="settings_licenses_subtitle">Model ML, font bawaan, dan pustaka pihak ketiga</string>
+    <string name="settings_licenses_tab_notices">Ringkasan</string>
+    <string name="settings_licenses_load_error">Gagal memuat teks lisensi.</string>
 
     <!-- Layar Batch Translate -->
     <string name="batch_title">Batch Translate</string>

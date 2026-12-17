@@ -244,6 +244,10 @@
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_developed_by">开发者: @%1$s</string>
     <string name="settings_github">GitHub 仓库</string>
+    <string name="settings_open_source_licenses">开源许可证</string>
+    <string name="settings_licenses_subtitle">ML 模型、内置字体与第三方库</string>
+    <string name="settings_licenses_tab_notices">摘要说明</string>
+    <string name="settings_licenses_load_error">无法加载许可证文本。</string>
 
     <!-- 批量翻译屏幕 -->
     <string name="batch_title">批量翻译</string>
