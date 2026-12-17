@@ -618,7 +618,7 @@ class HayaiOcrEngine @Inject constructor(
         val (meta, posTable) = ensureMetadataLoaded()
 
         mutex.withLock {
-            roiMaskSegmenter.clearPageMaskCache()
+            roiMaskSegmenter.clearPageMaskCache(image)
             val env = modelManager.ortEnvironment
             modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL, useNnapi = false).use { prefillLease ->
                 modelManager.acquireSession(OnnxModelManager.ModelType.HAYAI_OCR_DECODER, useNnapi = false).use { decoderLease ->

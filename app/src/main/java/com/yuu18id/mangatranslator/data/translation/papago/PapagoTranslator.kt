@@ -2,6 +2,7 @@ package com.yuu18id.mangatranslator.data.translation.papago
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -85,10 +86,11 @@ class PapagoTranslator @Inject constructor(
 
                         val translatedText = client.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
-                                val errBody = response.body?.string() ?: ""
+                                val errBody = NetworkModule.readBoundedResponseBody(response)
                                 throw Exception(LlmErrorFormatter.formatHttpError("Papago", response.code, errBody))
                             }
-                            val responseBody = response.body?.string() ?: throw Exception("Papago: Empty response")
+                            if (response.body == null) throw Exception("Papago: Empty response")
+                            val responseBody = NetworkModule.readBoundedResponseBody(response)
                             val papagoResponse = json.decodeFromString<PapagoResponse>(responseBody)
                             papagoResponse.message?.result?.translatedText ?: ""
                         }

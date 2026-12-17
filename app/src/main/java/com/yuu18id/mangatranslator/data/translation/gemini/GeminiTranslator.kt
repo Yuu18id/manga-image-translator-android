@@ -2,6 +2,7 @@ package com.yuu18id.mangatranslator.data.translation.gemini
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -117,11 +118,11 @@ class GeminiTranslator @Inject constructor(
 
         val content = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                val errBody = response.body?.string() ?: ""
+                val errBody = NetworkModule.readBoundedResponseBody(response)
                 throw Exception(LlmErrorFormatter.formatHttpError("Gemini", response.code, errBody))
             }
-
-            val responseBody = response.body?.string() ?: throw Exception("Gemini: Empty response")
+            if (response.body == null) throw Exception("Gemini: Empty response")
+            val responseBody = NetworkModule.readBoundedResponseBody(response)
             parseGeminiResponse(responseBody, json)
         }
 

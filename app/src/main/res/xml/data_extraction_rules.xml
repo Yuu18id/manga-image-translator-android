@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude DataStore preferences and SharedPreferences containing private API keys -->
+        <!-- Exclude encrypted DataStore/SharedPreferences, large ML models, custom fonts, and local translation history DB/files -->
         <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="history" />
+        <exclude domain="file" path="models" />
+        <exclude domain="file" path="custom_fonts" />
         <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore" />
+        <exclude domain="file" path="history" />
+        <exclude domain="file" path="models" />
+        <exclude domain="file" path="custom_fonts" />
         <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
     </device-transfer>
 </data-extraction-rules>

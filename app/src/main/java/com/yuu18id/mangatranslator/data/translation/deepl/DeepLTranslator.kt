@@ -2,6 +2,7 @@ package com.yuu18id.mangatranslator.data.translation.deepl
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
@@ -95,7 +96,7 @@ class DeepLTranslator @Inject constructor(
             .build()
 
         val deepLResponse = client.newCall(request).execute().use { response ->
-            val responseBody = response.body?.string() ?: ""
+            val responseBody = NetworkModule.readBoundedResponseBody(response)
 
             if (!response.isSuccessful) {
                 throw Exception(LlmErrorFormatter.formatHttpError("DeepL", response.code, responseBody))

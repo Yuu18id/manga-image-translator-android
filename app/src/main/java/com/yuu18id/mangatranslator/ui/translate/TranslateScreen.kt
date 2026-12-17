@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +49,15 @@ fun TranslateScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
+    var lastLoadedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(imageUri) {
         if (!imageUri.isNullOrBlank()) {
-            viewModel.setImageUri(android.net.Uri.parse(imageUri))
+            val alreadyLoaded = lastLoadedImageUri == imageUri && uiState.originalImage != null
+            if (!alreadyLoaded) {
+                lastLoadedImageUri = imageUri
+                viewModel.setImageUri(android.net.Uri.parse(imageUri))
+            }
         }
     }
 

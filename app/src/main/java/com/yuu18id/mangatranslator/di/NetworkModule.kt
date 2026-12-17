@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import javax.inject.Singleton
@@ -105,6 +106,55 @@ object NetworkModule {
             .addNetworkInterceptor(cleartextSecurityInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
+    }
+
+    internal const val DEFAULT_MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
+    internal const val MODEL_CATALOG_MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
+
+    /**
+     * Reads [response] body into a [String] while enforcing an upper byte bound [maxBytes]
+     * so misbehaving or malicious endpoints cannot trigger an [OutOfMemoryError].
+     */
+    internal fun readBoundedResponseBody(
+        response: okhttp3.Response,
+        maxBytes: Long = DEFAULT_MAX_RESPONSE_BYTES
+    ): String {
+        val body = response.body ?: return ""
+        val declaredLen = body.contentLength()
+        if (declaredLen > maxBytes) {
+            throw java.io.IOException("Response body too large ($declaredLen bytes exceeds limit of $maxBytes bytes)")
+        }
+        val stream = body.byteStream()
+        val buffer = ByteArray(8192)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw java.io.IOException("Response body exceeded maximum allowed size ($maxBytes bytes)")
+            }
+            out.write(buffer, 0, read)
+        }
+        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        return String(out.toByteArray(), charset)
+    }
+
+    /**
+     * Parses and validates a user-supplied custom LLM endpoint URL (must be http/https, must not
+     * embed credentials in the URL, and must obey cleartext HTTPS/LAN rules).
+     */
+    internal fun validateCustomEndpointUrl(rawUrl: String): okhttp3.HttpUrl {
+        val parsed = rawUrl.trim().toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Invalid endpoint URL: must start with http:// or https://")
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+            throw IllegalArgumentException("Endpoint URL must not embed username or password credentials")
+        }
+        validateRequestOrRedirect(parsed, parsed)?.let { reason ->
+            throw java.io.IOException(reason)
+        }
+        return parsed
     }
 
     internal fun validateRequestOrRedirect(

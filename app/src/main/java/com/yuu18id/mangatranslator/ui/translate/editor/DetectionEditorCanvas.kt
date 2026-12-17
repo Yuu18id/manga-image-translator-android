@@ -61,6 +61,27 @@ fun DetectionEditorCanvas(
     val currentOnUpdateBox by rememberUpdatedState(onUpdateBox)
     val currentOnAddNewBox by rememberUpdatedState(onAddNewBox)
 
+    val boxPath = remember { Path() }
+    val arrowHeadPath = remember { Path() }
+    val guideDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val newBoxDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(15f, 10f)) }
+    val degreeTextPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    val degreeBgPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCC111111.toInt()
+        }
+    }
+    val degreeFontMetrics = remember { android.graphics.Paint.FontMetrics() }
+    val degreeRect = remember { RectF() }
+    var lastDegreeAngle by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    var lastDegreeLabel by remember { mutableStateOf("") }
+
     fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset {
         val maxOffsetX = max(0f, (fitW * s - viewW) / 2f)
         val maxOffsetY = max(0f, (fitH * s - viewH) / 2f)
@@ -337,26 +358,30 @@ fun DetectionEditorCanvas(
             )
 
             // 2. Draw all bounding boxes
+            val selectedStrokeStyle = Stroke(width = 3.5.dp.toPx())
+            val normalStrokeStyle = Stroke(width = 2.0.dp.toPx())
+            val cornerStrokeStyle = Stroke(width = 2.5.dp.toPx())
+            val arcStrokeStyle = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            val newBoxStrokeStyle = Stroke(width = 2.5.dp.toPx(), pathEffect = newBoxDashEffect)
+
             for (box in boxes) {
                 val isSelected = box.id == selectedBoxId
-                val path = Path().apply {
-                    val p0 = imageToScreen(box.pts[0].x, box.pts[0].y)
-                    moveTo(p0.x, p0.y)
-                    for (i in 1 until box.pts.size) {
-                        val pi = imageToScreen(box.pts[i].x, box.pts[i].y)
-                        lineTo(pi.x, pi.y)
-                    }
-                    close()
+                boxPath.reset()
+                val p0 = imageToScreen(box.pts[0].x, box.pts[0].y)
+                boxPath.moveTo(p0.x, p0.y)
+                for (i in 1 until box.pts.size) {
+                    val pi = imageToScreen(box.pts[i].x, box.pts[i].y)
+                    boxPath.lineTo(pi.x, pi.y)
                 }
+                boxPath.close()
 
                 // Fill color
                 val fillColor = if (isSelected) Color(0x55FF9800) else Color(0x3300E5FF)
-                drawPath(path, color = fillColor)
+                drawPath(boxPath, color = fillColor)
 
                 // Outline stroke
                 val strokeColor = if (isSelected) Color(0xFFFF9800) else Color(0xFF00E5FF)
-                val strokeWidth = if (isSelected) 3.5.dp.toPx() else 2.0.dp.toPx()
-                drawPath(path, color = strokeColor, style = Stroke(width = strokeWidth))
+                drawPath(boxPath, color = strokeColor, style = if (isSelected) selectedStrokeStyle else normalStrokeStyle)
 
                 // Corner & rotation control handles for selected box
                 if (isSelected && !isAddBoxMode) {
@@ -377,7 +402,7 @@ fun DetectionEditorCanvas(
                             color = Color(0xFFFF6D00),
                             radius = handleRadius,
                             center = screenPt,
-                            style = Stroke(width = 2.5.dp.toPx())
+                            style = cornerStrokeStyle
                         )
                     }
 
@@ -417,7 +442,7 @@ fun DetectionEditorCanvas(
                         color = Color(0xFFFF6D00),
                         radius = knobRadius,
                         center = rotHandleScreen,
-                        style = Stroke(width = 2.5.dp.toPx())
+                        style = cornerStrokeStyle
                     )
 
                     // Circular rotate glyph inside knob
@@ -430,18 +455,17 @@ fun DetectionEditorCanvas(
                         useCenter = false,
                         topLeft = Offset(rotHandleScreen.x - glyphRadius, rotHandleScreen.y - glyphRadius),
                         size = Size(glyphRadius * 2f, glyphRadius * 2f),
-                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                        style = arcStrokeStyle
                     )
                     val tipRad = (-55.0) * PI / 180.0
                     val tipX = rotHandleScreen.x + (glyphRadius * cos(tipRad)).toFloat()
                     val tipY = rotHandleScreen.y + (glyphRadius * sin(tipRad)).toFloat()
-                    val arrowHead = Path().apply {
-                        moveTo(tipX + 2.5.dp.toPx(), tipY + 1.dp.toPx())
-                        lineTo(tipX - 2.5.dp.toPx(), tipY + 2.dp.toPx())
-                        lineTo(tipX + 0.5.dp.toPx(), tipY - 3.dp.toPx())
-                        close()
-                    }
-                    drawPath(arrowHead, color = glyphColor)
+                    arrowHeadPath.reset()
+                    arrowHeadPath.moveTo(tipX + 2.5.dp.toPx(), tipY + 1.dp.toPx())
+                    arrowHeadPath.lineTo(tipX - 2.5.dp.toPx(), tipY + 2.dp.toPx())
+                    arrowHeadPath.lineTo(tipX + 0.5.dp.toPx(), tipY - 3.dp.toPx())
+                    arrowHeadPath.close()
+                    drawPath(arrowHeadPath, color = glyphColor)
 
                     if (isRotatingThis) {
                         val centerImg = box.center()
@@ -456,38 +480,35 @@ fun DetectionEditorCanvas(
                             start = centerScreen,
                             end = topMidScreen,
                             strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                            pathEffect = guideDashEffect
                         )
 
                         // Live degree pill above rotation knob
-                        val label = "${box.angle.roundToInt()}°"
+                        val angleInt = box.angle.roundToInt()
+                        if (angleInt != lastDegreeAngle) {
+                            lastDegreeAngle = angleInt
+                            lastDegreeLabel = "${angleInt}°"
+                        }
+                        val label = lastDegreeLabel
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
-                            val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = android.graphics.Color.WHITE
-                                textSize = 12.dp.toPx()
-                                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                                textAlign = android.graphics.Paint.Align.CENTER
-                            }
-                            val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = 0xCC111111.toInt()
-                            }
+                            degreeTextPaint.textSize = 12.dp.toPx()
                             val padX = 8.dp.toPx()
                             val padY = 4.dp.toPx()
-                            val textW = textPaint.measureText(label)
-                            val fm = textPaint.fontMetrics
-                            val textH = fm.descent - fm.ascent
+                            val textW = degreeTextPaint.measureText(label)
+                            degreeTextPaint.getFontMetrics(degreeFontMetrics)
+                            val textH = degreeFontMetrics.descent - degreeFontMetrics.ascent
                             val pillCx = rotHandleScreen.x
                             val pillCy = (rotHandleScreen.y - knobRadius - 18.dp.toPx()).coerceAtLeast(textH)
-                            val rect = RectF(
+                            degreeRect.set(
                                 pillCx - textW / 2f - padX,
                                 pillCy - textH / 2f - padY,
                                 pillCx + textW / 2f + padX,
                                 pillCy + textH / 2f + padY
                             )
-                            nc.drawRoundRect(rect, 8.dp.toPx(), 8.dp.toPx(), bgPaint)
-                            val baseline = pillCy - (fm.ascent + fm.descent) / 2f
-                            nc.drawText(label, pillCx, baseline, textPaint)
+                            nc.drawRoundRect(degreeRect, 8.dp.toPx(), 8.dp.toPx(), degreeBgPaint)
+                            val baseline = pillCy - (degreeFontMetrics.ascent + degreeFontMetrics.descent) / 2f
+                            nc.drawText(label, pillCx, baseline, degreeTextPaint)
                         }
                     }
                 }
@@ -514,7 +535,7 @@ fun DetectionEditorCanvas(
                     color = Color(0xFF4CAF50),
                     topLeft = Offset(rectLeft, rectTop),
                     size = Size(rectW, rectH),
-                    style = Stroke(width = 2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(15f, 10f)))
+                    style = newBoxStrokeStyle
                 )
             }
         }

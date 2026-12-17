@@ -1,9 +1,15 @@
 package com.yuu18id.mangatranslator.di
 
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,5 +169,108 @@ class NetworkModuleTest {
         // Public HTTPS -> private/localhost redirect SSRF blocked
         assertTrue(NetworkModule.validateRequestOrRedirect(publicHttps, privateHttps) != null)
         assertTrue(NetworkModule.validateRequestOrRedirect(publicHttps, privateHttp) != null)
+    }
+
+    @Test
+    fun testValidateCustomEndpointUrlAllowsHttpsAndLocalHttp() {
+        val publicHttps = NetworkModule.validateCustomEndpointUrl("https://api.example.com/v1/chat/completions")
+        assertEquals("https", publicHttps.scheme)
+        assertEquals("api.example.com", publicHttps.host)
+
+        val localhostHttp = NetworkModule.validateCustomEndpointUrl("http://localhost:11434/v1/chat/completions")
+        assertEquals("http", localhostHttp.scheme)
+        assertEquals("localhost", localhostHttp.host)
+        assertEquals(11434, localhostHttp.port)
+
+        val lanHttp = NetworkModule.validateCustomEndpointUrl("http://192.168.1.25:8080/v1/models")
+        assertEquals("http", lanHttp.scheme)
+        assertEquals("192.168.1.25", lanHttp.host)
+    }
+
+    @Test
+    fun testValidateCustomEndpointUrlRejectsUnsafeOrInvalidUrls() {
+        val invalidSyntaxOrCredentials = listOf(
+            "",
+            "not-a-url",
+            "ftp://example.com/v1/models",
+            "file:///etc/passwd",
+            "https://user:secret@api.example.com/v1/models",
+            "https://:secret@api.example.com/v1/models",
+            "http://admin@localhost:11434/v1/models"
+        )
+
+        for (candidate in invalidSyntaxOrCredentials) {
+            try {
+                NetworkModule.validateCustomEndpointUrl(candidate)
+                fail("Expected IllegalArgumentException for invalid/credentialed URL: $candidate")
+            } catch (_: IllegalArgumentException) {
+                // Expected rejection
+            }
+        }
+
+        val cleartextPublicUrls = listOf(
+            "http://api.example.com/v1/chat/completions",
+            "http://8.8.8.8/v1/models"
+        )
+
+        for (candidate in cleartextPublicUrls) {
+            try {
+                NetworkModule.validateCustomEndpointUrl(candidate)
+                fail("Expected IOException for public cleartext HTTP URL: $candidate")
+            } catch (_: IOException) {
+                // Expected rejection
+            }
+        }
+    }
+
+    @Test
+    fun testReadBoundedResponseBodyEnforcesLimits() {
+        val request = Request.Builder().url("https://api.example.com/test").build()
+
+        // 1. Within limit
+        val okResponse = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("{\"ok\":true}".toResponseBody("application/json".toMediaType()))
+            .build()
+        assertEquals("{\"ok\":true}", NetworkModule.readBoundedResponseBody(okResponse, maxBytes = 64L))
+
+        // 2. Declared Content-Length over limit
+        val oversizedDeclared = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .header("Content-Length", "128")
+            .body("x".repeat(128).toResponseBody("application/json".toMediaType()))
+            .build()
+        try {
+            NetworkModule.readBoundedResponseBody(oversizedDeclared, maxBytes = 64L)
+            fail("Expected IOException when Content-Length exceeds maxBytes")
+        } catch (_: IOException) {
+            // Expected size guard
+        }
+
+        // 3. Unknown Content-Length (-1) whose stream exceeds maxBytes
+        val streamBody = object : ResponseBody() {
+            override fun contentType(): MediaType = "application/json".toMediaType()
+            override fun contentLength(): Long = -1L
+            override fun source(): BufferedSource = Buffer().writeUtf8("a".repeat(100))
+        }
+        val oversizedStream = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(streamBody)
+            .build()
+        try {
+            NetworkModule.readBoundedResponseBody(oversizedStream, maxBytes = 64L)
+            fail("Expected IOException when streamed body exceeds maxBytes")
+        } catch (_: IOException) {
+            // Expected streaming size guard
+        }
     }
 }

@@ -38,7 +38,8 @@ class CustomOpenAiTranslator @Inject constructor(
             ?: "http://localhost:11434/v1"
 
         val cleanUrl = baseUrl.trimEnd('/')
-        val chatUrl = if (cleanUrl.endsWith("/chat/completions")) cleanUrl else "$cleanUrl/chat/completions"
+        val rawChatUrl = if (cleanUrl.endsWith("/chat/completions")) cleanUrl else "$cleanUrl/chat/completions"
+        val chatUrl = NetworkModule.validateCustomEndpointUrl(rawChatUrl).toString()
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
         val targetLang = config.targetLang.displayName

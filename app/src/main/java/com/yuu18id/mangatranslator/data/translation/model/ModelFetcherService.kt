@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.model
 
 import android.util.Log
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,7 +82,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(requestBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -106,7 +111,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -131,7 +140,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val modelsArray = root["models"]?.jsonArray ?: return@use emptyList()
 
@@ -162,7 +175,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -187,7 +204,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -214,7 +235,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -237,7 +262,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: return@use emptyList()
 
@@ -249,7 +278,7 @@ class ModelFetcherService @Inject constructor(
     }
 
     private fun fetchCustomModels(apiKey: String, baseUrl: String): List<AiModelInfo> {
-        val url = resolveCustomModelsUrl(baseUrl)
+        val url = NetworkModule.validateCustomEndpointUrl(resolveCustomModelsUrl(baseUrl))
 
         val requestBuilder = Request.Builder().url(url).get()
         if (apiKey.isNotBlank()) {
@@ -259,7 +288,11 @@ class ModelFetcherService @Inject constructor(
         return fetchClient.newCall(requestBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) throw Exception("HTTP ${response.code}: ${response.message}")
 
-            val body = response.body?.string() ?: return@use emptyList()
+            val body = NetworkModule.readBoundedResponseBody(
+                response,
+                NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
+            )
+            if (body.isEmpty()) return@use emptyList()
             val root = json.parseToJsonElement(body).jsonObject
             val dataArray = root["data"]?.jsonArray ?: root["models"]?.jsonArray ?: return@use emptyList()
 

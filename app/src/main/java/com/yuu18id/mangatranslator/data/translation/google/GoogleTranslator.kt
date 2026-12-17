@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.translation.google
 import android.net.Uri
 import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import kotlinx.coroutines.CancellationException
@@ -71,9 +72,9 @@ class GoogleTranslator @Inject constructor(
         val translatedText = try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    val errBody = response.body?.string() ?: ""
                     try {
                         if (BuildConfig.DEBUG) {
+                            val errBody = NetworkModule.readBoundedResponseBody(response)
                             android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code}): $errBody")
                         } else {
                             android.util.Log.w("GoogleTranslator", "Google translation failed (${response.code})")
@@ -81,8 +82,10 @@ class GoogleTranslator @Inject constructor(
                     } catch (_: Throwable) {}
                     throw IOException("Google Translate HTTP error (${response.code})")
                 }
-                val responseBody = response.body?.string()
-                    ?: throw IOException("Google Translate returned empty body")
+                if (response.body == null) {
+                    throw IOException("Google Translate returned empty body")
+                }
+                val responseBody = NetworkModule.readBoundedResponseBody(response)
                 parseGoogleTranslateResponse(responseBody)
             }
         } catch (e: CancellationException) {

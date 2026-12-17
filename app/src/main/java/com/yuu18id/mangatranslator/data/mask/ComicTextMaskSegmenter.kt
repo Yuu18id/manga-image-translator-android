@@ -171,9 +171,20 @@ class ComicTextMaskSegmenter @Inject constructor(
         val maskMat: Mat
     )
 
+    private class PageMaskBucket(
+        val pageRef: WeakReference<Bitmap>,
+        val masks: ArrayList<CachedPageMask> = ArrayList()
+    ) {
+        fun releaseAll() {
+            for (entry in masks) {
+                runCatching { entry.maskMat.release() }
+            }
+            masks.clear()
+        }
+    }
+
     private val cacheLock = Any()
-    private var cachedPageRef: WeakReference<Bitmap>? = null
-    private val cachedPageMasks = ArrayList<CachedPageMask>()
+    private val cachedPageBuckets = ArrayList<PageMaskBucket>(2)
 
     private val inferenceMutex = Mutex()
     private val planeSize = INPUT_SIZE * INPUT_SIZE
@@ -183,15 +194,35 @@ class ComicTextMaskSegmenter @Inject constructor(
     private val fullProbOutput = FloatArray(planeSize)
     private var fullProbMat: Mat? = null
 
+    private fun pruneBucketsLocked(maxPages: Int = 2) {
+        for (idx in cachedPageBuckets.size - 1 downTo 0) {
+            if (cachedPageBuckets[idx].pageRef.get() == null) {
+                cachedPageBuckets[idx].releaseAll()
+                cachedPageBuckets.removeAt(idx)
+            }
+        }
+        while (cachedPageBuckets.size > maxPages) {
+            val evicted = cachedPageBuckets.removeAt(0)
+            evicted.releaseAll()
+        }
+    }
+
     fun clearPageMaskCache(pageBitmap: Bitmap? = null) {
         synchronized(cacheLock) {
-            val currentPage = cachedPageRef?.get()
-            if (pageBitmap == null || currentPage === pageBitmap || currentPage == null) {
-                for (entry in cachedPageMasks) {
-                    runCatching { entry.maskMat.release() }
+            if (pageBitmap == null) {
+                for (bucket in cachedPageBuckets) {
+                    bucket.releaseAll()
                 }
-                cachedPageMasks.clear()
-                cachedPageRef = null
+                cachedPageBuckets.clear()
+            } else {
+                for (idx in cachedPageBuckets.size - 1 downTo 0) {
+                    val b = cachedPageBuckets[idx]
+                    val target = b.pageRef.get()
+                    if (target == null || target === pageBitmap) {
+                        b.releaseAll()
+                        cachedPageBuckets.removeAt(idx)
+                    }
+                }
             }
         }
     }
@@ -239,14 +270,14 @@ class ComicTextMaskSegmenter @Inject constructor(
     private fun storeCachedMask(pageBitmap: Bitmap, cropRect: Rect, maskMat: Mat) {
         val cloned = maskMat.clone()
         synchronized(cacheLock) {
-            if (cachedPageRef?.get() !== pageBitmap) {
-                for (entry in cachedPageMasks) {
-                    runCatching { entry.maskMat.release() }
-                }
-                cachedPageMasks.clear()
-                cachedPageRef = WeakReference(pageBitmap)
+            pruneBucketsLocked(maxPages = 2)
+            var bucket = cachedPageBuckets.firstOrNull { it.pageRef.get() === pageBitmap }
+            if (bucket == null) {
+                pruneBucketsLocked(maxPages = 1)
+                bucket = PageMaskBucket(WeakReference(pageBitmap))
+                cachedPageBuckets.add(bucket)
             }
-            cachedPageMasks.add(CachedPageMask(Rect(cropRect.x, cropRect.y, cropRect.width, cropRect.height), cloned))
+            bucket.masks.add(CachedPageMask(Rect(cropRect.x, cropRect.y, cropRect.width, cropRect.height), cloned))
         }
     }
 
@@ -259,8 +290,9 @@ class ComicTextMaskSegmenter @Inject constructor(
     ): Mat? {
         if (pageBitmap == null || roiRect.width <= 0 || roiRect.height <= 0) return null
         synchronized(cacheLock) {
-            if (cachedPageRef?.get() !== pageBitmap) return null
-            val match = cachedPageMasks.firstOrNull { entry ->
+            pruneBucketsLocked(maxPages = 2)
+            val bucket = cachedPageBuckets.firstOrNull { it.pageRef.get() === pageBitmap } ?: return null
+            val match = bucket.masks.firstOrNull { entry ->
                 canReuseCachedMaskForRoi(entry.cropRect, boxBounds, imageWidth, imageHeight)
             } ?: return null
 

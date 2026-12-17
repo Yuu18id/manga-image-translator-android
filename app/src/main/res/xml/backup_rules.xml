@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude DataStore preferences and SharedPreferences containing private API keys from legacy full backups -->
+    <!-- Exclude encrypted DataStore/SharedPreferences, large ML models, custom fonts, and local translation history DB/files -->
     <exclude domain="file" path="datastore" />
+    <exclude domain="file" path="history" />
+    <exclude domain="file" path="models" />
+    <exclude domain="file" path="custom_fonts" />
     <exclude domain="sharedpref" path="." />
+    <exclude domain="database" path="." />
 </full-backup-content>

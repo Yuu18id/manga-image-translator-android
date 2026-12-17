@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.openai
 
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.di.NetworkModule
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -82,7 +83,7 @@ class OpenAiCompatibleClient @Inject constructor(
         }
 
         return client.newCall(requestBuilder.build()).execute().use { response ->
-            val responseBody = response.body?.string() ?: ""
+            val responseBody = NetworkModule.readBoundedResponseBody(response)
             if (!response.isSuccessful) {
                 throw Exception(LlmErrorFormatter.formatHttpError(providerName, response.code, responseBody))
             }
