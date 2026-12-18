@@ -1,5 +1,10 @@
 package com.yuu18id.mangatranslator.data.repository
 
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
@@ -26,16 +31,18 @@ class SettingsRepositoryImpl @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     companion object {
-        private const val KEY_TRANSLATOR_TYPE = "translator_type"
-        private const val KEY_SOURCE_LANG = "source_lang"
-        private const val KEY_TARGET_LANG = "target_lang"
-        private const val KEY_INPAINTING_SIZE = "inpainting_size"
-        private const val KEY_FONT_SIZE_OFFSET = "font_size_offset"
+        private val PREF_TRANSLATOR_TYPE = stringPreferencesKey("translator_type")
+        private val PREF_SOURCE_LANG = stringPreferencesKey("source_lang")
+        private val PREF_TARGET_LANG = stringPreferencesKey("target_lang")
+        private val PREF_INPAINTING_SIZE = intPreferencesKey("inpainting_size")
+        private val PREF_FONT_SIZE_OFFSET = intPreferencesKey("font_size_offset")
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
+        private val PREF_CUSTOM_SYSTEM_PROMPT = stringPreferencesKey("custom_system_prompt")
+        private val PREF_USE_CUSTOM_SYSTEM_PROMPT = booleanPreferencesKey("use_custom_system_prompt")
+        private val PREF_DEFAULT_FONT_FAMILY = stringPreferencesKey("default_font_family")
+        private val PREF_DEFAULT_IMPORTED_FONT_ID = stringPreferencesKey("default_imported_font_id")
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
-        private const val KEY_DEFAULT_FONT_FAMILY = "default_font_family"
-        private const val KEY_DEFAULT_IMPORTED_FONT_ID = "default_imported_font_id"
         private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
         internal const val SOURCE_LANG_AUTO = "AUTO"
 
@@ -48,58 +55,73 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getTranslationConfig(): Flow<TranslationConfig> {
-        return settingsDataStore.preferencesFlow.map { prefs ->
-            val translatorTypeName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TRANSLATOR_TYPE)] ?: TranslatorType.NONE.name
-            val sourceLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_SOURCE_LANG)]
-            val targetLangName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_TARGET_LANG)] ?: Language.ENG.name
-            val inpaintingSize = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_INPAINTING_SIZE)] ?: 512
-            val fontSizeOffset = prefs[androidx.datastore.preferences.core.intPreferencesKey(KEY_FONT_SIZE_OFFSET)] ?: 0
-            val systemPrompt = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_CUSTOM_SYSTEM_PROMPT)] ?: ""
-            val useCustomPrompt = prefs[androidx.datastore.preferences.core.booleanPreferencesKey(KEY_USE_CUSTOM_SYSTEM_PROMPT)]
-                ?: (systemPrompt.isNotBlank())
-            val defaultFontName = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_DEFAULT_FONT_FAMILY)]
-            val defaultImportedId = prefs[androidx.datastore.preferences.core.stringPreferencesKey(KEY_DEFAULT_IMPORTED_FONT_ID)]
-                ?.takeIf { it.isNotBlank() }
+    private fun preferencesToTranslationConfig(prefs: Preferences): TranslationConfig {
+        val translatorTypeName = prefs[PREF_TRANSLATOR_TYPE] ?: TranslatorType.NONE.name
+        val sourceLangName = prefs[PREF_SOURCE_LANG]
+        val targetLangName = prefs[PREF_TARGET_LANG] ?: Language.ENG.name
+        val inpaintingSize = prefs[PREF_INPAINTING_SIZE] ?: 512
+        val fontSizeOffset = prefs[PREF_FONT_SIZE_OFFSET] ?: 0
+        val systemPrompt = prefs[PREF_CUSTOM_SYSTEM_PROMPT] ?: ""
+        val useCustomPrompt = prefs[PREF_USE_CUSTOM_SYSTEM_PROMPT]
+            ?: (systemPrompt.isNotBlank())
+        val defaultFontName = prefs[PREF_DEFAULT_FONT_FAMILY]
+        val defaultImportedId = prefs[PREF_DEFAULT_IMPORTED_FONT_ID]
+            ?.takeIf { it.isNotBlank() }
 
-            val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
-            val sourceLang = parseStoredSourceLang(sourceLangName)
-            val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(Language.ENG)
+        val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
+        val sourceLang = parseStoredSourceLang(sourceLangName)
+        val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(Language.ENG)
 
-            TranslationConfig(
-                detector = DetectorConfig(),
-                ocr = com.yuu18id.mangatranslator.domain.model.OcrConfig(
-                    ocrType = com.yuu18id.mangatranslator.domain.model.OcrType.HAYAI_OCR
-                ),
-                translator = TranslatorConfig(
-                    translatorType = translatorType,
-                    sourceLang = sourceLang,
-                    targetLang = targetLang,
-                    useCustomSystemPrompt = useCustomPrompt,
-                    systemPrompt = systemPrompt
-                ),
-                inpainter = InpaintConfig(
-                    inpaintingSize = inpaintingSize
-                ),
-                render = RenderConfig(
-                    fontSizeOffset = fontSizeOffset,
-                    defaultFontFamily = CustomFontFamily.fromStoredName(defaultFontName),
-                    defaultImportedFontId = defaultImportedId
-                )
+        return TranslationConfig(
+            detector = DetectorConfig(),
+            ocr = com.yuu18id.mangatranslator.domain.model.OcrConfig(
+                ocrType = com.yuu18id.mangatranslator.domain.model.OcrType.HAYAI_OCR
+            ),
+            translator = TranslatorConfig(
+                translatorType = translatorType,
+                sourceLang = sourceLang,
+                targetLang = targetLang,
+                useCustomSystemPrompt = useCustomPrompt,
+                systemPrompt = systemPrompt
+            ),
+            inpainter = InpaintConfig(
+                inpaintingSize = inpaintingSize
+            ),
+            render = RenderConfig(
+                fontSizeOffset = fontSizeOffset,
+                defaultFontFamily = CustomFontFamily.fromStoredName(defaultFontName),
+                defaultImportedFontId = defaultImportedId
             )
-        }
+        )
+    }
+
+    private fun writeTranslationConfig(prefs: MutablePreferences, config: TranslationConfig) {
+        prefs[PREF_TRANSLATOR_TYPE] = config.translator.translatorType.name
+        prefs[PREF_SOURCE_LANG] = config.translator.sourceLang?.name ?: SOURCE_LANG_AUTO
+        prefs[PREF_TARGET_LANG] = config.translator.targetLang.name
+        prefs[PREF_USE_CUSTOM_SYSTEM_PROMPT] = config.translator.useCustomSystemPrompt
+        prefs[PREF_CUSTOM_SYSTEM_PROMPT] = config.translator.systemPrompt
+        prefs[PREF_INPAINTING_SIZE] = config.inpainter.inpaintingSize
+        prefs[PREF_FONT_SIZE_OFFSET] = config.render.fontSizeOffset
+        prefs[PREF_DEFAULT_FONT_FAMILY] = config.render.defaultFontFamily.name
+        prefs[PREF_DEFAULT_IMPORTED_FONT_ID] = config.render.defaultImportedFontId ?: ""
+    }
+
+    override fun getTranslationConfig(): Flow<TranslationConfig> {
+        return settingsDataStore.preferencesFlow.map(::preferencesToTranslationConfig)
     }
 
     override suspend fun saveTranslationConfig(config: TranslationConfig) {
-        settingsDataStore.saveConfigString(KEY_TRANSLATOR_TYPE, config.translator.translatorType.name)
-        settingsDataStore.saveConfigString(KEY_SOURCE_LANG, config.translator.sourceLang?.name ?: SOURCE_LANG_AUTO)
-        settingsDataStore.saveConfigString(KEY_TARGET_LANG, config.translator.targetLang.name)
-        settingsDataStore.saveConfigBoolean(KEY_USE_CUSTOM_SYSTEM_PROMPT, config.translator.useCustomSystemPrompt)
-        settingsDataStore.saveConfigString(KEY_CUSTOM_SYSTEM_PROMPT, config.translator.systemPrompt)
-        settingsDataStore.saveConfigInt(KEY_INPAINTING_SIZE, config.inpainter.inpaintingSize)
-        settingsDataStore.saveConfigInt(KEY_FONT_SIZE_OFFSET, config.render.fontSizeOffset)
-        settingsDataStore.saveConfigString(KEY_DEFAULT_FONT_FAMILY, config.render.defaultFontFamily.name)
-        settingsDataStore.saveConfigString(KEY_DEFAULT_IMPORTED_FONT_ID, config.render.defaultImportedFontId ?: "")
+        settingsDataStore.editPreferences { prefs ->
+            writeTranslationConfig(prefs, config)
+        }
+    }
+
+    override suspend fun updateTranslationConfig(transform: (TranslationConfig) -> TranslationConfig) {
+        settingsDataStore.editPreferences { prefs ->
+            val current = preferencesToTranslationConfig(prefs)
+            writeTranslationConfig(prefs, transform(current))
+        }
     }
 
     override fun getApiKey(translatorType: TranslatorType): Flow<String> {

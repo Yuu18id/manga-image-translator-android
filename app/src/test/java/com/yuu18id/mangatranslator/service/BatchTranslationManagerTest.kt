@@ -258,11 +258,19 @@ class BatchTranslationManagerTest {
 
         val emptied = BatchTranslationManager.removePageStateUpdate(
             current = state,
-            remaining = emptyList()
+            remaining = emptyList(),
+            resetSelection = com.yuu18id.mangatranslator.domain.model.TranslatorSelection(
+                sourceLang = com.yuu18id.mangatranslator.domain.model.Language.KOR,
+                targetLang = com.yuu18id.mangatranslator.domain.model.Language.IND,
+                translatorType = com.yuu18id.mangatranslator.domain.model.TranslatorType.GEMINI
+            )
         )
         assertEquals("", emptied.currentBatchName)
         assertEquals(null, emptied.currentBatchId)
         assertEquals(0, emptied.completedCount)
+        assertEquals(com.yuu18id.mangatranslator.domain.model.Language.KOR, emptied.sourceLang)
+        assertEquals(com.yuu18id.mangatranslator.domain.model.Language.IND, emptied.targetLang)
+        assertEquals(com.yuu18id.mangatranslator.domain.model.TranslatorType.GEMINI, emptied.translatorType)
     }
 
     @Test

@@ -70,6 +70,10 @@ class BatchTranslationManager @Inject constructor(
 
     private var currentEditingInpaintedBitmap: Bitmap? = null
     private var currentEditingOriginalBitmap: Bitmap? = null
+    private var editingPageSourceLang: Language? = null
+    private var editingPageTargetLang: Language? = null
+    private var editingPageTranslatorType: TranslatorType? = null
+    private val selectionTracker = TranslatorSelectionTracker()
     @Volatile
     private var clearCompletedOnExitOrReentry: Boolean = false
     @Volatile
@@ -77,14 +81,25 @@ class BatchTranslationManager @Inject constructor(
 
     init {
         managerScope.launch {
-            val config = settingsRepository.getTranslationConfig().first()
-            _uiState.update {
-                it.copy(
-                    sourceLang = config.translator.sourceLang,
-                    targetLang = config.translator.targetLang,
-                    translatorType = config.translator.translatorType
+            settingsRepository.getTranslationConfig().collect { config ->
+                val next = selectionTracker.onGlobalConfig(
+                    config = config.translator,
+                    deferApplying = _uiState.value.isProcessing
                 )
+                if (next != null) {
+                    applySelectionToUiState(next)
+                }
             }
+        }
+    }
+
+    private fun applySelectionToUiState(selection: TranslatorSelection) {
+        _uiState.update {
+            it.copy(
+                sourceLang = selection.sourceLang,
+                targetLang = selection.targetLang,
+                translatorType = selection.translatorType
+            )
         }
     }
 
@@ -232,10 +247,13 @@ class BatchTranslationManager @Inject constructor(
             val remaining = current.pages
                 .filter { it.id != pageId }
                 .mapIndexed { i, p -> p.copy(orderIndex = i + 1) }
-            if (remaining.isEmpty()) {
+            val resetSelection = if (remaining.isEmpty()) {
                 pendingGeneratedBatchNumber = null
+                selectionTracker.resetToGlobal()
+            } else {
+                null
             }
-            removePageStateUpdate(current, remaining)
+            removePageStateUpdate(current, remaining, resetSelection)
         }
     }
 
@@ -258,9 +276,13 @@ class BatchTranslationManager @Inject constructor(
         }
         managerScope.launch(Dispatchers.IO) { clearAllCheckpoints() }
         onnxModelManager.releaseHeavySessions()
+        val resetSelection = selectionTracker.resetToGlobal()
         _uiState.update {
             it.copy(
                 pages = emptyList(),
+                sourceLang = resetSelection?.sourceLang ?: it.sourceLang,
+                targetLang = resetSelection?.targetLang ?: it.targetLang,
+                translatorType = resetSelection?.translatorType ?: it.translatorType,
                 isProcessing = false,
                 isScanningFolder = false,
                 folderNotice = null,
@@ -319,15 +341,15 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun setSourceLang(lang: Language?) {
-        _uiState.update { it.copy(sourceLang = lang) }
+        applySelectionToUiState(selectionTracker.setManualSourceLang(lang))
     }
 
     fun setTargetLang(lang: Language) {
-        _uiState.update { it.copy(targetLang = lang) }
+        applySelectionToUiState(selectionTracker.setManualTargetLang(lang))
     }
 
     fun setTranslatorType(type: TranslatorType) {
-        _uiState.update { it.copy(translatorType = type) }
+        applySelectionToUiState(selectionTracker.setManualTranslatorType(type))
     }
 
     fun toggleReviewMode() {
@@ -372,6 +394,9 @@ class BatchTranslationManager @Inject constructor(
             if (record != null && baseInpainted != null) {
                 currentEditingInpaintedBitmap = baseInpainted
                 currentEditingOriginalBitmap = record.originalBitmap ?: baseInpainted
+                editingPageSourceLang = record.item.sourceLang
+                editingPageTargetLang = record.item.targetLang
+                editingPageTranslatorType = record.item.translatorType
                 _uiState.update {
                     it.copy(
                         isShowingRenderEditor = true,
@@ -399,6 +424,9 @@ class BatchTranslationManager @Inject constructor(
         }
         currentEditingInpaintedBitmap = null
         currentEditingOriginalBitmap = null
+        editingPageSourceLang = null
+        editingPageTargetLang = null
+        editingPageTranslatorType = null
     }
 
     suspend fun cleanInpaintRegion(baseBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
@@ -428,6 +456,12 @@ class BatchTranslationManager @Inject constructor(
             return
         }
         val pageIndex = _uiState.value.editingPageIndex
+        val currentState = _uiState.value
+        val activeSelection = TranslatorSelection(
+            sourceLang = editingPageSourceLang ?: currentState.sourceLang,
+            targetLang = editingPageTargetLang ?: currentState.targetLang,
+            translatorType = editingPageTranslatorType ?: currentState.translatorType
+        )
 
         dismissRenderEditor()
 
@@ -435,8 +469,9 @@ class BatchTranslationManager @Inject constructor(
             var newFinalImage: Bitmap? = null
             try {
                 val savedConfig = settingsRepository.getTranslationConfig().first()
+                val activeConfig = savedConfig.withTranslatorSelection(activeSelection)
                 val renderedPair = withContext(Dispatchers.Default) {
-                    textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, savedConfig.render)
+                    textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, activeConfig.render)
                 }
                 newFinalImage = renderedPair.first
                 val finalizedBlocks = renderedPair.second
@@ -445,7 +480,7 @@ class BatchTranslationManager @Inject constructor(
                     originalImage = original,
                     translatedImage = newFinalImage,
                     textBlocks = finalizedBlocks,
-                    config = savedConfig,
+                    config = activeConfig,
                     timestamp = System.currentTimeMillis(),
                     processingTimeMs = 0L,
                     inpaintedImage = inpainted
@@ -520,13 +555,11 @@ class BatchTranslationManager @Inject constructor(
             }
 
             val savedConfig = settingsRepository.getTranslationConfig().first()
-            val config = savedConfig.copy(
-                translator = savedConfig.translator.copy(
-                    translatorType = state.translatorType,
-                    targetLang = state.targetLang,
-                    sourceLang = state.sourceLang
-                )
+            val resolvedSelection = selectionTracker.resolveSelection(
+                fallbackGlobal = savedConfig.translator,
+                onResolved = ::applySelectionToUiState
             )
+            val config = savedConfig.withTranslatorSelection(resolvedSelection)
 
             val isNewBatchSession = _uiState.value.currentBatchId == null
             val currentBatchId = _uiState.value.currentBatchId ?: "batch_${System.currentTimeMillis()}"
@@ -819,6 +852,7 @@ class BatchTranslationManager @Inject constructor(
                         overallProgress = if (total > 0) (finalCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
                     )
                 }
+                selectionTracker.syncFromLastGlobal()?.let(::applySelectionToUiState)
                 BatchTranslationService.stop(
                     context,
                     isSuccess = isSuccess,
@@ -846,6 +880,7 @@ class BatchTranslationManager @Inject constructor(
                 pages = updatedList
             )
         }
+        selectionTracker.syncFromLastGlobal()?.let(::applySelectionToUiState)
         BatchTranslationService.stop(context, isSuccess = false, completed = 0, total = 0)
     }
 
@@ -1061,11 +1096,15 @@ class BatchTranslationManager @Inject constructor(
 
         internal fun removePageStateUpdate(
             current: BatchUiState,
-            remaining: List<BatchPageItem>
+            remaining: List<BatchPageItem>,
+            resetSelection: TranslatorSelection? = null
         ): BatchUiState {
             return if (remaining.isEmpty()) {
                 current.copy(
                     pages = emptyList(),
+                    sourceLang = resetSelection?.sourceLang ?: current.sourceLang,
+                    targetLang = resetSelection?.targetLang ?: current.targetLang,
+                    translatorType = resetSelection?.translatorType ?: current.translatorType,
                     currentBatchId = null,
                     currentBatchName = "",
                     completedCount = 0,

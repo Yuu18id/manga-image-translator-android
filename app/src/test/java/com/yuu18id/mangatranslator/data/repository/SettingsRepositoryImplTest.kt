@@ -1,0 +1,103 @@
+package com.yuu18id.mangatranslator.data.repository
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.yuu18id.mangatranslator.data.local.SettingsDataStore
+import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
+import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SettingsRepositoryImplTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun updateTranslationConfig_concurrentUpdatesDoNotOverwriteEachOther() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("concurrent_settings.preferences_pb") }
+            )
+            val settingsDataStore = SettingsDataStore(dataStore)
+            val repo = SettingsRepositoryImpl(settingsDataStore)
+
+            // Rapid concurrent updates like changing Target Language then Translator then Font in Settings
+            awaitAll(
+                async {
+                    repo.updateTranslationConfig { cfg ->
+                        cfg.copy(translator = cfg.translator.copy(targetLang = Language.IND))
+                    }
+                },
+                async {
+                    repo.updateTranslationConfig { cfg ->
+                        cfg.copy(translator = cfg.translator.copy(translatorType = TranslatorType.GEMINI))
+                    }
+                },
+                async {
+                    repo.updateTranslationConfig { cfg ->
+                        cfg.copy(translator = cfg.translator.copy(sourceLang = null))
+                    }
+                },
+                async {
+                    repo.updateTranslationConfig { cfg ->
+                        cfg.copy(render = cfg.render.copy(defaultFontFamily = CustomFontFamily.MANGO))
+                    }
+                }
+            )
+
+            val latest = repo.getTranslationConfig().first()
+            assertEquals(Language.IND, latest.translator.targetLang)
+            assertEquals(TranslatorType.GEMINI, latest.translator.translatorType)
+            assertEquals(null, latest.translator.sourceLang)
+            assertEquals(CustomFontFamily.MANGO, latest.render.defaultFontFamily)
+        } finally {
+            dsScope.cancel()
+        }
+    }
+
+    @Test
+    fun updateTranslationConfig_persistsTargetLanguageAcrossDataStoreReload() = runBlocking {
+        val file = tempFolder.newFile("persisted_settings.preferences_pb")
+        val dsScope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore1 = PreferenceDataStoreFactory.create(
+                scope = dsScope1,
+                produceFile = { file }
+            )
+            val repo1 = SettingsRepositoryImpl(SettingsDataStore(dataStore1))
+            repo1.updateTranslationConfig { cfg ->
+                cfg.copy(translator = cfg.translator.copy(targetLang = Language.FRA))
+            }
+        } finally {
+            dsScope1.cancel()
+        }
+
+        // Wait briefly for dsScope1 file lock release before reopening DataStore on same file
+        kotlinx.coroutines.delay(50)
+        val dsScope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore2 = PreferenceDataStoreFactory.create(
+                scope = dsScope2,
+                produceFile = { file }
+            )
+            val repo2 = SettingsRepositoryImpl(SettingsDataStore(dataStore2))
+            val loaded = repo2.getTranslationConfig().first()
+            assertEquals(Language.FRA, loaded.translator.targetLang)
+        } finally {
+            dsScope2.cancel()
+        }
+    }
+}

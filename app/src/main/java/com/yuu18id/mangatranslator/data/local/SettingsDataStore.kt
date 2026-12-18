@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.local
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -16,6 +17,10 @@ class SettingsDataStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
     val preferencesFlow: Flow<Preferences> = dataStore.data
+
+    suspend fun editPreferences(transform: (MutablePreferences) -> Unit) {
+        dataStore.edit(transform)
+    }
 
     suspend fun saveConfigString(keyName: String, value: String) {
         val key = stringPreferencesKey(keyName)

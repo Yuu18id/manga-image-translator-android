@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 interface SettingsRepository {
     fun getTranslationConfig(): Flow<TranslationConfig>
     suspend fun saveTranslationConfig(config: TranslationConfig)
+    suspend fun updateTranslationConfig(transform: (TranslationConfig) -> TranslationConfig)
     
     fun getApiKey(translatorType: TranslatorType): Flow<String>
     suspend fun saveApiKey(translatorType: TranslatorType, key: String): Boolean

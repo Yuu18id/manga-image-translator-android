@@ -48,7 +48,7 @@ data class BatchUiState(
     val pages: List<BatchPageItem> = emptyList(),
     val sourceLang: Language? = Language.JPN,
     val targetLang: Language = Language.ENG,
-    val translatorType: TranslatorType = TranslatorType.DEEPL,
+    val translatorType: TranslatorType = TranslatorType.NONE,
     val isReviewModeEnabled: Boolean = false,
     val isProcessing: Boolean = false,
     val isScanningFolder: Boolean = false,

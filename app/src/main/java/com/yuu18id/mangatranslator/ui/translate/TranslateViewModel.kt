@@ -12,7 +12,10 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.PipelineState
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
+import com.yuu18id.mangatranslator.domain.model.TranslatorSelection
+import com.yuu18id.mangatranslator.domain.model.TranslatorSelectionTracker
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.model.withTranslatorSelection
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import com.yuu18id.mangatranslator.domain.usecase.TranslateImageUseCase
@@ -55,7 +58,7 @@ data class TranslateUiState(
     val pendingDetections: List<com.yuu18id.mangatranslator.domain.model.Quadrilateral> = emptyList(),
     val sourceLang: Language? = Language.JPN,
     val targetLang: Language = Language.ENG,
-    val translatorType: TranslatorType = TranslatorType.DEEPL,
+    val translatorType: TranslatorType = TranslatorType.NONE,
     val error: String? = null,
     val errorEventId: Long = 0L,
     val savedHistoryId: Long? = null
@@ -98,20 +101,35 @@ class TranslateViewModel @Inject constructor(
     private var _translatedBitmap: Bitmap? = null
     private var _inpaintedBitmap: Bitmap? = null
     private var _currentTextBlocks: List<TextBlock> = emptyList()
+    private val selectionTracker = TranslatorSelectionTracker()
 
     fun getTranslatedBitmap(): Bitmap? = _translatedBitmap
 
     init {
         viewModelScope.launch {
-            val config = settingsRepository.getTranslationConfig().first()
-            _uiState.update {
-                it.copy(
-                    sourceLang = config.translator.sourceLang,
-                    targetLang = config.translator.targetLang,
-                    translatorType = config.translator.translatorType
-                )
+            settingsRepository.getTranslationConfig().collect { config ->
+                selectionTracker.onGlobalConfig(config.translator)?.let(::applySelectionToUiState)
             }
         }
+    }
+
+    private fun applySelectionToUiState(selection: TranslatorSelection) {
+        _uiState.update {
+            it.copy(
+                sourceLang = selection.sourceLang,
+                targetLang = selection.targetLang,
+                translatorType = selection.translatorType
+            )
+        }
+    }
+
+    private suspend fun resolveActiveTranslationConfig(): TranslationConfig {
+        val savedConfig = settingsRepository.getTranslationConfig().first()
+        val selection = selectionTracker.resolveSelection(
+            fallbackGlobal = savedConfig.translator,
+            onResolved = ::applySelectionToUiState
+        )
+        return savedConfig.withTranslatorSelection(selection)
     }
 
     fun setImageUri(uri: Uri) {
@@ -124,6 +142,7 @@ class TranslateViewModel @Inject constructor(
             }
         }
 
+        val resetSelection = selectionTracker.resetToGlobal()
         viewModelScope.launch {
             try {
                 historySaveJob?.join()
@@ -142,6 +161,9 @@ class TranslateViewModel @Inject constructor(
                         translatedImage = null, // Reset translation
                         inpaintedImage = null,
                         currentTextBlocks = emptyList(),
+                        sourceLang = resetSelection?.sourceLang ?: it.sourceLang,
+                        targetLang = resetSelection?.targetLang ?: it.targetLang,
+                        translatorType = resetSelection?.translatorType ?: it.translatorType,
                         error = null,
                         savedHistoryId = null,
                         isShowingDetectionEditor = false,
@@ -161,6 +183,7 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun loadFromHistory(historyId: Long) {
+        selectionTracker.beginHistorySession()
         viewModelScope.launch {
             _progressState.update {
                 it.copy(
@@ -181,6 +204,11 @@ class TranslateViewModel @Inject constructor(
                         b.copy(translatedText = textPostProcessor.process(b.translatedText, b.text))
                     }
                     _currentTextBlocks = sanitizedBlocks
+                    val historySelection = selectionTracker.applyHistorySelection(
+                        sourceLang = record.item.sourceLang,
+                        targetLang = record.item.targetLang,
+                        translatorType = record.item.translatorType
+                    )
 
                     _uiState.update {
                         it.copy(
@@ -189,17 +217,20 @@ class TranslateViewModel @Inject constructor(
                             translatedImage = record.translatedBitmap?.asImageBitmap(),
                             inpaintedImage = _inpaintedBitmap?.asImageBitmap(),
                             currentTextBlocks = sanitizedBlocks,
-                            sourceLang = record.item.sourceLang,
-                            targetLang = record.item.targetLang,
-                            translatorType = record.item.translatorType,
+                            sourceLang = historySelection.sourceLang,
+                            targetLang = historySelection.targetLang,
+                            translatorType = historySelection.translatorType,
                             savedHistoryId = record.item.id,
                             error = null,
                             isShowingDetectionEditor = false,
                             isShowingRenderEditor = false
                         )
                     }
+                } else {
+                    selectionTracker.resetToGlobal()?.let(::applySelectionToUiState)
                 }
             } catch (e: Exception) {
+                selectionTracker.resetToGlobal()?.let(::applySelectionToUiState)
                 _uiState.update { it.copy(error = "Failed to load history: ${e.message}") }
             } finally {
                 _progressState.update { it.copy(isTranslating = false) }
@@ -208,15 +239,15 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun setSourceLang(lang: Language?) {
-        _uiState.update { it.copy(sourceLang = lang) }
+        applySelectionToUiState(selectionTracker.setManualSourceLang(lang))
     }
 
     fun setTargetLang(lang: Language) {
-        _uiState.update { it.copy(targetLang = lang) }
+        applySelectionToUiState(selectionTracker.setManualTargetLang(lang))
     }
 
     fun setTranslatorType(type: TranslatorType) {
-        _uiState.update { it.copy(translatorType = type) }
+        applySelectionToUiState(selectionTracker.setManualTranslatorType(type))
     }
 
     fun toggleShowOriginal() {
@@ -253,14 +284,7 @@ class TranslateViewModel @Inject constructor(
                 ) 
             }
 
-            val savedConfig = settingsRepository.getTranslationConfig().first()
-            val config = savedConfig.copy(
-                translator = savedConfig.translator.copy(
-                    translatorType = state.translatorType,
-                    targetLang = state.targetLang,
-                    sourceLang = state.sourceLang
-                )
-            )
+            val config = resolveActiveTranslationConfig()
 
             if (state.isReviewModeEnabled) {
                 // Run detection only, then pause and show interactive editor
@@ -336,7 +360,6 @@ class TranslateViewModel @Inject constructor(
 
     fun applyEditedDetectionsAndTranslate(curatedTextlines: List<com.yuu18id.mangatranslator.domain.model.Quadrilateral>) {
         val bitmap = _originalBitmap ?: return
-        val state = _uiState.value
 
         _uiState.update {
             it.copy(
@@ -356,14 +379,7 @@ class TranslateViewModel @Inject constructor(
                 )
             }
 
-            val savedConfig = settingsRepository.getTranslationConfig().first()
-            val config = savedConfig.copy(
-                translator = savedConfig.translator.copy(
-                    translatorType = state.translatorType,
-                    targetLang = state.targetLang,
-                    sourceLang = state.sourceLang
-                )
-            )
+            val config = resolveActiveTranslationConfig()
 
             try {
                 translateImageUseCase.executeFromDetections(bitmap, curatedTextlines, config).collect { pipelineState ->
@@ -424,9 +440,9 @@ class TranslateViewModel @Inject constructor(
 
             try {
                 historySaveJob?.join()
-                val savedConfig = settingsRepository.getTranslationConfig().first()
+                val activeConfig = resolveActiveTranslationConfig()
                 val (newFinalImage, finalizedBlocks) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, savedConfig.render)
+                    textRenderer.renderWithUpdatedBlocks(inpainted, updatedBlocks, activeConfig.render)
                 }
                 _translatedBitmap = newFinalImage
                 _inpaintedBitmap = inpainted
@@ -437,7 +453,7 @@ class TranslateViewModel @Inject constructor(
                     originalImage = original,
                     translatedImage = newFinalImage,
                     textBlocks = finalizedBlocks,
-                    config = savedConfig,
+                    config = activeConfig,
                     timestamp = System.currentTimeMillis(),
                     processingTimeMs = 0L,
                     inpaintedImage = inpainted
@@ -506,10 +522,13 @@ class TranslateViewModel @Inject constructor(
         val currentBlocks = _currentTextBlocks
         if (currentBlocks.isEmpty()) return
 
-        val state = _uiState.value
-        val activeTranslatorType = newTranslatorType ?: state.translatorType
-        val activeTargetLang = newTargetLang ?: state.targetLang
-        val activeSourceLang = state.sourceLang
+        if (newTranslatorType != null) {
+            selectionTracker.setManualTranslatorType(newTranslatorType)
+        }
+        if (newTargetLang != null) {
+            selectionTracker.setManualTargetLang(newTargetLang)
+        }
+        val activeSelection = selectionTracker.current()
 
         translationJob?.cancel()
         translationJob = viewModelScope.launch {
@@ -517,8 +536,9 @@ class TranslateViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     error = null,
-                    translatorType = activeTranslatorType,
-                    targetLang = activeTargetLang
+                    translatorType = activeSelection.translatorType,
+                    targetLang = activeSelection.targetLang,
+                    sourceLang = activeSelection.sourceLang
                 )
             }
             _progressState.update {
@@ -530,14 +550,7 @@ class TranslateViewModel @Inject constructor(
                 )
             }
 
-            val savedConfig = settingsRepository.getTranslationConfig().first()
-            val config = savedConfig.copy(
-                translator = savedConfig.translator.copy(
-                    translatorType = activeTranslatorType,
-                    targetLang = activeTargetLang,
-                    sourceLang = activeSourceLang
-                )
-            )
+            val config = resolveActiveTranslationConfig()
             val original = _originalBitmap ?: inpainted
             translateImageUseCase.translateFromCheckpoint(
                 originalImage = original,

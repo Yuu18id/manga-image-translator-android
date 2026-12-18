@@ -61,6 +61,11 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            settingsRepository.getTranslationConfig().collect { config ->
+                _uiState.update { it.copy(config = config) }
+            }
+        }
         loadSettings()
         viewModelScope.launch {
             fontManager.importedFonts.collect { fonts ->
@@ -71,7 +76,6 @@ class SettingsViewModel @Inject constructor(
 
     private fun loadSettings() {
         viewModelScope.launch {
-            val config = settingsRepository.getTranslationConfig().first()
             val customUrl = settingsRepository.getCustomBaseUrl().first()
 
             val keysMap = mutableMapOf<TranslatorType, String>()
@@ -90,7 +94,6 @@ class SettingsViewModel @Inject constructor(
 
             _uiState.update {
                 it.copy(
-                    config = config,
                     apiKeys = keysMap,
                     selectedModels = modelsMap,
                     cachedModels = cachedModelsMap,
@@ -100,53 +103,39 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun updateSourceLanguage(language: Language?) {
+    private fun updateConfig(transform: (TranslationConfig) -> TranslationConfig) {
         viewModelScope.launch {
-            val updatedConfig = _uiState.value.config.copy(
-                translator = _uiState.value.config.translator.copy(sourceLang = language)
-            )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
+            settingsRepository.updateTranslationConfig(transform)
+        }
+    }
+
+    fun updateSourceLanguage(language: Language?) {
+        updateConfig { current ->
+            current.copy(translator = current.translator.copy(sourceLang = language))
         }
     }
 
     fun updateTargetLanguage(language: Language) {
-        viewModelScope.launch {
-            val updatedConfig = _uiState.value.config.copy(
-                translator = _uiState.value.config.translator.copy(targetLang = language)
-            )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
+        updateConfig { current ->
+            current.copy(translator = current.translator.copy(targetLang = language))
         }
     }
 
     fun updateTranslator(translator: TranslatorType) {
-        viewModelScope.launch {
-            val updatedConfig = _uiState.value.config.copy(
-                translator = _uiState.value.config.translator.copy(translatorType = translator)
-            )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
+        updateConfig { current ->
+            current.copy(translator = current.translator.copy(translatorType = translator))
         }
     }
 
     fun setUseCustomSystemPrompt(enabled: Boolean) {
-        viewModelScope.launch {
-            val updatedConfig = _uiState.value.config.copy(
-                translator = _uiState.value.config.translator.copy(useCustomSystemPrompt = enabled)
-            )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
+        updateConfig { current ->
+            current.copy(translator = current.translator.copy(useCustomSystemPrompt = enabled))
         }
     }
 
     fun updateCustomSystemPrompt(prompt: String) {
-        viewModelScope.launch {
-            val updatedConfig = _uiState.value.config.copy(
-                translator = _uiState.value.config.translator.copy(systemPrompt = prompt)
-            )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
+        updateConfig { current ->
+            current.copy(translator = current.translator.copy(systemPrompt = prompt))
         }
     }
 
@@ -155,16 +144,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun updateDefaultFont(family: CustomFontFamily, importedFontId: String?) {
-        viewModelScope.launch {
-            val current = _uiState.value.config
-            val updatedConfig = current.copy(
+        updateConfig { current ->
+            current.copy(
                 render = current.render.copy(
                     defaultFontFamily = family,
                     defaultImportedFontId = importedFontId
                 )
             )
-            settingsRepository.saveTranslationConfig(updatedConfig)
-            _uiState.update { it.copy(config = updatedConfig) }
         }
     }
 
@@ -175,16 +161,17 @@ class SettingsViewModel @Inject constructor(
     fun deleteImportedFont(fontId: String) {
         viewModelScope.launch {
             fontManager.deleteImportedFont(fontId)
-            val current = _uiState.value.config
-            if (current.render.defaultImportedFontId == fontId) {
-                val updatedConfig = current.copy(
-                    render = current.render.copy(
-                        defaultFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-                        defaultImportedFontId = null
+            settingsRepository.updateTranslationConfig { current ->
+                if (current.render.defaultImportedFontId == fontId) {
+                    current.copy(
+                        render = current.render.copy(
+                            defaultFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+                            defaultImportedFontId = null
+                        )
                     )
-                )
-                settingsRepository.saveTranslationConfig(updatedConfig)
-                _uiState.update { it.copy(config = updatedConfig) }
+                } else {
+                    current
+                }
             }
         }
     }
