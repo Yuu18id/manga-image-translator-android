@@ -46,8 +46,11 @@ Manga Translator Android is licensed under the GNU General Public License v3.0
       License: GNU GPL v3.0 (repository) / MIT-style checkpoint attribution
       (see GPL-3.0.txt and MIT.txt)
     - Modification Notice:
-      Exported and wrapped from PyTorch checkpoint into ONNX graph
-      (`aot_inpainter.onnx`) via models/export_aot_onnx.py.
+      Exported and wrapped from PyTorch checkpoint into a 4-channel
+      [mask, r, g, b] ONNX graph (opset 17) executed by AotInpainter.kt.
+      Prebuilt ONNX binary is hosted at release v1.0.0
+      (https://github.com/Yuu18id/manga-image-translator-android/releases/tag/v1.0.0)
+      with original export scripts archived in git tag v1.0.0.
 
 
 2. Bundled Fonts (app/src/main/assets/fonts/)

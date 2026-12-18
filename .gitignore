@@ -55,7 +55,6 @@ docs/architecture/
 *.tar.gz
 *.zip
 *.tar
-models/exported/
 app/src/main/assets/models/*.onnx
 
 # Python / export temp

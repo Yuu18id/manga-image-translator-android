@@ -199,7 +199,7 @@ app/src/main/assets/
 
 User-imported `.ttf` / `.otf` fonts are stored separately in local app storage (`filesDir/custom_fonts/`) and are not bundled into the APK.
 
-Detection weights come from [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), stroke segmentation weights from [DeWoke/comic-text-mask-onnx](https://huggingface.co/DeWoke/comic-text-mask-onnx) (`TareHimself/comic-text-mask`), and Hayai OCR v2.7 INT8 files from [JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx). Legacy model export scripts live under `models/`.
+Detection weights come from [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), stroke segmentation weights from [DeWoke/comic-text-mask-onnx](https://huggingface.co/DeWoke/comic-text-mask-onnx) (`TareHimself/comic-text-mask`), Hayai OCR v2.7 INT8 files from [JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx), and the AOT-GAN inpainting ONNX model (`aot_inpainter.onnx`) from [Release v1.0.0](https://github.com/Yuu18id/manga-image-translator-android/releases/tag/v1.0.0).
 
 ### 3. Build & Test
 ```bash
