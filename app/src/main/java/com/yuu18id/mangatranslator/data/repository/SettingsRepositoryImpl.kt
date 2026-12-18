@@ -13,6 +13,7 @@ import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
+import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -131,6 +132,35 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun saveApiKey(translatorType: TranslatorType, key: String): Boolean {
         return settingsDataStore.saveApiKey(translatorType.name, key)
+    }
+
+    override fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>> {
+        return settingsDataStore.preferencesFlow.map { prefs ->
+            val result = mutableMapOf<TranslatorType, StoredApiKeyVerification>()
+            for (type in TranslatorType.entries) {
+                val raw = prefs[stringPreferencesKey("api_key_verify_${type.name}")]
+                if (!raw.isNullOrBlank()) {
+                    runCatching { json.decodeFromString<StoredApiKeyVerification>(raw) }
+                        .getOrNull()
+                        ?.let { result[type] = it }
+                }
+            }
+            result
+        }
+    }
+
+    override suspend fun saveApiKeyVerification(
+        translatorType: TranslatorType,
+        verification: StoredApiKeyVerification?
+    ) {
+        val prefKey = stringPreferencesKey("api_key_verify_${translatorType.name}")
+        settingsDataStore.editPreferences { prefs ->
+            if (verification == null) {
+                prefs.remove(prefKey)
+            } else {
+                prefs[prefKey] = json.encodeToString(verification)
+            }
+        }
     }
 
     override fun getModel(translatorType: TranslatorType): Flow<String> {

@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.domain.repository
 
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
+import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +13,12 @@ interface SettingsRepository {
     
     fun getApiKey(translatorType: TranslatorType): Flow<String>
     suspend fun saveApiKey(translatorType: TranslatorType, key: String): Boolean
+
+    fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>>
+    suspend fun saveApiKeyVerification(
+        translatorType: TranslatorType,
+        verification: StoredApiKeyVerification?
+    )
     
     fun getModel(translatorType: TranslatorType): Flow<String>
     suspend fun saveModel(translatorType: TranslatorType, modelId: String)

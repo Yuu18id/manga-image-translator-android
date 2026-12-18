@@ -4,8 +4,11 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
+import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationHelper
+import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +125,35 @@ class SettingsRepositoryImplTest {
             val loaded = repo.getTranslationConfig().first()
             assertEquals(Language.IND, loaded.translator.targetLang)
             assertEquals(null, loaded.translator.sourceLang)
+        } finally {
+            dsScope.cancel()
+        }
+    }
+
+    @Test
+    fun apiKeyVerifications_persistFingerprintWithoutPlaintextSecretAndClearCleanly() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val file = tempFolder.newFile("verify_status_settings.preferences_pb")
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { file }
+            )
+            val repo = SettingsRepositoryImpl(SettingsDataStore(dataStore))
+            val secretKey = "AIzaSySuperSecretExampleKey"
+            val fp = ApiKeyVerificationHelper.computeFingerprint(TranslatorType.GEMINI, secretKey)
+
+            repo.saveApiKeyVerification(
+                TranslatorType.GEMINI,
+                StoredApiKeyVerification(fp, ApiKeyVerificationState.VERIFIED, null)
+            )
+            val stored = repo.getApiKeyVerifications().first()[TranslatorType.GEMINI]
+            assertEquals(fp, stored?.fingerprint)
+            assertEquals(ApiKeyVerificationState.VERIFIED, stored?.state)
+            assertEquals(false, file.readText().contains(secretKey))
+
+            repo.saveApiKeyVerification(TranslatorType.GEMINI, null)
+            assertEquals(null, repo.getApiKeyVerifications().first()[TranslatorType.GEMINI])
         } finally {
             dsScope.cancel()
         }

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,9 +31,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,10 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.domain.model.ApiKeyStatus
+import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 
@@ -250,7 +258,15 @@ fun ApiKeysSettingsSection(
     viewModel: SettingsViewModel,
     uiState: SettingsUiState
 ) {
-    var expandedProvider by remember { mutableStateOf<TranslatorType?>(uiState.config.translator.translatorType) }
+    val activeProvider = uiState.config.translator.translatorType
+    var expandedProvider by remember { mutableStateOf<TranslatorType?>(null) }
+    var hasUserToggled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeProvider) {
+        if (!hasUserToggled && activeProvider.requiresApiKey) {
+            expandedProvider = activeProvider
+        }
+    }
 
     SettingsSection(
         title = stringResource(R.string.settings_api_keys),
@@ -285,53 +301,35 @@ fun ApiKeysSettingsSection(
 
             providers.forEach { (type, name, portalUrl) ->
                 val currentKey = uiState.apiKeys[type] ?: ""
-                val isCurrentDefault = uiState.config.translator.translatorType == type
+                val keyStatus = uiState.getKeyStatus(type)
+                val isCurrentDefault = activeProvider == type
                 val isExpanded = expandedProvider == type
+                val activeModel = if (type.isLlm) {
+                    (uiState.selectedModels[type] ?: "").ifBlank { type.defaultModel }
+                } else null
+                val cachedList = uiState.cachedModels[type] ?: emptyList()
 
                 ProviderApiKeyCard(
                     providerType = type,
                     title = name,
                     portalUrl = portalUrl,
                     currentKey = currentKey,
+                    customBaseUrl = if (type == TranslatorType.CUSTOM) uiState.customBaseUrl else "",
+                    keyStatus = keyStatus,
+                    activeModel = activeModel,
+                    availableModels = cachedList,
                     isDefault = isCurrentDefault,
                     isExpanded = isExpanded,
                     onToggleExpand = {
+                        hasUserToggled = true
                         expandedProvider = if (isExpanded) null else type
                     },
-                    onKeySaved = { viewModel.saveApiKey(type, it) },
-                    extraContent = if (type.isLlm) {
-                        {
-                            if (type == TranslatorType.CUSTOM) {
-                                var localUrl by remember(uiState.customBaseUrl) { mutableStateOf(uiState.customBaseUrl) }
-                                OutlinedTextField(
-                                    value = localUrl,
-                                    onValueChange = {
-                                        localUrl = it
-                                        viewModel.saveCustomBaseUrl(it)
-                                    },
-                                    label = { Text(stringResource(R.string.settings_custom_base_url)) },
-                                    placeholder = { Text(stringResource(R.string.settings_custom_base_url_hint)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            val activeModel = uiState.selectedModels[type] ?: type.defaultModel
-                            val cachedList = uiState.cachedModels[type] ?: emptyList()
-                            val isFetching = uiState.isFetchingModels[type] == true
-                            val fetchErr = uiState.fetchError[type]
-
-                            DynamicModelSelector(
-                                providerType = type,
-                                currentModel = activeModel,
-                                availableModels = cachedList,
-                                isFetching = isFetching,
-                                fetchError = fetchErr,
-                                onModelSelected = { modelId -> viewModel.selectModel(type, modelId) },
-                                onFetchModels = { viewModel.fetchModels(type) }
-                            )
-                        }
-                    } else null
+                    onDraftKeyCommit = { viewModel.saveApiKeyDraft(type, it) },
+                    onDraftBaseUrlCommit = { viewModel.saveCustomBaseUrl(it) },
+                    onVerify = { draftKey, draftUrl ->
+                        viewModel.verifyAndFetchProvider(type, draftKey, draftUrl)
+                    },
+                    onModelSelected = { modelId -> viewModel.selectModel(type, modelId) }
                 )
             }
         }
@@ -344,14 +342,117 @@ fun ProviderApiKeyCard(
     title: String,
     portalUrl: String,
     currentKey: String,
+    customBaseUrl: String,
+    keyStatus: ApiKeyStatus,
+    activeModel: String?,
+    availableModels: List<AiModelInfo>,
     isDefault: Boolean,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
-    onKeySaved: (String) -> Unit,
-    extraContent: (@Composable () -> Unit)? = null
+    onDraftKeyCommit: (String) -> Unit,
+    onDraftBaseUrlCommit: (String) -> Unit,
+    onVerify: (draftKey: String, draftBaseUrl: String) -> Unit,
+    onModelSelected: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val hasKey = currentKey.isNotBlank() || providerType == TranslatorType.CUSTOM
+    val focusManager = LocalFocusManager.current
+
+    var localKey by remember(providerType) { mutableStateOf(currentKey) }
+    var isKeyFieldFocused by remember(providerType) { mutableStateOf(false) }
+    var localBaseUrl by remember(providerType) { mutableStateOf(customBaseUrl) }
+    var isBaseUrlFocused by remember(providerType) { mutableStateOf(false) }
+
+    LaunchedEffect(currentKey) {
+        if (!isKeyFieldFocused && currentKey != localKey.trim()) {
+            localKey = currentKey
+        }
+    }
+    LaunchedEffect(customBaseUrl) {
+        if (providerType == TranslatorType.CUSTOM && !isBaseUrlFocused && customBaseUrl != localBaseUrl.trim()) {
+            localBaseUrl = customBaseUrl
+        }
+    }
+
+    val latestSavedKey by rememberUpdatedState(currentKey)
+    val latestLocalKey by rememberUpdatedState(localKey)
+    val latestSavedUrl by rememberUpdatedState(customBaseUrl)
+    val latestLocalUrl by rememberUpdatedState(localBaseUrl)
+
+    LaunchedEffect(localKey) {
+        delay(450)
+        val trimmed = localKey.trim()
+        if (trimmed != latestSavedKey.trim()) {
+            onDraftKeyCommit(trimmed)
+        }
+    }
+    if (providerType == TranslatorType.CUSTOM) {
+        LaunchedEffect(localBaseUrl) {
+            delay(450)
+            val trimmed = localBaseUrl.trim()
+            if (trimmed != latestSavedUrl.trim()) {
+                onDraftBaseUrlCommit(trimmed)
+            }
+        }
+    }
+
+    DisposableEffect(isExpanded) {
+        onDispose {
+            val trimmedKey = latestLocalKey.trim()
+            if (trimmedKey != latestSavedKey.trim()) {
+                onDraftKeyCommit(trimmedKey)
+            }
+            if (providerType == TranslatorType.CUSTOM) {
+                val trimmedUrl = latestLocalUrl.trim()
+                if (trimmedUrl != latestSavedUrl.trim()) {
+                    onDraftBaseUrlCommit(trimmedUrl)
+                }
+            }
+        }
+    }
+
+    val successGreen = Color(0xFF2E7D32)
+    val pendingAmber = Color(0xFFED6C02)
+    val isPapagoSaved = providerType == TranslatorType.PAPAGO &&
+        localKey.isNotBlank() &&
+        keyStatus.state != ApiKeyVerificationState.INVALID
+
+    val statusDotColor = when {
+        isPapagoSaved -> successGreen
+        keyStatus.state == ApiKeyVerificationState.VERIFIED -> successGreen
+        keyStatus.state == ApiKeyVerificationState.INVALID -> MaterialTheme.colorScheme.error
+        keyStatus.state == ApiKeyVerificationState.UNVERIFIED -> pendingAmber
+        keyStatus.state == ApiKeyVerificationState.VERIFYING -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+
+    val headerSubtitleText = when {
+        keyStatus.state == ApiKeyVerificationState.VERIFYING -> stringResource(R.string.settings_verifying_status)
+        keyStatus.state == ApiKeyVerificationState.INVALID -> keyStatus.message ?: stringResource(R.string.settings_key_unverified)
+        isPapagoSaved -> stringResource(R.string.settings_key_saved)
+        keyStatus.state == ApiKeyVerificationState.VERIFIED -> {
+            val base = stringResource(R.string.settings_key_verified)
+            if (!activeModel.isNullOrBlank()) "$base • $activeModel" else base
+        }
+        keyStatus.state == ApiKeyVerificationState.UNVERIFIED -> {
+            if (providerType == TranslatorType.CUSTOM && localKey.isBlank()) {
+                val prompt = stringResource(R.string.settings_custom_endpoint_unverified)
+                if (!activeModel.isNullOrBlank()) "$prompt • $activeModel" else prompt
+            } else {
+                val saved = stringResource(R.string.settings_key_unverified)
+                if (!activeModel.isNullOrBlank()) "$saved • $activeModel" else saved
+            }
+        }
+        else -> stringResource(R.string.settings_key_none)
+    }
+
+    val headerSubtitleColor = when {
+        isPapagoSaved -> successGreen
+        keyStatus.state == ApiKeyVerificationState.VERIFIED -> successGreen
+        keyStatus.state == ApiKeyVerificationState.INVALID -> MaterialTheme.colorScheme.error
+        keyStatus.state == ApiKeyVerificationState.UNVERIFIED -> pendingAmber
+        keyStatus.state == ApiKeyVerificationState.VERIFYING -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -373,19 +474,28 @@ fun ProviderApiKeyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    // Status dot
-                    Surface(
-                        shape = CircleShape,
-                        color = if (hasKey) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.size(10.dp)
-                    ) {}
+                    if (keyStatus.state == ApiKeyVerificationState.VERIFYING) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = statusDotColor,
+                            modifier = Modifier.size(10.dp)
+                        ) {}
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (isDefault) {
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -403,9 +513,11 @@ fun ProviderApiKeyCard(
                             }
                         }
                         Text(
-                            text = if (hasKey) stringResource(R.string.settings_key_configured) else stringResource(R.string.settings_key_none),
+                            text = headerSubtitleText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (hasKey) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = headerSubtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -447,19 +559,181 @@ fun ProviderApiKeyCard(
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
+                val isVerifying = keyStatus.state == ApiKeyVerificationState.VERIFYING
+                val canVerify = !isVerifying && (localKey.isNotBlank() || providerType == TranslatorType.CUSTOM)
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (providerType == TranslatorType.CUSTOM) {
+                        OutlinedTextField(
+                            value = localBaseUrl,
+                            onValueChange = { localBaseUrl = it },
+                            label = { Text(stringResource(R.string.settings_custom_base_url)) },
+                            placeholder = { Text(stringResource(R.string.settings_custom_base_url_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isBaseUrlFocused = it.isFocused }
+                        )
+                    }
+
                     ApiKeyInputField(
                         label = if (providerType == TranslatorType.CUSTOM) "API Key (Optional)" else "$title API Key",
-                        value = currentKey,
-                        onValueChange = onKeySaved
+                        placeholder = if (providerType == TranslatorType.PAPAGO) {
+                            stringResource(R.string.settings_papago_hint)
+                        } else {
+                            stringResource(R.string.settings_paste_key_hint)
+                        },
+                        value = localKey,
+                        onValueChange = { localKey = it },
+                        onFocusChange = { isKeyFieldFocused = it },
+                        onClear = {
+                            localKey = ""
+                            onDraftKeyCommit("")
+                        },
+                        onImeDone = {
+                            focusManager.clearFocus()
+                            if (providerType.supportsKeyVerification && canVerify) {
+                                onVerify(localKey.trim(), localBaseUrl.trim())
+                            } else {
+                                onDraftKeyCommit(localKey.trim())
+                            }
+                        }
                     )
 
-                    extraContent?.invoke()
+                    if (providerType.supportsKeyVerification) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val (statusIcon, statusTint, statusLabel) = when (keyStatus.state) {
+                                    ApiKeyVerificationState.VERIFIED -> Triple(
+                                        Icons.Default.CheckCircle,
+                                        successGreen,
+                                        if (providerType.isLlm && availableModels.isNotEmpty()) {
+                                            "${stringResource(R.string.settings_key_verified)} • ${stringResource(R.string.settings_model_count_chip, availableModels.size)}"
+                                        } else {
+                                            stringResource(R.string.settings_key_verified)
+                                        }
+                                    )
+                                    ApiKeyVerificationState.INVALID -> Triple(
+                                        Icons.Default.ErrorOutline,
+                                        MaterialTheme.colorScheme.error,
+                                        keyStatus.message ?: stringResource(R.string.settings_key_unverified)
+                                    )
+                                    ApiKeyVerificationState.VERIFYING -> Triple(
+                                        Icons.Default.Sync,
+                                        MaterialTheme.colorScheme.primary,
+                                        stringResource(R.string.settings_verifying_status)
+                                    )
+                                    ApiKeyVerificationState.UNVERIFIED -> Triple(
+                                        Icons.Default.Info,
+                                        pendingAmber,
+                                        stringResource(R.string.settings_verify_prompt)
+                                    )
+                                    ApiKeyVerificationState.UNSET -> Triple(
+                                        Icons.Default.KeyOff,
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        stringResource(R.string.settings_key_none)
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = statusIcon,
+                                    contentDescription = null,
+                                    tint = statusTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusTint,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onVerify(localKey.trim(), localBaseUrl.trim())
+                                },
+                                enabled = canVerify,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                if (isVerifying) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(15.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (keyStatus.state == ApiKeyVerificationState.VERIFIED) {
+                                            Icons.Default.Sync
+                                        } else {
+                                            Icons.Default.VerifiedUser
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_verify_btn),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    } else if (providerType == TranslatorType.PAPAGO && localKey.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val isInvalidFormat = keyStatus.state == ApiKeyVerificationState.INVALID
+                            Icon(
+                                imageVector = if (isInvalidFormat) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = if (isInvalidFormat) MaterialTheme.colorScheme.error else successGreen,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (isInvalidFormat) {
+                                    stringResource(R.string.settings_papago_format_error)
+                                } else {
+                                    stringResource(R.string.settings_key_saved)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isInvalidFormat) MaterialTheme.colorScheme.error else successGreen
+                            )
+                        }
+                    }
+
+                    if (providerType.isLlm) {
+                        DynamicModelSelector(
+                            providerType = providerType,
+                            currentModel = activeModel ?: providerType.defaultModel,
+                            availableModels = availableModels,
+                            isFetching = isVerifying,
+                            onModelSelected = onModelSelected,
+                            onRefreshModels = {
+                                focusManager.clearFocus()
+                                onVerify(localKey.trim(), localBaseUrl.trim())
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -469,36 +743,36 @@ fun ProviderApiKeyCard(
 @Composable
 fun ApiKeyInputField(
     label: String,
+    placeholder: String,
     value: String,
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+    onClear: () -> Unit,
+    onImeDone: () -> Unit
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
-    var localValue by remember(value) { mutableStateOf(value) }
 
     OutlinedTextField(
-        value = localValue,
-        onValueChange = { localValue = it },
+        value = value,
+        onValueChange = onValueChange,
         label = { Text(label) },
-        placeholder = { Text(stringResource(R.string.settings_paste_key_hint)) },
+        placeholder = { Text(placeholder) },
         singleLine = true,
         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onImeDone() }),
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { focusState ->
-                if (!focusState.isFocused && localValue != value) {
-                    onValueChange(localValue.trim())
-                }
-            },
+            .onFocusChanged { onFocusChange(it.isFocused) },
         trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (localValue.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            localValue = ""
-                            onValueChange("")
-                        }
-                    ) {
-                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.settings_clear_key), modifier = Modifier.size(18.dp))
+                if (value.isNotEmpty()) {
+                    IconButton(onClick = onClear) {
+                        Icon(
+                            Icons.Default.Clear,
+                            contentDescription = stringResource(R.string.settings_clear_key),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 val icon = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff

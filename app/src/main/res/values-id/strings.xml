@@ -228,6 +228,22 @@
     <string name="settings_custom_base_url_hint">cth: http://localhost:11434/v1</string>
     <string name="settings_hide_key">Sembunyikan kunci</string>
     <string name="settings_show_key">Tampilkan kunci</string>
+    <string name="settings_verify_btn">Verifikasi</string>
+    <string name="settings_verifying_status">Memverifikasi…</string>
+    <string name="settings_key_verified">Terverifikasi</string>
+    <string name="settings_key_unverified">Tersimpan (belum diverifikasi)</string>
+    <string name="settings_key_saved">Kredensial tersimpan</string>
+    <string name="settings_verify_prompt">Ketuk Verifikasi untuk uji kunci</string>
+    <string name="settings_custom_endpoint_unverified">Ketuk Verifikasi untuk muat model</string>
+    <string name="settings_model_count_chip">%1$d model</string>
+    <string name="settings_model_tap_to_choose">Ketuk untuk memilih model</string>
+    <string name="settings_model_verify_to_load">Verifikasi kunci untuk memuat daftar model</string>
+    <string name="settings_search_models_hint">Cari model...</string>
+    <string name="settings_no_models_loaded">Belum ada daftar model. Verifikasi API key atau endpoint untuk memuat model yang tersedia.</string>
+    <string name="settings_use_custom_model_id">Gunakan ID model kustom: \"%1$s\"</string>
+    <string name="settings_no_models_matching">Tidak ada model yang cocok dengan \"%1$s\"</string>
+    <string name="settings_papago_hint">Format: clientId:clientSecret</string>
+    <string name="settings_papago_format_error">Gunakan format clientId:clientSecret</string>
 
     <!-- Pengaturan Prompt Sistem Kustom -->
     <string name="settings_prompt_section_title">Prompt Sistem LLM</string>

@@ -19,5 +19,8 @@ enum class TranslatorType(
     GOOGLE("Google Translate", false, false, ""),
     YOUDAO("Youdao", true, false, ""),
     BAIDU("Baidu", true, false, ""),
-    NONE("None", false, false, "")
+    NONE("None", false, false, "");
+
+    val supportsKeyVerification: Boolean
+        get() = isLlm || this == DEEPL
 }

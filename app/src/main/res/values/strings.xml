@@ -228,6 +228,22 @@
     <string name="settings_custom_base_url_hint">e.g. http://localhost:11434/v1</string>
     <string name="settings_hide_key">Hide key</string>
     <string name="settings_show_key">Show key</string>
+    <string name="settings_verify_btn">Verify</string>
+    <string name="settings_verifying_status">Verifying…</string>
+    <string name="settings_key_verified">Verified</string>
+    <string name="settings_key_unverified">Saved (not verified)</string>
+    <string name="settings_key_saved">Credentials saved</string>
+    <string name="settings_verify_prompt">Tap Verify to validate key</string>
+    <string name="settings_custom_endpoint_unverified">Tap Verify to load models</string>
+    <string name="settings_model_count_chip">%1$d models</string>
+    <string name="settings_model_tap_to_choose">Tap to choose model</string>
+    <string name="settings_model_verify_to_load">Verify key to load available models</string>
+    <string name="settings_search_models_hint">Search models...</string>
+    <string name="settings_no_models_loaded">No models loaded yet. Verify your API key or endpoint to fetch available models.</string>
+    <string name="settings_use_custom_model_id">Use custom model ID: \"%1$s\"</string>
+    <string name="settings_no_models_matching">No models matching \"%1$s\"</string>
+    <string name="settings_papago_hint">Format: clientId:clientSecret</string>
+    <string name="settings_papago_format_error">Use format clientId:clientSecret</string>
 
     <!-- Custom System Prompt Settings -->
     <string name="settings_prompt_section_title">LLM System Prompt</string>
