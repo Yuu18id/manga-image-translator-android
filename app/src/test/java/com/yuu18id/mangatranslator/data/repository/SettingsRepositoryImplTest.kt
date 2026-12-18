@@ -1,6 +1,8 @@
 package com.yuu18id.mangatranslator.data.repository
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -96,8 +98,32 @@ class SettingsRepositoryImplTest {
             val repo2 = SettingsRepositoryImpl(SettingsDataStore(dataStore2))
             val loaded = repo2.getTranslationConfig().first()
             assertEquals(Language.FRA, loaded.translator.targetLang)
+            assertEquals(null, loaded.translator.sourceLang)
         } finally {
             dsScope2.cancel()
+        }
+    }
+
+    @Test
+    fun getTranslationConfig_ignoresLegacyImplicitJapanesePreferenceForAutoDetectUpgrade() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("legacy_upgrade_settings.preferences_pb") }
+            )
+            // Simulate v1.2.1 implicitly writing "source_lang" = "JPN" when saving other settings
+            dataStore.edit { prefs ->
+                prefs[stringPreferencesKey("source_lang")] = "JPN"
+                prefs[stringPreferencesKey("target_lang")] = "IND"
+            }
+
+            val repo = SettingsRepositoryImpl(SettingsDataStore(dataStore))
+            val loaded = repo.getTranslationConfig().first()
+            assertEquals(Language.IND, loaded.translator.targetLang)
+            assertEquals(null, loaded.translator.sourceLang)
+        } finally {
+            dsScope.cancel()
         }
     }
 }

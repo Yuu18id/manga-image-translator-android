@@ -282,7 +282,6 @@ fun BatchScreen(
                 ) {
                     // Shared Language & Translator Bar with Review Mode Toggle
                     LanguageEngineSelectorBar(
-                        sourceLang = uiState.sourceLang,
                         targetLang = uiState.targetLang,
                         translatorType = uiState.translatorType,
                         isTranslating = uiState.isProcessing,

@@ -7,7 +7,7 @@ data class TranslationHistoryItem(
     val id: Long,
     val thumbnailPath: String,
     val resultPath: String,
-    val sourceLang: Language,
+    val sourceLang: Language?,
     val targetLang: Language,
     val translatorType: TranslatorType,
     val textBlockCount: Int,

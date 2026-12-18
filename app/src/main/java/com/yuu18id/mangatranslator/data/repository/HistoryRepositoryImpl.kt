@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import com.yuu18id.mangatranslator.data.local.TranslationHistoryDao
 import com.yuu18id.mangatranslator.data.local.TranslationHistoryEntity
 import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
@@ -32,6 +33,23 @@ class HistoryRepositoryImpl @Inject constructor(
 ) : HistoryRepository {
 
     companion object {
+        internal const val HISTORY_SOURCE_LANG_AUTO = "AUTO"
+        private val languageDetector = LanguageDetector()
+
+        internal fun parseStoredHistorySourceLang(rawValue: String?): Language? {
+            if (rawValue.isNullOrBlank() || rawValue == HISTORY_SOURCE_LANG_AUTO) return null
+            return runCatching { Language.valueOf(rawValue) }.getOrNull()
+        }
+
+        internal fun resolveHistorySourceLangForSave(
+            configuredOrDetected: Language?,
+            textBlocks: List<TextBlock>,
+            detector: LanguageDetector = languageDetector
+        ): String {
+            val resolved = configuredOrDetected ?: detector.detectSourceLanguage(textBlocks.map { it.text })
+            return resolved?.name ?: HISTORY_SOURCE_LANG_AUTO
+        }
+
         internal fun buildHistoryFileKey(timestamp: Long): String {
             return "${timestamp}_${UUID.randomUUID().toString().take(8)}"
         }
@@ -162,7 +180,7 @@ class HistoryRepositoryImpl @Inject constructor(
             val entity = TranslationHistoryEntity(
                 thumbnailPath = origFile.absolutePath,
                 resultPath = transFile.absolutePath,
-                sourceLang = result.config.translator.sourceLang?.name ?: "JPN",
+                sourceLang = resolveHistorySourceLangForSave(result.config.translator.sourceLang, result.textBlocks),
                 targetLang = result.config.translator.targetLang.name,
                 translatorType = result.config.translator.translatorType.name,
                 textBlockCount = result.textBlocks.size,
@@ -234,9 +252,11 @@ class HistoryRepositoryImpl @Inject constructor(
             }
 
             // 2. Commit DB row pointing to the newly persisted files
+            val resolvedSourceLang = result.config.translator.sourceLang
+                ?: languageDetector.detectSourceLanguage(result.textBlocks.map { it.text })
             val updatedEntity = existing.copy(
                 resultPath = newTransFile.absolutePath,
-                sourceLang = result.config.translator.sourceLang?.name ?: existing.sourceLang,
+                sourceLang = resolvedSourceLang?.name ?: existing.sourceLang,
                 targetLang = result.config.translator.targetLang.name,
                 translatorType = result.config.translator.translatorType.name,
                 textBlockCount = result.textBlocks.size,
@@ -321,7 +341,7 @@ class HistoryRepositoryImpl @Inject constructor(
         id = id,
         thumbnailPath = thumbnailPath,
         resultPath = resultPath,
-        sourceLang = runCatching { Language.valueOf(sourceLang) }.getOrDefault(Language.JPN),
+        sourceLang = parseStoredHistorySourceLang(sourceLang),
         targetLang = runCatching { Language.valueOf(targetLang) }.getOrDefault(Language.ENG),
         translatorType = runCatching { TranslatorType.valueOf(translatorType) }.getOrDefault(TranslatorType.NONE),
         textBlockCount = textBlockCount,

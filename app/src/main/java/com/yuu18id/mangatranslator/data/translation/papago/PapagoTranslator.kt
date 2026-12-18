@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.data.translation.papago
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
@@ -61,8 +62,9 @@ class PapagoTranslator @Inject constructor(
         val clientId = parts.getOrNull(0)?.trim() ?: apiKey
         val clientSecret = parts.getOrNull(1)?.trim() ?: ""
 
+        val resolvedSourceLang = config.sourceLang ?: languageDetector.detectSourceLanguage(textBlocks.map { it.text })
         val targetLangCode = toPapagoLanguageCode(config.targetLang)
-        val sourceLangCode = toPapagoLanguageCode(config.sourceLang)
+        val sourceLangCode = toPapagoLanguageCode(resolvedSourceLang)
 
         val semaphore = Semaphore(3)
         return coroutineScope {
@@ -105,6 +107,8 @@ class PapagoTranslator @Inject constructor(
     override fun isAvailable(): Boolean = true
 
     companion object {
+        private val languageDetector = LanguageDetector()
+
         internal fun toPapagoLanguageCode(lang: com.yuu18id.mangatranslator.domain.model.Language?): String {
             return when (lang) {
                 null -> "ko"

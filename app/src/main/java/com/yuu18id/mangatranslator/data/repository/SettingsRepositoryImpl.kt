@@ -32,7 +32,8 @@ class SettingsRepositoryImpl @Inject constructor(
 
     companion object {
         private val PREF_TRANSLATOR_TYPE = stringPreferencesKey("translator_type")
-        private val PREF_SOURCE_LANG = stringPreferencesKey("source_lang")
+        private val LEGACY_PREF_SOURCE_LANG = stringPreferencesKey("source_lang")
+        private val PREF_SOURCE_LANG = stringPreferencesKey("source_lang_v2")
         private val PREF_TARGET_LANG = stringPreferencesKey("target_lang")
         private val PREF_INPAINTING_SIZE = intPreferencesKey("inpainting_size")
         private val PREF_FONT_SIZE_OFFSET = intPreferencesKey("font_size_offset")
@@ -48,8 +49,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
         internal fun parseStoredSourceLang(rawValue: String?): Language? {
             return when {
-                rawValue == null -> Language.JPN
-                rawValue.isBlank() || rawValue == SOURCE_LANG_AUTO -> null
+                rawValue.isNullOrBlank() || rawValue == SOURCE_LANG_AUTO -> null
                 else -> runCatching { Language.valueOf(rawValue) }.getOrNull()
             }
         }
@@ -96,6 +96,7 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     private fun writeTranslationConfig(prefs: MutablePreferences, config: TranslationConfig) {
+        prefs.remove(LEGACY_PREF_SOURCE_LANG)
         prefs[PREF_TRANSLATOR_TYPE] = config.translator.translatorType.name
         prefs[PREF_SOURCE_LANG] = config.translator.sourceLang?.name ?: SOURCE_LANG_AUTO
         prefs[PREF_TARGET_LANG] = config.translator.targetLang.name

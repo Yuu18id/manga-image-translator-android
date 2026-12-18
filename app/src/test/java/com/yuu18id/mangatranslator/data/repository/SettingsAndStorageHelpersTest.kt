@@ -4,6 +4,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.ui.translate.editor.EditableBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -13,12 +14,33 @@ import org.junit.Test
 class SettingsAndStorageHelpersTest {
 
     @Test
-    fun parseStoredSourceLang_preservesAutoDetectNullInsteadOfRevertingToJapanese() {
-        assertEquals(Language.JPN, SettingsRepositoryImpl.parseStoredSourceLang(null))
+    fun parseStoredSourceLang_defaultsToAutoDetectNullWhenUnset() {
+        assertNull(SettingsRepositoryImpl.parseStoredSourceLang(null))
         assertNull(SettingsRepositoryImpl.parseStoredSourceLang(SettingsRepositoryImpl.SOURCE_LANG_AUTO))
         assertNull(SettingsRepositoryImpl.parseStoredSourceLang(""))
         assertEquals(Language.KOR, SettingsRepositoryImpl.parseStoredSourceLang("KOR"))
         assertEquals(Language.CHS, SettingsRepositoryImpl.parseStoredSourceLang("CHS"))
+    }
+
+    @Test
+    fun historySourceLangHelpers_resolveDetectedLanguageAndPreserveAuto() {
+        assertNull(HistoryRepositoryImpl.parseStoredHistorySourceLang("AUTO"))
+        assertNull(HistoryRepositoryImpl.parseStoredHistorySourceLang(""))
+        assertNull(HistoryRepositoryImpl.parseStoredHistorySourceLang("INVALID"))
+        assertEquals(Language.KOR, HistoryRepositoryImpl.parseStoredHistorySourceLang("KOR"))
+
+        val koreanBlock = TextBlock(lines = emptyList(), text = "안녕하세요", boundingBox = RectF())
+        val chineseBlock = TextBlock(lines = emptyList(), text = "你好世界", boundingBox = RectF())
+        val englishBlock = TextBlock(lines = emptyList(), text = "Hello!", boundingBox = RectF())
+        val dotsBlock = TextBlock(lines = emptyList(), text = "……！？", boundingBox = RectF())
+
+        assertEquals("KOR", HistoryRepositoryImpl.resolveHistorySourceLangForSave(null, listOf(koreanBlock)))
+        assertEquals("CHS", HistoryRepositoryImpl.resolveHistorySourceLangForSave(null, listOf(chineseBlock)))
+        assertEquals("ENG", HistoryRepositoryImpl.resolveHistorySourceLangForSave(null, listOf(englishBlock)))
+        assertEquals(
+            HistoryRepositoryImpl.HISTORY_SOURCE_LANG_AUTO,
+            HistoryRepositoryImpl.resolveHistorySourceLangForSave(null, listOf(dotsBlock))
+        )
     }
 
     @Test

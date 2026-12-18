@@ -125,7 +125,6 @@ fun TranslateScreen(
 
                 // 2. Language & Engine Selection Bar (Clean Symmetrical Card + Review Detection Toggle when starting fresh)
                 LanguageEngineSelectorBar(
-                    sourceLang = uiState.sourceLang,
                     targetLang = uiState.targetLang,
                     translatorType = uiState.translatorType,
                     isTranslating = progressState.isTranslating,
@@ -312,7 +311,6 @@ fun TranslateImageViewer(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LanguageEngineSelectorBar(
-    sourceLang: Language?,
     targetLang: Language,
     translatorType: TranslatorType,
     isTranslating: Boolean,

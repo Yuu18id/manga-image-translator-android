@@ -394,7 +394,7 @@ class BatchTranslationManager @Inject constructor(
             if (record != null && baseInpainted != null) {
                 currentEditingInpaintedBitmap = baseInpainted
                 currentEditingOriginalBitmap = record.originalBitmap ?: baseInpainted
-                editingPageSourceLang = record.item.sourceLang
+                editingPageSourceLang = null
                 editingPageTargetLang = record.item.targetLang
                 editingPageTranslatorType = record.item.translatorType
                 _uiState.update {
@@ -458,7 +458,7 @@ class BatchTranslationManager @Inject constructor(
         val pageIndex = _uiState.value.editingPageIndex
         val currentState = _uiState.value
         val activeSelection = TranslatorSelection(
-            sourceLang = editingPageSourceLang ?: currentState.sourceLang,
+            sourceLang = editingPageSourceLang,
             targetLang = editingPageTargetLang ?: currentState.targetLang,
             translatorType = editingPageTranslatorType ?: currentState.translatorType
         )

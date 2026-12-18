@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.colorspace.ColorSpace
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TranslationConfig
+import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.ui.translate.TranslateUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -147,5 +149,31 @@ class TranslateImageUseCaseTest {
         val completedState = errorCheckpointState.copy(translatedImage = dummyBmp, error = null)
         assertTrue(completedState.canFastRetranslate)
         assertFalse(completedState.hasRetryCheckpoint)
+    }
+
+    @Test
+    fun resolveAutoSourceConfig_resolvesCjkeFromOcrBlocksWhenAuto() {
+        val autoConfig = TranslationConfig(
+            translator = TranslatorConfig(targetLang = Language.IND, sourceLang = null)
+        )
+        val korBlock = TextBlock(lines = emptyList(), text = "안녕하세요", boundingBox = RectF(0f, 0f, 100f, 40f))
+        val chsBlock = TextBlock(lines = emptyList(), text = "这是中文漫画测试", boundingBox = RectF(0f, 0f, 100f, 40f))
+        val engBlock = TextBlock(lines = emptyList(), text = "Wait a second!", boundingBox = RectF(0f, 0f, 100f, 40f))
+        val jpnBlock = TextBlock(lines = emptyList(), text = "何だと！？", boundingBox = RectF(0f, 0f, 40f, 100f))
+        val dotsBlock = TextBlock(lines = emptyList(), text = "……", boundingBox = RectF(0f, 0f, 20f, 20f))
+
+        assertEquals(Language.KOR, TranslateImageUseCase.resolveAutoSourceConfig(autoConfig, listOf(korBlock)).translator.sourceLang)
+        assertEquals(Language.CHS, TranslateImageUseCase.resolveAutoSourceConfig(autoConfig, listOf(chsBlock)).translator.sourceLang)
+        assertEquals(Language.ENG, TranslateImageUseCase.resolveAutoSourceConfig(autoConfig, listOf(engBlock)).translator.sourceLang)
+        assertEquals(Language.JPN, TranslateImageUseCase.resolveAutoSourceConfig(autoConfig, listOf(jpnBlock)).translator.sourceLang)
+        assertNull(TranslateImageUseCase.resolveAutoSourceConfig(autoConfig, listOf(dotsBlock)).translator.sourceLang)
+
+        val explicitConfig = TranslationConfig(
+            translator = TranslatorConfig(targetLang = Language.IND, sourceLang = Language.CHT)
+        )
+        assertEquals(
+            Language.CHT,
+            TranslateImageUseCase.resolveAutoSourceConfig(explicitConfig, listOf(chsBlock)).translator.sourceLang
+        )
     }
 }

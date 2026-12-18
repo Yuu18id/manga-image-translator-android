@@ -117,17 +117,23 @@ class TranslateImageUseCase @Inject constructor(
             }
         }
 
+        internal fun resolveAutoSourceConfig(
+            config: TranslationConfig,
+            blocks: List<TextBlock>
+        ): TranslationConfig {
+            if (config.translator.sourceLang != null || blocks.isEmpty()) return config
+            val detected = languageDetector.detectSourceLanguage(blocks.map { it.text }) ?: return config
+            return config.copy(translator = config.translator.copy(sourceLang = detected))
+        }
+
         internal fun resolveReadingOrderRtl(sourceLang: Language?, blocks: List<TextBlock>): Boolean {
             if (sourceLang != null) {
                 return sourceLang in RTL_LANGUAGES
             }
-            val combinedText = blocks.joinToString(" ") { it.text }.trim()
-            if (combinedText.isNotEmpty()) {
-                when (languageDetector.detectScript(combinedText)) {
-                    Language.JPN, Language.CHS, Language.CHT -> return true
-                    Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE -> return false
-                    else -> Unit
-                }
+            when (languageDetector.detectSourceLanguage(blocks.map { it.text })) {
+                Language.JPN, Language.CHS, Language.CHT -> return true
+                Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE -> return false
+                else -> Unit
             }
             if (blocks.any { it.isVertical }) {
                 return true
@@ -217,24 +223,25 @@ class TranslateImageUseCase @Inject constructor(
     ): Flow<PipelineState> = flow {
         val startTime = System.currentTimeMillis()
         var currentStage = PipelineStage.TRANSLATION
+        val effectiveConfig = resolveAutoSourceConfig(config, sourceBlocks)
         Log.i(TAG, "==================================================")
         Log.i(TAG, "▶ RESUME TRANSLATION FROM CHECKPOINT (${sourceBlocks.size} OCR blocks)")
-        Log.i(TAG, "Translator: ${config.translator.translatorType}, Target: ${config.translator.targetLang}, Source: ${config.translator.sourceLang ?: "AUTO"}")
+        Log.i(TAG, "Translator: ${effectiveConfig.translator.translatorType}, Target: ${effectiveConfig.translator.targetLang}, Source: ${effectiveConfig.translator.sourceLang ?: "AUTO"}")
         Log.i(TAG, "==================================================")
 
         if (sourceBlocks.isEmpty()) {
-            emit(PipelineState.Completed(createEmptyResult(originalImage, config, startTime)))
+            emit(PipelineState.Completed(createEmptyResult(originalImage, effectiveConfig, startTime)))
             return@flow
         }
 
         try {
-            emit(PipelineState.Progress(currentStage, 0.45f, "Translating text via ${config.translator.translatorType.displayName}..."))
+            emit(PipelineState.Progress(currentStage, 0.45f, "Translating text via ${effectiveConfig.translator.translatorType.displayName}..."))
             val transStart = System.currentTimeMillis()
-            val translator = translatorFactory.getTranslator(config.translator.translatorType)
+            val translator = translatorFactory.getTranslator(effectiveConfig.translator.translatorType)
             val translatedBlocks = translationBlockProcessor.translateAndVerify(
                 blocks = sourceBlocks,
                 translator = translator,
-                config = config.translator,
+                config = effectiveConfig.translator,
                 clearCustomFontSize = clearCustomFontSize
             )
             Log.i(TAG, "✓ [RESUME TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
@@ -245,7 +252,7 @@ class TranslateImageUseCase @Inject constructor(
             val (finalImage, updatedBlocks) = textRenderer.renderWithUpdatedBlocks(
                 inpaintedImage,
                 translatedBlocks,
-                config.render
+                effectiveConfig.render
             )
             Log.i(TAG, "✓ [RESUME RENDERING] Completed in ${System.currentTimeMillis() - renderStart}ms")
 
@@ -256,7 +263,7 @@ class TranslateImageUseCase @Inject constructor(
                         originalImage = originalImage,
                         translatedImage = finalImage,
                         textBlocks = updatedBlocks,
-                        config = config,
+                        config = effectiveConfig,
                         timestamp = startTime,
                         processingTimeMs = totalTime,
                         inpaintedImage = inpaintedImage
@@ -302,7 +309,12 @@ class TranslateImageUseCase @Inject constructor(
             var mergedBlocks = ocrEngine.recognizeBlocks(image, initialBlocks, config.ocr)
             Log.i(TAG, "✓ [2/7 OCR] ${config.ocr.ocrType.displayName} recognized ${mergedBlocks.size} speech bubbles in ${System.currentTimeMillis() - ocrStart}ms")
 
-            val isRtl = resolveReadingOrderRtl(config.translator.sourceLang, mergedBlocks)
+            val effectiveConfig = resolveAutoSourceConfig(config, mergedBlocks)
+            if (config.translator.sourceLang == null) {
+                Log.i(TAG, "✓ [2/7 AUTO SOURCE] Resolved source language: ${effectiveConfig.translator.sourceLang ?: "AUTO"}")
+            }
+
+            val isRtl = resolveReadingOrderRtl(effectiveConfig.translator.sourceLang, mergedBlocks)
             mergedBlocks = readingOrderSorter.sort(mergedBlocks, isRtl = isRtl)
             val balancedBlocks = mergedBlocks.map { block ->
                 val balancedText = bracketBalancer.balance(block.text)
@@ -318,23 +330,23 @@ class TranslateImageUseCase @Inject constructor(
             // 4. Translation & Inpainting concurrently inside supervisorScope so a translation API
             // failure does NOT cancel inpainting — allowing instant Translation-only retry.
             currentStage = PipelineStage.TRANSLATION
-            emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${config.translator.translatorType.displayName}..."))
+            emit(PipelineState.Progress(currentStage, 0.65f, "Translating text via ${effectiveConfig.translator.translatorType.displayName}..."))
 
             val concurrentOutcome = runTranslationAndInpaintingConcurrently(
                 runTranslation = {
                     val transStart = System.currentTimeMillis()
-                    val translator = translatorFactory.getTranslator(config.translator.translatorType)
+                    val translator = translatorFactory.getTranslator(effectiveConfig.translator.translatorType)
                     translationBlockProcessor.translateAndVerify(
                         blocks = balancedBlocks,
                         translator = translator,
-                        config = config.translator,
+                        config = effectiveConfig.translator,
                         clearCustomFontSize = false
                     ).also {
                         Log.i(TAG, "✓ [4/7 TRANSLATION] API finished in ${System.currentTimeMillis() - transStart}ms")
                     }
                 },
                 runInpainting = {
-                    performInpainting(image, textlines, config.inpainter, isAsync = true)
+                    performInpainting(image, textlines, effectiveConfig.inpainter, isAsync = true)
                 },
                 onTranslationSucceeded = {
                     currentStage = PipelineStage.INPAINTING
@@ -384,7 +396,7 @@ class TranslateImageUseCase @Inject constructor(
             currentStage = PipelineStage.RENDERING
             emit(PipelineState.Progress(currentStage, 0.95f, "Rendering translated text..."))
             val renderStart = System.currentTimeMillis()
-            val (finalImage, updatedBlocks) = textRenderer.renderWithUpdatedBlocks(inpaintedImage, translatedBlocks, config.render)
+            val (finalImage, updatedBlocks) = textRenderer.renderWithUpdatedBlocks(inpaintedImage, translatedBlocks, effectiveConfig.render)
             Log.i(TAG, "✓ [7/7 RENDERING] Completed in ${System.currentTimeMillis() - renderStart}ms")
 
             // 8. Completed
@@ -400,7 +412,7 @@ class TranslateImageUseCase @Inject constructor(
                         originalImage = image,
                         translatedImage = finalImage,
                         textBlocks = updatedBlocks,
-                        config = config,
+                        config = effectiveConfig,
                         timestamp = startTime,
                         processingTimeMs = totalTime,
                         inpaintedImage = inpaintedImage

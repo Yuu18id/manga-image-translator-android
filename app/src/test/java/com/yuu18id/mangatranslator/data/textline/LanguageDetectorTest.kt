@@ -70,4 +70,14 @@ class LanguageDetectorTest {
         assertEquals(Language.KOR, detector.detectScript("한글漢字テスト".replace("テスト", "")))
         assertNull(detector.detectScript("「……！？」"))
     }
+
+    @Test
+    fun testDetectSourceLanguageHandlesCjkeDominanceAndResistsStrayOcrNoise() {
+        assertEquals(Language.JPN, detector.detectSourceLanguage(listOf("魔法少女まどか", "大丈夫だ")))
+        assertEquals(Language.JPN, detector.detectSourceLanguage(listOf("何だ")))
+        assertEquals(Language.KOR, detector.detectSourceLanguage(listOf("안녕하세요", "오늘도 좋은 하루 되세요 노")))
+        assertEquals(Language.CHS, detector.detectSourceLanguage(listOf("这是中文漫画的对话内容", "今天天气真好啊ノ")))
+        assertEquals(Language.ENG, detector.detectSourceLanguage(listOf("Wait a minute! What are you doing?", "ノ")))
+        assertNull(detector.detectSourceLanguage(listOf("……！？", "12345")))
+    }
 }

@@ -22,7 +22,7 @@ fun TranslationConfig.withTranslatorSelection(selection: TranslatorSelection): T
  */
 class TranslatorSelectionTracker(
     initialSelection: TranslatorSelection = TranslatorSelection(
-        sourceLang = Language.JPN,
+        sourceLang = null,
         targetLang = Language.ENG,
         translatorType = TranslatorType.NONE
     )

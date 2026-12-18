@@ -46,7 +46,7 @@ data class BatchPageItem(
 @Immutable
 data class BatchUiState(
     val pages: List<BatchPageItem> = emptyList(),
-    val sourceLang: Language? = Language.JPN,
+    val sourceLang: Language? = null,
     val targetLang: Language = Language.ENG,
     val translatorType: TranslatorType = TranslatorType.NONE,
     val isReviewModeEnabled: Boolean = false,

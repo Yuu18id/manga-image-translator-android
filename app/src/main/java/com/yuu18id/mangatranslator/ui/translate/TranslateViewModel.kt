@@ -56,7 +56,7 @@ data class TranslateUiState(
     val isShowingDetectionEditor: Boolean = false,
     val isShowingRenderEditor: Boolean = false,
     val pendingDetections: List<com.yuu18id.mangatranslator.domain.model.Quadrilateral> = emptyList(),
-    val sourceLang: Language? = Language.JPN,
+    val sourceLang: Language? = null,
     val targetLang: Language = Language.ENG,
     val translatorType: TranslatorType = TranslatorType.NONE,
     val error: String? = null,
@@ -205,7 +205,7 @@ class TranslateViewModel @Inject constructor(
                     }
                     _currentTextBlocks = sanitizedBlocks
                     val historySelection = selectionTracker.applyHistorySelection(
-                        sourceLang = record.item.sourceLang,
+                        sourceLang = null,
                         targetLang = record.item.targetLang,
                         translatorType = record.item.translatorType
                     )
