@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manga Translator Android — Open-Source Manga, Manhwa &amp; Webtoon Translator APK</title>
+  <meta name="description" content="Open-source Android app to translate Japanese manga, Korean manhwa, Chinese manhua, and English webtoons/comics using on-device ONNX Runtime OCR + AOT-GAN inpainting paired with Gemini, OpenAI, Claude, DeepL, Papago, Google Translate, or local Ollama." />
+  <meta name="keywords" content="manga translator android, manhwa translator apk, manhua translator, webtoon translator open source, offline manga ocr android, onnx runtime android, hayai ocr, aot-gan inpainting, gemini manga translator, ollama comic translator" />
+  <link rel="canonical" href="https://yuu18id.github.io/manga-image-translator-android/" />
+  <link rel="icon" type="image/png" href="assets/app_icon.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Manga Translator Android — On-Device AI Manga &amp; Manhwa Translator" />
+  <meta property="og:description" content="Translate Japanese manga, Korean manhwa, Chinese manhua, and English comics on Android with local ONNX OCR &amp; AOT-GAN inpainting, interactive bubble/typeset editors, and batch folder support." />
+  <meta property="og:url" content="https://yuu18id.github.io/manga-image-translator-android/" />
+  <meta property="og:image" content="https://yuu18id.github.io/manga-image-translator-android/assets/after_translate.png" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Manga Translator Android — Open-Source Comic Translator APK" />
+  <meta name="twitter:description" content="On-device CJKE comic detection, Hayai OCR v2.7, and AOT-GAN inpainting for Android 8.0+ paired with your choice of translation APIs or Ollama." />
+  <meta name="twitter:image" content="https://yuu18id.github.io/manga-image-translator-android/assets/after_translate.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script>document.documentElement.classList.add("has-js");</script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Manga Translator Android",
+    "operatingSystem": "Android 8.0+",
+    "applicationCategory": "UtilitiesApplication",
+    "softwareVersion": "1.2.2",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "url": "https://github.com/Yuu18id/manga-image-translator-android",
+    "downloadUrl": "https://github.com/Yuu18id/manga-image-translator-android/releases/latest",
+    "screenshot": "https://yuu18id.github.io/manga-image-translator-android/assets/after_translate.png",
+    "author": {
+      "@type": "Person",
+      "name": "Yuu18id",
+      "url": "https://github.com/Yuu18id"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #ffffff;
+      --tray: #f3f5f8;
+      --ink: #121316;
+      --ink-soft: #4c5564;
+      --rule: #d5dce6;
+      --cobalt: #0f6ce8;
+      --cobalt-hover: #0b59c4;
+      --link: #0b59c4;
+      --frame-bg: #121419;
+      --btn-edge: #121316;
+      --panel-edge: #121316;
+      --font-display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #121419;
+        --tray: #1a1d24;
+        --ink: #eef1f6;
+        --ink-soft: #9ca6b7;
+        --rule: #2a303c;
+        --cobalt: #0f6ce8;
+        --cobalt-hover: #257df0;
+        --link: #7cb2ff;
+        --frame-bg: #0b0d11;
+        --btn-edge: #072959;
+        --panel-edge: #2f3746;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 16px;
+      line-height: 1.62;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--link);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--cobalt);
+      outline-offset: 3px;
+    }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top bar */
+    .topbar {
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 68px;
+      flex-wrap: wrap;
+      padding: 12px 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand:hover {
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .lang-picker {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .lang-toggle {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 6px 10px;
+      background: var(--tray);
+      color: var(--ink);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      font-family: var(--font-body);
+      font-size: 0.86rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .lang-toggle:hover {
+      border-color: var(--ink);
+    }
+
+    .lang-toggle svg {
+      transition: transform 140ms ease;
+    }
+
+    .lang-picker.is-open .lang-toggle svg {
+      transform: rotate(180deg);
+    }
+
+    .lang-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 0.9rem;
+    }
+
+    .lang-nav a {
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+
+    .lang-nav a:hover {
+      color: var(--ink);
+    }
+
+    /* Hero: asymmetric two-column spread */
+    .hero {
+      padding: clamp(36px, 6vw, 72px) 0 clamp(44px, 7vw, 76px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+      gap: clamp(28px, 5vw, 56px);
+      align-items: center;
+    }
+
+    .hero-copy h1 {
+      margin: 0 0 16px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(2.1rem, 4.1vw, 3.15rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+
+    .hero-copy p {
+      margin: 0 0 24px;
+      max-width: 52ch;
+      color: var(--ink-soft);
+      font-size: 1.04rem;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .btn-download {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 22px;
+      background: var(--cobalt);
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 0.96rem;
+      border: 2px solid var(--btn-edge);
+      border-radius: 6px;
+      box-shadow: 2px 2px 0 var(--btn-edge);
+      transition: transform 120ms ease, background-color 120ms ease;
+    }
+
+    .btn-download:hover {
+      background: var(--cobalt-hover);
+      text-decoration: none;
+      transform: translate(-1px, -1px);
+    }
+
+    .btn-download:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 var(--btn-edge);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 18px;
+      background: transparent;
+      color: var(--ink);
+      font-weight: 500;
+      font-size: 0.95rem;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--ink);
+      text-decoration: none;
+    }
+
+    .release-note {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+    }
+
+    /* Interactive comic spread comparison */
+    .compare-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .compare-panel {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 720 / 346;
+      border: 2px solid var(--panel-edge);
+      border-radius: 2px;
+      overflow: hidden;
+      background: #ffffff;
+      user-select: none;
+      cursor: ew-resize;
+      --split: 46%;
+    }
+
+    .compare-panel img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      display: block;
+    }
+
+    .compare-raw {
+      clip-path: inset(0 calc(100% - var(--split)) 0 0);
+    }
+
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--split);
+      width: 2px;
+      background: var(--cobalt);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+      transform: translateX(-1px);
+      pointer-events: none;
+    }
+
+    .compare-knob {
+      position: absolute;
+      top: 50%;
+      left: var(--split);
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--cobalt);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      cursor: ew-resize;
+    }
+
+    .compare-knob::before,
+    .compare-knob::after {
+      content: "";
+      display: block;
+      width: 0;
+      height: 0;
+      border-style: solid;
+    }
+
+    .compare-knob::before {
+      border-width: 5px 6px 5px 0;
+      border-color: transparent #ffffff transparent transparent;
+      margin-right: 3px;
+    }
+
+    .compare-knob::after {
+      border-width: 5px 0 5px 6px;
+      border-color: transparent transparent transparent #ffffff;
+    }
+
+    .compare-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+    }
+
+    .compare-controls {
+      display: inline-flex;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .compare-btn {
+      appearance: none;
+      border: 0;
+      border-right: 1px solid var(--rule);
+      background: transparent;
+      color: var(--ink-soft);
+      font-family: var(--font-body);
+      font-size: 0.84rem;
+      font-weight: 500;
+      padding: 5px 11px;
+      cursor: pointer;
+    }
+
+    .compare-btn:last-child {
+      border-right: 0;
+    }
+
+    .compare-btn[aria-pressed="true"] {
+      background: var(--tray);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .compare-btn:focus-visible {
+      outline-offset: -3px;
+    }
+
+    /* Section spacing & headings */
+    .section-block {
+      border-top: 1px solid var(--rule);
+      padding: clamp(44px, 6vw, 72px) 0;
+    }
+
+    .section-heading {
+      margin: 0 0 12px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(1.55rem, 2.7vw, 2.05rem);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+
+    .section-lead {
+      margin: 0 0 32px;
+      max-width: 62ch;
+      color: var(--ink-soft);
+    }
+
+    /* Interactive App Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(260px, 320px);
+      gap: clamp(28px, 5vw, 60px);
+      align-items: start;
+    }
+
+    .workspace-tabs {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--rule);
+    }
+
+    .workspace-tab {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--rule);
+      border-left: 3px solid transparent;
+      padding: 20px 18px;
+      cursor: pointer;
+      color: var(--ink);
+      font-family: var(--font-body);
+    }
+
+    .workspace-tab:hover {
+      background: var(--tray);
+    }
+
+    .workspace-tab[aria-selected="true"] {
+      background: var(--tray);
+      border-left-color: var(--cobalt);
+    }
+
+    .workspace-tab h3 {
+      margin: 0 0 6px;
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .workspace-tab p {
+      margin: 0;
+      max-width: 58ch;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+
+    .device-stage {
+      background: var(--tray);
+      padding: 20px;
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 276px;
+      aspect-ratio: 720 / 1466;
+      background: var(--frame-bg);
+      border-radius: 22px;
+      overflow: hidden;
+      border: 3px solid var(--ink);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+    }
+
+    .phone-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .device-caption {
+      margin: 0;
+      text-align: center;
+      font-size: 0.86rem;
+      color: var(--ink-soft);
+      max-width: 30ch;
+    }
+
+    /* Technical specification ledger */
+    .spec-list {
+      border-top: 1px solid var(--rule);
+    }
+
+    .spec-row {
+      display: grid;
+      grid-template-columns: minmax(190px, 270px) minmax(0, 1fr);
+      gap: 12px 32px;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--rule);
+      align-items: baseline;
+    }
+
+    .spec-name {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 1.05rem;
+      color: var(--ink);
+    }
+
+    .spec-detail {
+      margin: 0;
+      max-width: 66ch;
+      color: var(--ink-soft);
+      font-size: 0.96rem;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--tray);
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    /* Footer */
+    .site-footer {
+      border-top: 1px solid var(--rule);
+      padding: 28px 0 44px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.9rem;
+      color: var(--ink-soft);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    @media (max-width: 840px) {
+      .hero {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .device-stage {
+        order: -1;
+      }
+
+      .spec-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .wrap {
+        padding: 0 16px;
+      }
+
+      .topbar-inner {
+        flex-wrap: nowrap;
+        min-height: 60px;
+        gap: 10px;
+      }
+
+      .brand {
+        min-width: 0;
+        gap: 9px;
+        font-size: clamp(0.9rem, 3.6vw, 1rem);
+      }
+
+      .brand img {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+      }
+
+      .brand span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      html.has-js .lang-toggle {
+        display: inline-flex;
+      }
+
+      html.has-js .lang-nav {
+        display: none;
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 196px;
+        flex-direction: column;
+        align-items: stretch;
+        flex-wrap: nowrap;
+        gap: 0;
+        padding: 6px 0;
+        background: var(--paper);
+        border: 1.5px solid var(--panel-edge);
+        border-radius: 8px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+        z-index: 40;
+      }
+
+      html.has-js .lang-picker.is-open .lang-nav {
+        display: flex;
+      }
+
+      html.has-js .lang-nav a {
+        display: block;
+        padding: 11px 16px;
+        color: var(--ink);
+        font-size: 0.94rem;
+      }
+
+      html.has-js .lang-nav a:hover {
+        background: var(--tray);
+        text-decoration: none;
+      }
+
+      html.has-js .lang-nav a:focus-visible {
+        outline-offset: -3px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      .btn-download,
+      .lang-toggle svg {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="https://github.com/Yuu18id/manga-image-translator-android">
+        <img src="assets/app_icon.png" alt="Manga Translator Android icon" />
+        <span>Manga Translator Android</span>
+      </a>
+      <div class="lang-picker" id="langPicker">
+        <button
+          type="button"
+          class="lang-toggle"
+          id="langToggle"
+          aria-expanded="false"
+          aria-controls="langMenu"
+          aria-label="Choose documentation language"
+        >
+          <span>Lang</span>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M3.5 5.25L7 8.75L10.5 5.25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <nav class="lang-nav" id="langMenu" aria-label="Documentation languages">
+          <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/README.md">English</a>
+          <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/README.id.md">Bahasa Indonesia</a>
+          <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/README.ko.md">한국어</a>
+          <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/README.zh.md">简体中文</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">On-device manga and comic translation for Android.</h1>
+        <p>
+          Detects speech bubbles, runs offline CJKE OCR, erases original text with AOT-GAN inpainting, and renders new dialogue directly on your phone. Pair the local vision pipeline with cloud LLMs, machine translation, or local Ollama.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-download" href="https://github.com/Yuu18id/manga-image-translator-android/releases/latest">Download APK (v1.2.2)</a>
+          <a class="btn-secondary" href="https://github.com/Yuu18id/manga-image-translator-android">Source on GitHub</a>
+        </div>
+        <p class="release-note">Requires Android 8.0 or newer, released under GNU GPL v3.0.</p>
+      </div>
+
+      <div class="compare-wrap">
+        <div
+          class="compare-panel"
+          id="comparePanel"
+          role="slider"
+          tabindex="0"
+          aria-label="Drag to compare raw Japanese manga and translated English output"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="46"
+        >
+          <img src="assets/after_translate.png" alt="Translated comic page with cleaned dialogue bubbles and English text" width="720" height="346" />
+          <img class="compare-raw" src="assets/before_translate.png" alt="Original raw Japanese manga page" width="720" height="346" />
+          <div class="compare-divider" aria-hidden="true"></div>
+          <div class="compare-knob" aria-hidden="true"></div>
+        </div>
+        <div class="compare-bar">
+          <span>Drag across the panel to compare original Japanese and rendered output.</span>
+          <div class="compare-controls" role="group" aria-label="Comparison view presets">
+            <button type="button" class="compare-btn" data-split="100" aria-pressed="false">Raw</button>
+            <button type="button" class="compare-btn" data-split="46" aria-pressed="true">Split</button>
+            <button type="button" class="compare-btn" data-split="0" aria-pressed="false">Translated</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block" aria-labelledby="workspace-heading">
+      <h2 class="section-heading" id="workspace-heading">Inspect boxes, fix lettering, and queue folders</h2>
+      <p class="section-lead">
+        Automatic passes finish most pages cleanly. Whenever angled sound effects or crowded spreads need attention, two canvas editors and a batch queue sit directly inside the app.
+      </p>
+
+      <div class="workspace">
+        <div class="workspace-tabs" role="tablist" aria-label="Application screens">
+          <button
+            type="button"
+            class="workspace-tab"
+            role="tab"
+            id="tab-review"
+            aria-selected="true"
+            aria-controls="screen-preview"
+            data-img="assets/review_text_bubbles.png"
+            data-alt="Bubble detection review editor on Android showing detected cyan boxes around vertical Japanese dialogue"
+            data-caption="Review Text Bubbles before running OCR."
+          >
+            <h3>Bubble review before OCR</h3>
+            <p>Add missed boxes, drag corner handles, rotate angled balloons, or drop sound effects before text recognition and translation run.</p>
+          </button>
+
+          <button
+            type="button"
+            class="workspace-tab"
+            role="tab"
+            id="tab-typeset"
+            aria-selected="false"
+            aria-controls="screen-preview"
+            data-img="assets/edit_text_bubbles.png"
+            data-alt="Typeset editor on Android with font sizing, alignment, color, and brush touch-up controls"
+            data-caption="Customize Comic Text over cleaned AOT-GAN artwork."
+          >
+            <h3>Typeset and inpaint touch-up</h3>
+            <p>Rewrite dialogue, switch between Sans-Serif, bundled Mango, or imported <code>.ttf</code>/<code>.otf</code> fonts, sample colors from the artwork, and brush over leftover strokes with Clean or Restore.</p>
+          </button>
+
+          <button
+            type="button"
+            class="workspace-tab"
+            role="tab"
+            id="tab-batch"
+            aria-selected="false"
+            aria-controls="screen-preview"
+            data-img="assets/batch_translate.png"
+            data-alt="Batch Translate queue screen on Android showing page order and selected provider"
+            data-caption="Batch Translate queued pages with natural filename sorting."
+          >
+            <h3>Batch chapter queues</h3>
+            <p>Import chapter folders through Android SAF with natural page ordering and foreground notifications. OCR and inpainted frames are checkpointed so switching translation engines skips re-running vision models.</p>
+          </button>
+        </div>
+
+        <div class="device-stage" id="screen-preview" role="tabpanel" aria-labelledby="tab-review">
+          <div class="phone-frame">
+            <img
+              id="deviceScreenImg"
+              src="assets/review_text_bubbles.png"
+              alt="Bubble detection review editor on Android showing detected cyan boxes around vertical Japanese dialogue"
+              width="720"
+              height="1466"
+            />
+          </div>
+          <p class="device-caption" id="deviceScreenCaption">Review Text Bubbles before running OCR.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block" aria-labelledby="specs-heading">
+      <h2 class="section-heading" id="specs-heading">Pipeline and supported backends</h2>
+      <p class="section-lead">
+        All computer vision stages run locally on CPU through ONNX Runtime Mobile and OpenCV, separated from network translation providers.
+      </p>
+
+      <div class="spec-list">
+        <div class="spec-row">
+          <div class="spec-name">Detection and webtoon tiling</div>
+          <p class="spec-detail">Uses <code>ogkalu RT-DETR-v2 (INT8)</code> to classify <code>bubble</code>, <code>text_bubble</code>, and <code>text_free</code> regions, applying vertical sliding windows for tall webtoon strips.</p>
+        </div>
+        <div class="spec-row">
+          <div class="spec-name">CJKE OCR and reading order</div>
+          <p class="spec-detail">Runs <code>Hayai OCR v2.7 Supernova (INT8)</code> with piecewise neighbor seam clamping so touching speech balloons do not bleed together, then classifies dominant <code>JPN</code>, <code>KOR</code>, <code>CHS</code>, or <code>ENG</code> script to set RTL manga or LTR manhwa sorting automatically.</p>
+        </div>
+        <div class="spec-row">
+          <div class="spec-name">Mask extraction and AOT-GAN</div>
+          <p class="spec-detail">Extracts clean text strokes with local thresholding inside uniform bubbles, switching to cached ROI <code>comic_text_mask.onnx</code> segmentation over screentones and full-color artwork before <code>aot_inpainter.onnx</code> fills the background.</p>
+        </div>
+        <div class="spec-row">
+          <div class="spec-name">Translation providers</div>
+          <p class="spec-detail">Supports Gemini, OpenAI, Claude, Groq, DeepSeek, GLM, OpenRouter, DeepL, Naver Papago, Google Translate, <code>None</code> preview mode, and local Ollama or custom OpenAI-compatible endpoints with verified API key status and searchable model catalogs.</p>
+        </div>
+        <div class="spec-row">
+          <div class="spec-name">Direct updates with Obtainium</div>
+          <p class="spec-detail">Paste <code>https://github.com/Yuu18id/manga-image-translator-android</code> into <a href="https://obtainium.imranr.dev/">Obtainium</a> to track GitHub Releases on your device without manual sideload checks.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>Licensed under GNU GPL v3.0 by Yuu18id</span>
+      <nav class="footer-links" aria-label="Project resources">
+        <a href="https://github.com/Yuu18id/manga-image-translator-android/releases/latest">Releases</a>
+        <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/README.md">Documentation</a>
+        <a href="https://github.com/Yuu18id/manga-image-translator-android/blob/main/THIRD_PARTY_NOTICES.md">Third-Party Notices</a>
+        <a href="https://github.com/Yuu18id/manga-image-translator-android/issues">Issues</a>
+      </nav>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var langPicker = document.getElementById("langPicker");
+      var langToggle = document.getElementById("langToggle");
+
+      function setLangOpen(open) {
+        if (!langPicker || !langToggle) return;
+        langPicker.classList.toggle("is-open", open);
+        langToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+
+      if (langToggle && langPicker) {
+        langToggle.addEventListener("click", function (e) {
+          e.stopPropagation();
+          setLangOpen(!langPicker.classList.contains("is-open"));
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!langPicker.contains(e.target)) {
+            setLangOpen(false);
+          }
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && langPicker.classList.contains("is-open")) {
+            setLangOpen(false);
+            langToggle.focus();
+          }
+        });
+
+        window.addEventListener("resize", function () {
+          if (window.innerWidth > 760 && langPicker.classList.contains("is-open")) {
+            setLangOpen(false);
+          }
+        });
+      }
+
+      var panel = document.getElementById("comparePanel");
+      var presetButtons = document.querySelectorAll(".compare-btn");
+      var currentSplit = 46;
+      var dragging = false;
+
+      function setSplit(percent) {
+        var clamped = Math.max(0, Math.min(100, Math.round(percent)));
+        currentSplit = clamped;
+        panel.style.setProperty("--split", clamped + "%");
+        panel.setAttribute("aria-valuenow", String(clamped));
+        presetButtons.forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.dataset.split === String(clamped) ? "true" : "false");
+        });
+      }
+
+      function updateFromClientX(clientX) {
+        var rect = panel.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        setSplit(((clientX - rect.left) / rect.width) * 100);
+      }
+
+      panel.addEventListener("pointerdown", function (e) {
+        dragging = true;
+        panel.setPointerCapture(e.pointerId);
+        updateFromClientX(e.clientX);
+      });
+
+      panel.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        updateFromClientX(e.clientX);
+      });
+
+      panel.addEventListener("pointerup", function () {
+        dragging = false;
+      });
+
+      panel.addEventListener("pointercancel", function () {
+        dragging = false;
+      });
+
+      panel.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setSplit(currentSplit - 5);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setSplit(currentSplit + 5);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          setSplit(0);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          setSplit(100);
+        }
+      });
+
+      presetButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          setSplit(Number(btn.dataset.split));
+        });
+      });
+
+      var tabs = document.querySelectorAll(".workspace-tab");
+      var screenImg = document.getElementById("deviceScreenImg");
+      var screenCaption = document.getElementById("deviceScreenCaption");
+      var tabPanel = document.getElementById("screen-preview");
+
+      function activateTab(tab) {
+        tabs.forEach(function (t) {
+          t.setAttribute("aria-selected", "false");
+        });
+        tab.setAttribute("aria-selected", "true");
+        tabPanel.setAttribute("aria-labelledby", tab.id);
+        screenImg.src = tab.dataset.img;
+        screenImg.alt = tab.dataset.alt;
+        screenCaption.textContent = tab.dataset.caption;
+      }
+
+      tabs.forEach(function (tab, index) {
+        tab.addEventListener("click", function () {
+          activateTab(tab);
+        });
+        tab.addEventListener("keydown", function (e) {
+          if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+            e.preventDefault();
+            var next = tabs[(index + 1) % tabs.length];
+            activateTab(next);
+            next.focus();
+          } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            var prev = tabs[(index - 1 + tabs.length) % tabs.length];
+            activateTab(prev);
+            prev.focus();
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

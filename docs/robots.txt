@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://yuu18id.github.io/manga-image-translator-android/sitemap.xml
