@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -57,10 +58,12 @@ import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTouchUpHelper
 import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
+import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
+import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import dagger.hilt.android.EntryPointAccessors
@@ -68,6 +71,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -76,10 +80,28 @@ import kotlin.math.sqrt
 
 private const val MAX_MANUAL_FONT_SIZE = 160f
 
+private val EDITOR_CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
+
 enum class ColorEditTarget {
     TEXT,
     BACKGROUND,
     OUTLINE
+}
+
+private enum class TypesetInspectorTab {
+    TEXT,
+    STYLE,
+    SPACING
+}
+
+private fun isBlockEffectiveVertical(
+    block: EditableRenderBlock,
+    languageDetector: LanguageDetector
+): Boolean {
+    if (!block.isVertical) return false
+    val textToRender = TextPostProcessor.processText(block.translatedText, block.originalText)
+    val effectiveLang = block.language ?: languageDetector.detectScript(textToRender) ?: Language.ENG
+    return effectiveLang in EDITOR_CJK_LANGUAGES
 }
 
 fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
@@ -96,7 +118,7 @@ fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
     val areaEstimate = sqrt(charArea * 0.70f)
     if (TextLayoutEngine.isCharacterWrapFont(block.customFontFamily, block.customImportedFontId)) {
         val explicitLines = TextLayoutEngine.splitExplicitLines(text)
-        val heightCap = maxAllowedHeight / (explicitLines.size * TextLayoutEngine.LINE_HEIGHT_MULTIPLIER)
+        val heightCap = maxAllowedHeight / (explicitLines.size * block.effectiveLineSpacingMultiplier())
         return min(areaEstimate, heightCap).coerceIn(8f, MAX_MANUAL_FONT_SIZE)
     }
     return areaEstimate.coerceIn(10f, 42f)
@@ -136,6 +158,13 @@ fun RenderEditorDialog(
     var eyedropperTarget by remember { mutableStateOf(ColorEditTarget.TEXT) }
     var eyedropperSampledColor by remember { mutableStateOf<Int?>(null) }
     var showOriginalImage by remember { mutableStateOf(false) }
+    var activeInspectorTab by remember { mutableStateOf(TypesetInspectorTab.TEXT) }
+    var activeTypoAdjustBlockId by remember { mutableStateOf<Int?>(null) }
+    val inspectorLanguageDetector = remember { LanguageDetector() }
+
+    LaunchedEffect(selectedBlockId, activeInspectorTab) {
+        activeTypoAdjustBlockId = null
+    }
 
     val initialRawInpainted = remember(inpaintedBitmap) { inpaintedBitmap.asAndroidBitmap() }
     val originalRawBitmap = remember(originalBitmap) { originalBitmap?.asAndroidBitmap() }
@@ -753,269 +782,383 @@ fun RenderEditorDialog(
 
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                                    // Row 2: Font Family Dropdown & Font Style (Bold, Italic)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        FontFamilyDropdown(
-                                            selectedFontFamily = selectedBlock.customFontFamily,
-                                            selectedImportedFontId = selectedBlock.customImportedFontId,
-                                            fontManager = fontManager,
-                                            onFontSelected = { family, importedId ->
-                                                val updated = selectedBlock.copy(
-                                                    customFontFamily = family,
-                                                    customImportedFontId = importedId
-                                                )
-                                                blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                            },
-                                            onFontImportFeedback = { message ->
-                                                coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar(message)
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                    TypesetInspectorTabBar(
+                                        selectedTab = activeInspectorTab,
+                                        onSelectTab = { activeInspectorTab = it }
+                                    )
 
-                                        FontStyleTogglePill(
-                                            fontStyle = selectedBlock.customFontStyle,
-                                            onStyleChanged = { newStyle ->
-                                                val updated = selectedBlock.copy(customFontStyle = newStyle)
-                                                blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                            }
-                                        )
+                                    val isSelectedVertical = remember(selectedBlock) {
+                                        isBlockEffectiveVertical(selectedBlock, inspectorLanguageDetector)
+                                    }
+                                    val applySelectedEdit: (EditableRenderBlock.() -> EditableRenderBlock) -> Unit = { transform ->
+                                        val updated = selectedBlock.transform()
+                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
                                     }
 
-                                    // Row 3: Font Size Stepper, Text Case (Uppercase/Lowercase) & Text Alignment
-                                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                        Row(
-                                            modifier = Modifier
-                                                .horizontalScroll(rememberScrollState())
-                                                .widthIn(min = maxWidth),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            // Font Size Stepper Pill
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                                ) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            val cur = computeEffectiveFontSize(selectedBlock)
-                                                            val updated = selectedBlock.copy(customFontSize = (cur - 2f).coerceAtLeast(8f))
-                                                            blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                        },
-                                                        modifier = Modifier.size(32.dp)
-                                                    ) {
-                                                        Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
-                                                    }
-
-                                                    Text(
-                                                        text = "${computeEffectiveFontSize(selectedBlock).toInt()} pt",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                                    )
-
-                                                    IconButton(
-                                                        onClick = {
-                                                            val cur = computeEffectiveFontSize(selectedBlock)
-                                                            val updated = selectedBlock.copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE))
-                                                            blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                        },
-                                                        modifier = Modifier.size(32.dp)
-                                                    ) {
-                                                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                            }
-
+                                    when (activeInspectorTab) {
+                                        TypesetInspectorTab.TEXT -> {
+                                            // Text Row A: Font Family Dropdown, Font Style (B/I) & Text Case (AA/aa)
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.padding(start = 6.dp)
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                FontFamilyDropdown(
+                                                    selectedFontFamily = selectedBlock.customFontFamily,
+                                                    selectedImportedFontId = selectedBlock.customImportedFontId,
+                                                    fontManager = fontManager,
+                                                    onFontSelected = { family, importedId ->
+                                                        applySelectedEdit {
+                                                            copy(
+                                                                customFontFamily = family,
+                                                                customImportedFontId = importedId
+                                                            )
+                                                        }
+                                                    },
+                                                    onFontImportFeedback = { message ->
+                                                        coroutineScope.launch {
+                                                            snackbarHostState.showSnackbar(message)
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+
+                                                FontStyleTogglePill(
+                                                    fontStyle = selectedBlock.customFontStyle,
+                                                    onStyleChanged = { newStyle ->
+                                                        applySelectedEdit { copy(customFontStyle = newStyle) }
+                                                    }
+                                                )
+
                                                 TextCaseTogglePill(
                                                     isUppercase = selectedBlock.isAllUppercase(),
                                                     isLowercase = selectedBlock.isAllLowercase(),
                                                     enabled = selectedBlock.translatedText.isNotBlank(),
-                                                    onUppercase = {
-                                                        val updated = selectedBlock.withUppercase()
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    },
-                                                    onLowercase = {
-                                                        val updated = selectedBlock.withLowercase()
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    }
-                                                )
-
-                                                TextAlignmentTogglePill(
-                                                    alignment = selectedBlock.customAlignment ?: TextAlignment.CENTER,
-                                                    onAlignmentChanged = { align ->
-                                                        val updated = selectedBlock.copy(customAlignment = align)
-                                                        blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                                    }
+                                                    onUppercase = { applySelectedEdit { withUppercase() } },
+                                                    onLowercase = { applySelectedEdit { withLowercase() } }
                                                 )
                                             }
-                                        }
-                                    }
 
-                                    // Row 4: Text Color + Eyedropper, Background Fill & Outline Toggle + Color
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.weight(1.10f)
-                                        ) {
-                                            val effectiveColorInt = selectedBlock.getEffectiveTextColor()
-                                            val isCustomColor = selectedBlock.customTextColor != null
-
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 36.dp)
-                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                                            ) {
+                                            // Text Row B: Font Size Stepper, Text Alignment & Hyphen Word-Wrap Toggle
+                                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                                 Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.Center,
                                                     modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .clickable {
-                                                            colorEditTarget = ColorEditTarget.TEXT
-                                                            showColorPicker = true
+                                                        .horizontalScroll(rememberScrollState())
+                                                        .widthIn(min = maxWidth),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        ) {
+                                                            IconButton(
+                                                                onClick = {
+                                                                    val cur = computeEffectiveFontSize(selectedBlock)
+                                                                    applySelectedEdit { copy(customFontSize = (cur - 2f).coerceAtLeast(8f)) }
+                                                                },
+                                                                modifier = Modifier.size(32.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
+                                                            }
+
+                                                            Text(
+                                                                text = "${computeEffectiveFontSize(selectedBlock).toInt()} pt",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                                            )
+
+                                                            IconButton(
+                                                                onClick = {
+                                                                    val cur = computeEffectiveFontSize(selectedBlock)
+                                                                    applySelectedEdit { copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE)) }
+                                                                },
+                                                                modifier = Modifier.size(32.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
+                                                            }
                                                         }
-                                                        .padding(horizontal = 5.dp, vertical = 6.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(14.dp)
-                                                            .background(Color(effectiveColorInt), CircleShape)
-                                                            .border(
-                                                                width = 1.dp,
-                                                                color = MaterialTheme.colorScheme.outline,
-                                                                shape = CircleShape
-                                                            )
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = stringResource(R.string.typeset_color_text_short),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-
-                                                VerticalDivider(
-                                                    modifier = Modifier.height(18.dp),
-                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                                )
-
-                                                IconButton(
-                                                    onClick = {
-                                                        eyedropperTarget = ColorEditTarget.TEXT
-                                                        eyedropperSampledColor = null
-                                                        isEyedropperActive = true
-                                                        showColorPicker = false
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Colorize,
-                                                        contentDescription = stringResource(R.string.typeset_color_pick_from_image),
-                                                        tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.weight(0.74f)
-                                        ) {
-                                            val bgColorInt = selectedBlock.customBgColor
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 36.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        colorEditTarget = ColorEditTarget.BACKGROUND
-                                                        showColorPicker = true
                                                     }
-                                                    .padding(horizontal = 5.dp, vertical = 6.dp)
-                                            ) {
-                                                if (bgColorInt != null) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(14.dp)
-                                                            .background(Color(bgColorInt), CircleShape)
-                                                            .border(
-                                                                width = 1.dp,
-                                                                color = MaterialTheme.colorScheme.outline,
-                                                                shape = CircleShape
-                                                            )
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Default.FormatColorReset,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
+
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.padding(start = 6.dp)
+                                                    ) {
+                                                        TextAlignmentTogglePill(
+                                                            alignment = selectedBlock.customAlignment ?: TextAlignment.CENTER,
+                                                            onAlignmentChanged = { align ->
+                                                                applySelectedEdit { copy(customAlignment = align) }
+                                                            }
+                                                        )
+
+                                                        HyphenWrapTogglePill(
+                                                            isEnabled = selectedBlock.isHyphenWrapEffective(),
+                                                            enabled = !isSelectedVertical,
+                                                            onToggle = {
+                                                                val next = !selectedBlock.isHyphenWrapEffective()
+                                                                applySelectedEdit { copy(customHyphenWrap = next) }
+                                                            }
+                                                        )
+                                                    }
                                                 }
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = stringResource(R.string.typeset_bg_fill_short),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
                                             }
                                         }
 
-                                        OutlineTogglePill(
-                                            isEnabled = selectedBlock.isOutlineEnabled,
-                                            effectiveOutlineColor = selectedBlock.getEffectiveStrokeColor(),
-                                            hasCustomColor = selectedBlock.customOutlineColor != null,
-                                            onToggle = {
-                                                val updated = selectedBlock.copy(
-                                                    isOutlineEnabled = !selectedBlock.isOutlineEnabled
+                                        TypesetInspectorTab.STYLE -> {
+                                            // Style Row A: Text Color + Eyedropper, Background Fill & Outline Toggle + Color
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.surface,
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier.weight(1.10f)
+                                                ) {
+                                                    val effectiveColorInt = selectedBlock.getEffectiveTextColor()
+                                                    val isCustomColor = selectedBlock.customTextColor != null
+
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(min = 36.dp)
+                                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.Center,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .clickable {
+                                                                    colorEditTarget = ColorEditTarget.TEXT
+                                                                    showColorPicker = true
+                                                                }
+                                                                .padding(horizontal = 5.dp, vertical = 6.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(14.dp)
+                                                                    .background(Color(effectiveColorInt), CircleShape)
+                                                                    .border(
+                                                                        width = 1.dp,
+                                                                        color = MaterialTheme.colorScheme.outline,
+                                                                        shape = CircleShape
+                                                                    )
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text(
+                                                                text = stringResource(R.string.typeset_color_text_short),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+
+                                                        VerticalDivider(
+                                                            modifier = Modifier.height(18.dp),
+                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                        )
+
+                                                        IconButton(
+                                                            onClick = {
+                                                                eyedropperTarget = ColorEditTarget.TEXT
+                                                                eyedropperSampledColor = null
+                                                                isEyedropperActive = true
+                                                                showColorPicker = false
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Colorize,
+                                                                contentDescription = stringResource(R.string.typeset_color_pick_from_image),
+                                                                tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.surface,
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier.weight(0.74f)
+                                                ) {
+                                                    val bgColorInt = selectedBlock.customBgColor
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(min = 36.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .clickable {
+                                                                colorEditTarget = ColorEditTarget.BACKGROUND
+                                                                showColorPicker = true
+                                                            }
+                                                            .padding(horizontal = 5.dp, vertical = 6.dp)
+                                                    ) {
+                                                        if (bgColorInt != null) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(14.dp)
+                                                                    .background(Color(bgColorInt), CircleShape)
+                                                                    .border(
+                                                                        width = 1.dp,
+                                                                        color = MaterialTheme.colorScheme.outline,
+                                                                        shape = CircleShape
+                                                                    )
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                imageVector = Icons.Default.FormatColorReset,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = stringResource(R.string.typeset_bg_fill_short),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+
+                                                OutlineTogglePill(
+                                                    isEnabled = selectedBlock.isOutlineEnabled,
+                                                    effectiveOutlineColor = selectedBlock.getEffectiveStrokeColor(),
+                                                    hasCustomColor = selectedBlock.customOutlineColor != null,
+                                                    onToggle = {
+                                                        applySelectedEdit { copy(isOutlineEnabled = !selectedBlock.isOutlineEnabled) }
+                                                    },
+                                                    onPickColor = {
+                                                        colorEditTarget = ColorEditTarget.OUTLINE
+                                                        showColorPicker = true
+                                                    },
+                                                    modifier = Modifier.weight(1.16f)
                                                 )
-                                                blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                            },
-                                            onPickColor = {
-                                                colorEditTarget = ColorEditTarget.OUTLINE
-                                                showColorPicker = true
-                                            },
-                                            modifier = Modifier.weight(1.16f)
-                                        )
+                                            }
+
+                                            // Style Row B: Outline Size Slider
+                                            val outlineScale = selectedBlock.effectiveOutlineScale()
+                                            val outlineCustomized = selectedBlock.customOutlineWidthRatio != null
+                                            val outlineValueLabel = if (!outlineCustomized) {
+                                                "${stringResource(R.string.typeset_spacing_auto)} (1.0x)"
+                                            } else {
+                                                String.format(Locale.US, "%.2fx", outlineScale)
+                                            }
+                                            TypographySliderRow(
+                                                label = stringResource(R.string.typeset_outline_size_label),
+                                                valueLabel = outlineValueLabel,
+                                                value = outlineScale,
+                                                valueRange = TextBlock.MIN_OUTLINE_SCALE..TextBlock.MAX_OUTLINE_SCALE,
+                                                enabled = selectedBlock.isOutlineEnabled,
+                                                isCustomized = outlineCustomized,
+                                                onValueChange = { rawScale ->
+                                                    activeTypoAdjustBlockId = selectedBlock.id
+                                                    val snappedScale = ((rawScale * 20f).roundToInt() / 20f)
+                                                        .coerceIn(TextBlock.MIN_OUTLINE_SCALE, TextBlock.MAX_OUTLINE_SCALE)
+                                                    val ratio = TextBlock.outlineWidthRatioFromScale(snappedScale)
+                                                    applySelectedEdit { copy(customOutlineWidthRatio = ratio) }
+                                                },
+                                                onValueChangeFinished = { activeTypoAdjustBlockId = null },
+                                                onReset = {
+                                                    activeTypoAdjustBlockId = null
+                                                    applySelectedEdit { copy(customOutlineWidthRatio = null) }
+                                                }
+                                            )
+                                        }
+
+                                        TypesetInspectorTab.SPACING -> {
+                                            // Spacing Row A: Line / Column Spacing Slider
+                                            val lineSpacing = selectedBlock.effectiveLineSpacingMultiplier()
+                                            val lineCustomized = selectedBlock.customLineSpacingMultiplier != null
+                                            val lineLabel = if (isSelectedVertical) {
+                                                stringResource(R.string.typeset_vertical_line_spacing_label)
+                                            } else {
+                                                stringResource(R.string.typeset_line_spacing_label)
+                                            }
+                                            val lineValueText = if (!lineCustomized) {
+                                                "${stringResource(R.string.typeset_spacing_auto)} (1.18x)"
+                                            } else {
+                                                String.format(Locale.US, "%.2fx", lineSpacing)
+                                            }
+                                            TypographySliderRow(
+                                                label = lineLabel,
+                                                valueLabel = lineValueText,
+                                                value = lineSpacing,
+                                                valueRange = TextBlock.MIN_LINE_SPACING_MULTIPLIER..TextBlock.MAX_LINE_SPACING_MULTIPLIER,
+                                                enabled = true,
+                                                isCustomized = lineCustomized,
+                                                onValueChange = { rawMultiplier ->
+                                                    activeTypoAdjustBlockId = selectedBlock.id
+                                                    val snapped = TextBlock.clampLineSpacingMultiplier(
+                                                        (rawMultiplier * 50f).roundToInt() / 50f
+                                                    )
+                                                    applySelectedEdit { copy(customLineSpacingMultiplier = snapped) }
+                                                },
+                                                onValueChangeFinished = { activeTypoAdjustBlockId = null },
+                                                onReset = {
+                                                    activeTypoAdjustBlockId = null
+                                                    applySelectedEdit { copy(customLineSpacingMultiplier = null) }
+                                                }
+                                            )
+
+                                            // Spacing Row B: Letter / Char Spacing Slider
+                                            val letterSpacing = selectedBlock.effectiveLetterSpacing()
+                                            val letterCustomized = selectedBlock.customLetterSpacing != null
+                                            val letterLabel = if (isSelectedVertical) {
+                                                stringResource(R.string.typeset_vertical_letter_spacing_label)
+                                            } else {
+                                                stringResource(R.string.typeset_letter_spacing_label)
+                                            }
+                                            val letterValueText = if (!letterCustomized) {
+                                                "${stringResource(R.string.typeset_spacing_auto)} (0.00)"
+                                            } else {
+                                                String.format(Locale.US, "%+.2f em", letterSpacing)
+                                            }
+                                            TypographySliderRow(
+                                                label = letterLabel,
+                                                valueLabel = letterValueText,
+                                                value = letterSpacing,
+                                                valueRange = TextBlock.MIN_LETTER_SPACING_EM..TextBlock.MAX_LETTER_SPACING_EM,
+                                                enabled = true,
+                                                isCustomized = letterCustomized,
+                                                onValueChange = { rawEm ->
+                                                    activeTypoAdjustBlockId = selectedBlock.id
+                                                    val snapped = TextBlock.clampLetterSpacing(
+                                                        (rawEm * 100f).roundToInt() / 100f
+                                                    )
+                                                    applySelectedEdit { copy(customLetterSpacing = snapped) }
+                                                },
+                                                onValueChangeFinished = { activeTypoAdjustBlockId = null },
+                                                onReset = {
+                                                    activeTypoAdjustBlockId = null
+                                                    applySelectedEdit { copy(customLetterSpacing = null) }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1132,6 +1275,7 @@ fun RenderEditorDialog(
                         }
                     },
                     inpaintTextOverlayMode = inpaintTextOverlayMode,
+                    activeLiveEditBlockId = activeTypoAdjustBlockId,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -2076,6 +2220,208 @@ private fun TextAlignmentTogglePill(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TypesetInspectorTabBar(
+    selectedTab: TypesetInspectorTab,
+    onSelectTab: (TypesetInspectorTab) -> Unit
+) {
+    val tabs = listOf(
+        TypesetInspectorTab.TEXT to R.string.typeset_tab_text,
+        TypesetInspectorTab.STYLE to R.string.typeset_tab_style,
+        TypesetInspectorTab.SPACING to R.string.typeset_tab_spacing
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { (tab, labelRes) ->
+                val isSelected = selectedTab == tab
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                            else Color.Transparent
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .padding(horizontal = 6.dp)
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HyphenWrapTogglePill(
+    isEnabled: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val desc = stringResource(
+        if (enabled) R.string.typeset_hyphen_wrap_desc else R.string.typeset_hyphen_wrap_vertical_hint
+    )
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = when {
+            !enabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+            isEnabled -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                isEnabled -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .toggleable(
+                    value = isEnabled,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = { onToggle() }
+                )
+                .semantics { contentDescription = desc }
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.WrapText,
+                contentDescription = null,
+                tint = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    isEnabled -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = stringResource(R.string.typeset_hyphen_wrap_short),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                color = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    isEnabled -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TypographySliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    isCustomized: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onReset: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = valueLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isCustomized && enabled) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                        isCustomized -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    softWrap = false
+                )
+
+                if (isCustomized && enabled) {
+                    IconButton(
+                        onClick = onReset,
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.typeset_reset_default_value),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+        )
     }
 }
 

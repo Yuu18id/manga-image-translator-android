@@ -31,6 +31,10 @@ data class TextBlockDto(
     val isManualBounds: Boolean = false,
     val customOutlineEnabled: Boolean? = null,
     val customOutlineColor: Int? = null,
+    val customOutlineWidthRatio: Float? = null,
+    val customLineSpacingMultiplier: Float? = null,
+    val customLetterSpacing: Float? = null,
+    val customHyphenWrap: Boolean? = null,
     val bubbleLeft: Float? = null,
     val bubbleTop: Float? = null,
     val bubbleRight: Float? = null,
@@ -65,6 +69,10 @@ data class TextBlockDto(
             isManualBounds = isManualBounds,
             customOutlineEnabled = customOutlineEnabled,
             customOutlineColor = customOutlineColor,
+            customOutlineWidthRatio = customOutlineWidthRatio,
+            customLineSpacingMultiplier = customLineSpacingMultiplier,
+            customLetterSpacing = customLetterSpacing,
+            customHyphenWrap = customHyphenWrap,
             bubbleBounds = parsedBubbleBounds
         )
     }
@@ -92,6 +100,10 @@ data class TextBlockDto(
             isManualBounds = block.isManualBounds,
             customOutlineEnabled = block.customOutlineEnabled,
             customOutlineColor = block.customOutlineColor,
+            customOutlineWidthRatio = block.customOutlineWidthRatio,
+            customLineSpacingMultiplier = block.customLineSpacingMultiplier,
+            customLetterSpacing = block.customLetterSpacing,
+            customHyphenWrap = block.customHyphenWrap,
             bubbleLeft = block.bubbleBounds?.left,
             bubbleTop = block.bubbleBounds?.top,
             bubbleRight = block.bubbleBounds?.right,

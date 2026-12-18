@@ -433,4 +433,15 @@ class CanvasTextRendererFallbackTest {
         )
         assertTrue("Narrow tall Mango box estimate should stay readable ($narrowTallMango)", narrowTallMango > 30f)
     }
+
+    @Test
+    fun drawHelpers_scaleHeartAdvanceAndVerticalCharGapConsistently() {
+        assertEquals(20f * 0.90f, MangaTextDrawHelper.computeHeartAdvance(20f, 0f), 0.001f)
+        assertTrue(MangaTextDrawHelper.computeHeartAdvance(20f, 0.25f) > 20f * 0.90f)
+        assertTrue(MangaTextDrawHelper.computeHeartAdvance(20f, -0.50f) >= 20f * 0.90f * 0.65f - 0.001f)
+
+        assertEquals(0f, MangaTextDrawHelper.computeVerticalExtraCharGap(4f, 20f, 0f), 0.001f)
+        assertTrue(MangaTextDrawHelper.computeVerticalExtraCharGap(4f, 20f, 0.15f) > 0f)
+        assertTrue(MangaTextDrawHelper.computeVerticalExtraCharGap(4f, 20f, -0.5f) >= -4f * 0.65f - 0.001f)
+    }
 }

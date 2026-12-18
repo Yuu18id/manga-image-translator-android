@@ -140,10 +140,15 @@ class CanvasTextRenderer @Inject constructor(
             harmonized: LayoutResult,
             targetWidth: Float,
             targetHeight: Float,
-            disableFontBorder: Boolean
+            disableFontBorder: Boolean,
+            outlineWidthRatio: Float? = null
         ): Boolean {
             if (harmonized.lines.isEmpty()) return false
-            val strokeAllowance = if (disableFontBorder) 0f else max(3.5f, harmonized.fontSize * 0.20f)
+            val strokeAllowance = TextLayoutEngine.computeStrokeAllowance(
+                fontSize = harmonized.fontSize,
+                disableFontBorder = disableFontBorder,
+                outlineWidthRatio = outlineWidthRatio
+            )
             val allowedWidth = max(targetWidth * 0.94f - strokeAllowance, 25f) * 1.05f
             val allowedHeight = max(targetHeight * 0.92f - strokeAllowance, 25f)
             return harmonized.totalWidth <= allowedWidth && harmonized.totalHeight <= allowedHeight
@@ -378,6 +383,10 @@ class CanvasTextRenderer @Inject constructor(
             val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
             val blockFontFamily = block.customFontFamily ?: config.defaultFontFamily
             val blockImportedFontId = block.customImportedFontId ?: if (block.customFontFamily == null) config.defaultImportedFontId else null
+            val blockOutlineWidthRatio = block.customOutlineWidthRatio
+            val blockLineSpacingMultiplier = block.getEffectiveLineSpacingMultiplier()
+            val blockLetterSpacing = block.getEffectiveLetterSpacing()
+            val blockHyphenWrap = block.customHyphenWrap
             val layoutResult = if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -389,7 +398,11 @@ class CanvasTextRenderer @Inject constructor(
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
                     fontFamily = blockFontFamily,
-                    importedFontId = blockImportedFontId
+                    importedFontId = blockImportedFontId,
+                    outlineWidthRatio = blockOutlineWidthRatio,
+                    lineSpacingMultiplier = blockLineSpacingMultiplier,
+                    letterSpacing = blockLetterSpacing,
+                    useHyphenWrap = blockHyphenWrap
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -402,7 +415,11 @@ class CanvasTextRenderer @Inject constructor(
                     isVertical = isVertical,
                     fontStyle = blockFontStyle,
                     fontFamily = blockFontFamily,
-                    importedFontId = blockImportedFontId
+                    importedFontId = blockImportedFontId,
+                    outlineWidthRatio = blockOutlineWidthRatio,
+                    lineSpacingMultiplier = blockLineSpacingMultiplier,
+                    letterSpacing = blockLetterSpacing,
+                    useHyphenWrap = blockHyphenWrap
                 )
             }
 
@@ -452,9 +469,13 @@ class CanvasTextRenderer @Inject constructor(
                         isVertical = c.isVertical,
                         fontStyle = c.block.customFontStyle ?: CustomFontStyle.NORMAL,
                         fontFamily = candidateFontFamily,
-                        importedFontId = candidateImportedFontId
+                        importedFontId = candidateImportedFontId,
+                        outlineWidthRatio = c.block.customOutlineWidthRatio,
+                        lineSpacingMultiplier = c.block.getEffectiveLineSpacingMultiplier(),
+                        letterSpacing = c.block.getEffectiveLetterSpacing(),
+                        useHyphenWrap = c.block.customHyphenWrap
                     )
-                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder)) {
+                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder, c.block.customOutlineWidthRatio)) {
                         if (BuildConfig.DEBUG) {
                             Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
                         }
@@ -511,14 +532,17 @@ class CanvasTextRenderer @Inject constructor(
             val effectiveStrokeColor = block.getEffectiveStrokeColor(effectiveTextColor)
 
             // Setup Fill Paint (Sharp dynamic text color)
+            val paintLetterSpacing = if (isVertical) 0f else layoutResult.letterSpacing
             textPaint.typeface = targetTypeface
             textPaint.textSize = layoutResult.fontSize
+            textPaint.letterSpacing = paintLetterSpacing
             textPaint.color = effectiveTextColor
 
             // Setup Outline Paint (Bold contrasting stroke for strong readability)
             strokePaint.typeface = targetTypeface
             strokePaint.textSize = layoutResult.fontSize
-            strokePaint.strokeWidth = max(5.0f, layoutResult.fontSize * 0.28f)
+            strokePaint.letterSpacing = paintLetterSpacing
+            strokePaint.strokeWidth = block.getEffectiveOutlineWidth(layoutResult.fontSize)
             strokePaint.color = effectiveStrokeColor
 
             canvas.save()
@@ -557,6 +581,10 @@ class CanvasTextRenderer @Inject constructor(
                     customBgColor = matchingCandidate.block.customBgColor,
                     customOutlineEnabled = matchingCandidate.block.customOutlineEnabled,
                     customOutlineColor = matchingCandidate.block.customOutlineColor,
+                    customOutlineWidthRatio = matchingCandidate.block.customOutlineWidthRatio,
+                    customLineSpacingMultiplier = matchingCandidate.block.customLineSpacingMultiplier,
+                    customLetterSpacing = matchingCandidate.block.customLetterSpacing,
+                    customHyphenWrap = matchingCandidate.block.customHyphenWrap,
                     isManualBounds = true
                 )
             } else {

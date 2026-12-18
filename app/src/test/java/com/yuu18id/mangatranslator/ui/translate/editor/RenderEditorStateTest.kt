@@ -436,6 +436,75 @@ class RenderEditorStateTest {
         val legacyJson = """[{"text":"あ","translatedText":"Ah","left":0.0,"top":0.0,"right":100.0,"bottom":50.0}]"""
         val legacyDecoded = json.decodeFromString<List<TextBlockDto>>(legacyJson).single().toDomain()
         assertNull(legacyDecoded.customOutlineColor)
+        assertNull(legacyDecoded.customOutlineWidthRatio)
+        assertNull(legacyDecoded.customLineSpacingMultiplier)
+        assertNull(legacyDecoded.customLetterSpacing)
+        assertNull(legacyDecoded.customHyphenWrap)
         assertEquals(android.graphics.Color.WHITE, legacyDecoded.getEffectiveStrokeColor())
+    }
+
+    @Test
+    fun typographyCustomizationFields_roundTripClampAndPreserveEquality() {
+        val json = Json { ignoreUnknownKeys = true }
+        val thinRatio = TextBlock.outlineWidthRatioFromScale(0.35f) // ~0.098f
+        val thickRatio = TextBlock.outlineWidthRatioFromScale(2.50f) // 0.70f
+
+        assertEquals(5.6f, TextBlock.computeEffectiveStrokeWidth(20f, null), 0.01f)
+        assertEquals(5.0f, TextBlock.computeEffectiveStrokeWidth(12f, null), 0.01f)
+        assertEquals(20f * thinRatio, TextBlock.computeEffectiveStrokeWidth(20f, thinRatio), 0.01f)
+        assertTrue("Custom thin ratio must allow stroke < 5.0px", TextBlock.computeEffectiveStrokeWidth(20f, thinRatio) < 3.0f)
+        assertEquals(20f * thickRatio, TextBlock.computeEffectiveStrokeWidth(20f, thickRatio), 0.01f)
+
+        val defaultEditable = EditableRenderBlock(
+            id = 42,
+            originalText = "おっと",
+            translatedText = "UNBELIEVABLE",
+            bounds = RectF(10f, 20f, 160f, 220f),
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT
+        )
+        assertFalse(defaultEditable.isHyphenWrapEffective())
+        assertTrue(defaultEditable.copy(customFontFamily = CustomFontFamily.MANGO).isHyphenWrapEffective())
+        assertFalse(
+            defaultEditable.copy(
+                customFontFamily = CustomFontFamily.MANGO,
+                customImportedFontId = "comic.ttf"
+            ).isHyphenWrapEffective()
+        )
+        assertTrue(defaultEditable.copy(customHyphenWrap = true).isHyphenWrapEffective())
+        assertFalse(
+            defaultEditable.copy(
+                customFontFamily = CustomFontFamily.MANGO,
+                customHyphenWrap = false
+            ).isHyphenWrapEffective()
+        )
+
+        val customized = defaultEditable.copy(
+            customOutlineWidthRatio = thickRatio,
+            customLineSpacingMultiplier = 1.65f,
+            customLetterSpacing = 0.14f,
+            customHyphenWrap = true
+        )
+        val domain = customized.toTextBlock()
+        assertEquals(thickRatio, domain.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.65f, domain.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.14f, domain.customLetterSpacing!!, 0.001f)
+        assertEquals(true, domain.customHyphenWrap)
+
+        // Equality & hashCode detect each new field
+        assertNotEquals(domain, domain.copy(customOutlineWidthRatio = thinRatio))
+        assertNotEquals(domain.hashCode(), domain.copy(customOutlineWidthRatio = thinRatio).hashCode())
+        assertNotEquals(domain, domain.copy(customLineSpacingMultiplier = 1.18f))
+        assertNotEquals(domain, domain.copy(customLetterSpacing = 0f))
+        assertNotEquals(domain, domain.copy(customHyphenWrap = false))
+
+        val encoded = json.encodeToString(listOf(TextBlockDto.fromDomain(domain)))
+        val decoded = json.decodeFromString<List<TextBlockDto>>(encoded).single().toDomain()
+        val restored = EditableRenderBlock.fromTextBlock(42, decoded)
+
+        assertEquals(thickRatio, restored.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.65f, restored.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.14f, restored.customLetterSpacing!!, 0.001f)
+        assertEquals(true, restored.customHyphenWrap)
+        assertTrue(restored.isHyphenWrapEffective())
     }
 }

@@ -296,4 +296,56 @@ class TextLayoutEngineWrapTest {
         assertEquals(30f, dialogueCap, 0.01f)
         assertEquals(200f / 1.18f, mangoCap, 0.01f)
     }
+
+    @Test
+    fun resolveEffectiveHyphenWrap_allowsButtonOverrideForAnyFont() {
+        assertFalse(TextLayoutEngine.resolveEffectiveHyphenWrap(null, CustomFontFamily.SYSTEM_DEFAULT, null))
+        assertTrue(TextLayoutEngine.resolveEffectiveHyphenWrap(true, CustomFontFamily.SYSTEM_DEFAULT, null))
+        assertTrue(TextLayoutEngine.resolveEffectiveHyphenWrap(true, CustomFontFamily.SYSTEM_DEFAULT, "imported.ttf"))
+
+        assertTrue(TextLayoutEngine.resolveEffectiveHyphenWrap(null, CustomFontFamily.MANGO, null))
+        assertFalse(TextLayoutEngine.resolveEffectiveHyphenWrap(false, CustomFontFamily.MANGO, null))
+    }
+
+    @Test
+    fun searchOptimalHorizontalLayout_respectsLineSpacingLetterSpacingAndExplicitHyphenWrap() {
+        val tight = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "UNBELIEVABLE",
+            minSize = 10f,
+            maxSize = 36f,
+            maxWidth = 80f,
+            maxHeight = 260f,
+            useCharacterWrapping = true,
+            lineSpacingMultiplier = 1.0f,
+            letterSpacing = 0f,
+            measureAtFontSize = { s, size -> s.length * size * 0.6f }
+        )
+        val loose = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "UNBELIEVABLE",
+            minSize = 10f,
+            maxSize = 36f,
+            maxWidth = 80f,
+            maxHeight = 260f,
+            useCharacterWrapping = true,
+            lineSpacingMultiplier = 1.80f,
+            letterSpacing = 0.20f,
+            measureAtFontSize = { s, size -> s.length * size * (0.6f + 0.20f) }
+        )
+
+        assertTrue("Hyphen wrap enabled must split long word (${tight.lines})", tight.lines.size >= 2)
+        assertTrue(tight.lines.dropLast(1).all { it.endsWith("-") })
+        assertEquals(tight.fontSize * 1.0f, tight.lineHeights.first(), 0.01f)
+        assertEquals(loose.fontSize * 1.80f, loose.lineHeights.first(), 0.01f)
+        assertEquals(1.80f, loose.lineSpacingMultiplier, 0.001f)
+        assertEquals(0.20f, loose.letterSpacing, 0.001f)
+        assertTrue("Wider letter spacing & line height must downscale fitted size (${loose.fontSize} < ${tight.fontSize})", loose.fontSize < tight.fontSize)
+
+        val defaultAllowance = TextLayoutEngine.computeStrokeAllowance(24f, disableFontBorder = false, outlineWidthRatio = null)
+        val thickAllowance = TextLayoutEngine.computeStrokeAllowance(24f, disableFontBorder = false, outlineWidthRatio = 0.70f)
+        assertTrue("Custom thick outline must reserve larger padding ($thickAllowance > $defaultAllowance)", thickAllowance > defaultAllowance)
+
+        assertEquals(1.15f, TextLayoutEngine.computeVerticalCharStepMultiplier(0f), 0.001f)
+        assertTrue(TextLayoutEngine.computeVerticalCharStepMultiplier(0.20f) > 1.35f)
+        assertTrue(TextLayoutEngine.computeVerticalCharStepMultiplier(-0.08f) < 1.10f)
+    }
 }

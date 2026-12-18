@@ -9,6 +9,11 @@ enum class CustomFontFamily(val displayName: String) {
             if (rawName.isNullOrBlank()) return SYSTEM_DEFAULT
             return entries.firstOrNull { it.name == rawName } ?: SYSTEM_DEFAULT
         }
+
+        fun usesCharacterWrapByDefault(
+            fontFamily: CustomFontFamily,
+            importedFontId: String? = null
+        ): Boolean = importedFontId.isNullOrBlank() && fontFamily == MANGO
     }
 }
 

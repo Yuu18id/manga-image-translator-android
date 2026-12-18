@@ -7,6 +7,7 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
+import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextDirection
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,7 +19,9 @@ data class LayoutResult(
     val fontSize: Float,
     val totalWidth: Float,
     val totalHeight: Float,
-    val lineHeights: List<Float>
+    val lineHeights: List<Float>,
+    val lineSpacingMultiplier: Float = TextLayoutEngine.LINE_HEIGHT_MULTIPLIER,
+    val letterSpacing: Float = 0f
 )
 
 @Singleton
@@ -35,19 +38,20 @@ class TextLayoutEngine @Inject constructor(
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
         fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-        importedFontId: String? = null
+        importedFontId: String? = null,
+        outlineWidthRatio: Float? = null,
+        lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER,
+        letterSpacing: Float = 0f,
+        useHyphenWrap: Boolean? = null
     ): LayoutResult {
+        val safeLineSpacing = TextBlock.clampLineSpacingMultiplier(lineSpacingMultiplier)
+        val safeLetterSpacing = TextBlock.clampLetterSpacing(letterSpacing)
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
-            return LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
+            return LayoutResult(emptyList(), 16f, 0f, 0f, emptyList(), safeLineSpacing, safeLetterSpacing)
         }
 
         val resolvedLang = language ?: Language.ENG
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
-        }
-        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
-
         val isCJK = language != null && language in CJK_LANGUAGES
         val isVerticalLayout = when (config.direction) {
             TextDirection.HORIZONTAL -> false
@@ -55,10 +59,20 @@ class TextLayoutEngine @Inject constructor(
             TextDirection.AUTO -> isCJK && isVertical
         }
 
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
+            this.letterSpacing = if (isVerticalLayout) 0f else safeLetterSpacing
+        }
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
+
         // Available area with comfortable padding for speech bubble aesthetics & stroke outline allowance
         val offset = config.fontSizeOffset.toFloat()
         val estimatedEffectiveFontSize = max(12f, estimatedOriginalFontSize + offset)
-        val strokeAllowance = if (config.disableFontBorder) 0f else max(3.5f, estimatedEffectiveFontSize * 0.20f)
+        val strokeAllowance = computeStrokeAllowance(
+            fontSize = estimatedEffectiveFontSize,
+            disableFontBorder = config.disableFontBorder,
+            outlineWidthRatio = outlineWidthRatio
+        )
 
         // Safe usable area inside dynamically computed bubble bounds
         val maxAvailableWidth = max(targetWidth * 0.94f - strokeAllowance, 25f)
@@ -66,20 +80,32 @@ class TextLayoutEngine @Inject constructor(
 
         val minAllowedFontSize = max(11f, if (config.fontSizeMinimum > 0) config.fontSizeMinimum.toFloat() else 12f)
 
-        val useCharacterWrapping = !isVerticalLayout && isCharacterWrapFont(fontFamily, importedFontId)
+        val isMangoDisplayFont = isCharacterWrapFont(fontFamily, importedFontId)
+        val effectiveCharacterWrapping = !isVerticalLayout && (useHyphenWrap ?: isMangoDisplayFont)
         val maxAllowedFontSize = computeMaxAllowedHorizontalFontSize(
             cleanText = cleanText,
             maxAvailableHeight = maxAvailableHeight,
             estimatedOriginalFontSize = estimatedOriginalFontSize,
-            useCharacterWrapping = useCharacterWrapping
+            useCharacterWrapping = isMangoDisplayFont,
+            lineSpacingMultiplier = safeLineSpacing
         )
 
         val minSize = (minAllowedFontSize + offset).coerceAtLeast(10f)
-        val effectiveOffsetForMax = if (useCharacterWrapping) 0f else offset
+        val effectiveOffsetForMax = if (isMangoDisplayFont) 0f else offset
         val maxSize = (maxAllowedFontSize + effectiveOffsetForMax).coerceAtLeast(minSize + 2f)
 
         return if (isVerticalLayout) {
-            layoutVertical(cleanText, paint, minSize, maxSize, maxAvailableWidth, maxAvailableHeight, fontFallback)
+            layoutVertical(
+                text = cleanText,
+                paint = paint,
+                minSize = minSize,
+                maxSize = maxSize,
+                maxWidth = maxAvailableWidth,
+                maxHeight = maxAvailableHeight,
+                fontFallback = fontFallback,
+                lineSpacingMultiplier = safeLineSpacing,
+                letterSpacing = safeLetterSpacing
+            )
         } else {
             layoutHorizontalBinarySearch(
                 text = cleanText,
@@ -89,7 +115,9 @@ class TextLayoutEngine @Inject constructor(
                 maxWidth = maxAvailableWidth,
                 maxHeight = maxAvailableHeight,
                 fontFallback = fontFallback,
-                useCharacterWrapping = useCharacterWrapping
+                useCharacterWrapping = effectiveCharacterWrapping,
+                lineSpacingMultiplier = safeLineSpacing,
+                letterSpacing = safeLetterSpacing
             )
         }
     }
@@ -104,20 +132,20 @@ class TextLayoutEngine @Inject constructor(
         isVertical: Boolean,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
         fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-        importedFontId: String? = null
+        importedFontId: String? = null,
+        outlineWidthRatio: Float? = null,
+        lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER,
+        letterSpacing: Float = 0f,
+        useHyphenWrap: Boolean? = null
     ): LayoutResult {
+        val safeLineSpacing = TextBlock.clampLineSpacingMultiplier(lineSpacingMultiplier)
+        val safeLetterSpacing = TextBlock.clampLetterSpacing(letterSpacing)
         val cleanText = TextPostProcessor.processText(text.trim())
         if (cleanText.isEmpty()) {
-            return LayoutResult(emptyList(), fontSize, 0f, 0f, emptyList())
+            return LayoutResult(emptyList(), fontSize, 0f, 0f, emptyList(), safeLineSpacing, safeLetterSpacing)
         }
 
         val resolvedLang = language ?: Language.ENG
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
-            textSize = fontSize
-        }
-        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
-
         val isCJK = language != null && language in CJK_LANGUAGES
         val isVerticalLayout = when (config.direction) {
             TextDirection.HORIZONTAL -> false
@@ -125,30 +153,43 @@ class TextLayoutEngine @Inject constructor(
             TextDirection.AUTO -> isCJK && isVertical
         }
 
-        val strokeAllowance = if (config.disableFontBorder) 0f else max(3.5f, fontSize * 0.20f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = fontManager.getTypefaceForLanguage(resolvedLang, fontStyle, fontFamily, importedFontId)
+            textSize = fontSize
+            this.letterSpacing = if (isVerticalLayout) 0f else safeLetterSpacing
+        }
+        val fontFallback = fontManager.getFallbackSpec(resolvedLang, fontStyle, fontFamily, importedFontId)
+
+        val strokeAllowance = computeStrokeAllowance(
+            fontSize = fontSize,
+            disableFontBorder = config.disableFontBorder,
+            outlineWidthRatio = outlineWidthRatio
+        )
         val maxAvailableWidth = max(targetWidth - strokeAllowance, 25f)
         val maxAvailableHeight = max(targetHeight - strokeAllowance, 25f)
 
         return if (isVerticalLayout) {
-            val lines = wrapVertical(cleanText, paint, maxAvailableHeight)
+            val charStepMultiplier = computeVerticalCharStepMultiplier(safeLetterSpacing)
+            val columnGapMultiplier = 1.25f * (safeLineSpacing / LINE_HEIGHT_MULTIPLIER)
+            val lines = wrapVertical(cleanText, paint, maxAvailableHeight, charStepMultiplier)
             var totalW = 0f
             var totalH = 0f
             for (line in lines) {
                 val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
-                val lineHeight = line.codePointCount(0, line.length) * fontSize * 1.15f
-                totalW += lineWidth * 1.25f
+                val lineHeight = line.codePointCount(0, line.length) * fontSize * charStepMultiplier
+                totalW += lineWidth * columnGapMultiplier
                 totalH = max(totalH, lineHeight)
             }
-            val lineHeights = List(lines.size) { fontSize * 1.15f }
-            LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
+            val lineHeights = List(lines.size) { fontSize * charStepMultiplier }
+            LayoutResult(lines, fontSize, totalW, totalH, lineHeights, safeLineSpacing, safeLetterSpacing)
         } else {
-            val useCharacterWrapping = isCharacterWrapFont(fontFamily, importedFontId)
-            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback, useCharacterWrapping)
-            val lineSpacing = fontSize * LINE_HEIGHT_MULTIPLIER
+            val effectiveCharacterWrapping = resolveEffectiveHyphenWrap(useHyphenWrap, fontFamily, importedFontId)
+            val lines = wrapHorizontalBalanced(cleanText, paint, maxAvailableWidth, fontFallback, effectiveCharacterWrapping)
+            val lineSpacing = fontSize * safeLineSpacing
             val totalH = lines.size * lineSpacing
             val totalW = lines.maxOfOrNull { MangaTextDrawHelper.measureLineWidth(it, paint, fontFallback) } ?: 0f
             val lineHeights = List(lines.size) { lineSpacing }
-            LayoutResult(lines, fontSize, totalW, totalH, lineHeights)
+            LayoutResult(lines, fontSize, totalW, totalH, lineHeights, safeLineSpacing, safeLetterSpacing)
         }
     }
 
@@ -160,7 +201,9 @@ class TextLayoutEngine @Inject constructor(
         maxWidth: Float,
         maxHeight: Float,
         fontFallback: TextFontFallback? = null,
-        useCharacterWrapping: Boolean = false
+        useCharacterWrapping: Boolean = false,
+        lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER,
+        letterSpacing: Float = 0f
     ): LayoutResult {
         return searchOptimalHorizontalLayout(
             text = text,
@@ -169,7 +212,9 @@ class TextLayoutEngine @Inject constructor(
             hardMinSize = min(minSize, HARD_MIN_HORIZONTAL_FONT_SIZE),
             maxWidth = maxWidth,
             maxHeight = maxHeight,
-            useCharacterWrapping = useCharacterWrapping
+            useCharacterWrapping = useCharacterWrapping,
+            lineSpacingMultiplier = lineSpacingMultiplier,
+            letterSpacing = letterSpacing
         ) { line, fontSize ->
             paint.textSize = fontSize
             MangaTextDrawHelper.measureLineWidth(line, paint, fontFallback)
@@ -200,8 +245,12 @@ class TextLayoutEngine @Inject constructor(
         maxSize: Float,
         maxWidth: Float,
         maxHeight: Float,
-        fontFallback: TextFontFallback? = null
+        fontFallback: TextFontFallback? = null,
+        lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER,
+        letterSpacing: Float = 0f
     ): LayoutResult {
+        val charStepMultiplier = computeVerticalCharStepMultiplier(letterSpacing)
+        val columnGapMultiplier = 1.25f * (lineSpacingMultiplier / LINE_HEIGHT_MULTIPLIER)
         var currentSize = maxSize
         var bestSize = minSize
         var bestLines = listOf(text)
@@ -210,14 +259,14 @@ class TextLayoutEngine @Inject constructor(
 
         while (currentSize >= minSize) {
             paint.textSize = currentSize
-            val lines = wrapVertical(text, paint, maxHeight)
+            val lines = wrapVertical(text, paint, maxHeight, charStepMultiplier)
 
             var totalW = 0f
             var totalH = 0f
             for (line in lines) {
                 val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
-                val lineHeight = line.codePointCount(0, line.length) * currentSize * 1.15f
-                totalW += lineWidth * 1.25f
+                val lineHeight = line.codePointCount(0, line.length) * currentSize * charStepMultiplier
+                totalW += lineWidth * columnGapMultiplier
                 totalH = max(totalH, lineHeight)
             }
 
@@ -232,15 +281,20 @@ class TextLayoutEngine @Inject constructor(
             currentSize -= 1.5f
         }
 
-        val lineHeights = List(bestLines.size) { bestSize * 1.15f }
-        return LayoutResult(bestLines, bestSize, bestTotalWidth, bestTotalHeight, lineHeights)
+        val lineHeights = List(bestLines.size) { bestSize * charStepMultiplier }
+        return LayoutResult(bestLines, bestSize, bestTotalWidth, bestTotalHeight, lineHeights, lineSpacingMultiplier, letterSpacing)
     }
 
-    private fun wrapVertical(text: String, paint: Paint, maxHeight: Float): List<String> {
+    private fun wrapVertical(
+        text: String,
+        paint: Paint,
+        maxHeight: Float,
+        charStepMultiplier: Float = 1.15f
+    ): List<String> {
         val lines = mutableListOf<String>()
         var currentLine = StringBuilder()
         var currentHeight = 0f
-        val charHeight = paint.textSize * 1.15f
+        val charHeight = paint.textSize * charStepMultiplier
 
         for (char in text) {
             if (char == '\n') {
@@ -272,7 +326,30 @@ class TextLayoutEngine @Inject constructor(
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         private const val HARD_MIN_HORIZONTAL_FONT_SIZE = 6.0f
-        internal const val LINE_HEIGHT_MULTIPLIER = 1.18f
+        internal const val LINE_HEIGHT_MULTIPLIER = TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
+
+        internal fun computeStrokeAllowance(
+            fontSize: Float,
+            disableFontBorder: Boolean,
+            outlineWidthRatio: Float? = null
+        ): Float {
+            if (disableFontBorder) return 0f
+            if (outlineWidthRatio == null) {
+                return max(3.5f, fontSize * 0.20f)
+            }
+            return max(2.5f, TextBlock.computeEffectiveStrokeWidth(fontSize, outlineWidthRatio) * 0.72f)
+        }
+
+        internal fun computeVerticalCharStepMultiplier(letterSpacing: Float): Float {
+            val safe = TextBlock.clampLetterSpacing(letterSpacing)
+            return (1.15f + safe * 1.4f).coerceIn(0.85f, 1.85f)
+        }
+
+        internal fun resolveEffectiveHyphenWrap(
+            customHyphenWrap: Boolean?,
+            fontFamily: CustomFontFamily,
+            importedFontId: String? = null
+        ): Boolean = customHyphenWrap ?: isCharacterWrapFont(fontFamily, importedFontId)
 
         private class PreparsedWord(
             val word: String,
@@ -298,7 +375,7 @@ class TextLayoutEngine @Inject constructor(
         internal fun isCharacterWrapFont(
             fontFamily: CustomFontFamily,
             importedFontId: String? = null
-        ): Boolean = importedFontId.isNullOrBlank() && fontFamily == CustomFontFamily.MANGO
+        ): Boolean = CustomFontFamily.usesCharacterWrapByDefault(fontFamily, importedFontId)
 
         /**
          * Splits [text] strictly on explicit newline characters (`\n`), dropping blank lines.
@@ -314,12 +391,14 @@ class TextLayoutEngine @Inject constructor(
             cleanText: String,
             maxAvailableHeight: Float,
             estimatedOriginalFontSize: Float,
-            useCharacterWrapping: Boolean
+            useCharacterWrapping: Boolean,
+            lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER
         ): Float {
+            val safeSpacing = TextBlock.clampLineSpacingMultiplier(lineSpacingMultiplier)
             if (useCharacterWrapping) {
                 // Allow character-wrapped display fonts (e.g. Mango) to scale freely to the box dimensions
                 val lineCount = splitExplicitLines(cleanText).size.coerceAtLeast(1)
-                return maxAvailableHeight / (lineCount * LINE_HEIGHT_MULTIPLIER)
+                return maxAvailableHeight / (lineCount * safeSpacing)
             }
             // Dynamic maximum font size allows roomy dialogue balloons to stay neatly proportioned
             val words = cleanText.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
@@ -411,8 +490,12 @@ class TextLayoutEngine @Inject constructor(
             maxWidth: Float,
             maxHeight: Float,
             useCharacterWrapping: Boolean = false,
+            lineSpacingMultiplier: Float = LINE_HEIGHT_MULTIPLIER,
+            letterSpacing: Float = 0f,
             measureAtFontSize: (line: String, fontSize: Float) -> Float
         ): LayoutResult {
+            val safeLineSpacing = TextBlock.clampLineSpacingMultiplier(lineSpacingMultiplier)
+            val safeLetterSpacing = TextBlock.clampLetterSpacing(letterSpacing)
             val allowedMaxWidth = maxWidth * 1.05f
             val preparedExplicitLines = if (useCharacterWrapping) splitExplicitLines(text) else null
             val preparedParagraphs = if (useCharacterWrapping) null else preparseParagraphs(text)
@@ -427,10 +510,10 @@ class TextLayoutEngine @Inject constructor(
                         measureAtFontSize(line, size)
                     }
                 }
-                val lineSpacing = size * LINE_HEIGHT_MULTIPLIER
+                val lineSpacing = size * safeLineSpacing
                 val totalH = wrapped.size * lineSpacing
                 val totalW = wrapped.maxOfOrNull { measureAtFontSize(it, size) } ?: 0f
-                return LayoutResult(wrapped, size, totalW, totalH, List(wrapped.size) { lineSpacing })
+                return LayoutResult(wrapped, size, totalW, totalH, List(wrapped.size) { lineSpacing }, safeLineSpacing, safeLetterSpacing)
             }
 
             fun searchRange(lowInit: Float, highInit: Float): LayoutResult? {

@@ -62,6 +62,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
+import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlin.math.PI
 import kotlin.math.abs
@@ -104,10 +105,15 @@ internal fun computeBlockTileSpec(
     layoutTotalHeight: Float,
     fontSize: Float,
     isOutlineEnabled: Boolean,
-    desiredTileScale: Float
+    desiredTileScale: Float,
+    outlineWidthRatio: Float? = null
 ): BlockTileSpec? {
     if (boxWidth <= 0f || boxHeight <= 0f || desiredTileScale <= 0f) return null
-    val strokeExtra = if (isOutlineEnabled) max(5.0f, fontSize * 0.28f) * 0.70f + 4f else 4f
+    val strokeExtra = if (isOutlineEnabled) {
+        TextBlock.computeEffectiveStrokeWidth(fontSize, outlineWidthRatio) * 0.70f + 4f
+    } else {
+        4f
+    }
     val overflowX = max(0f, layoutTotalWidth - boxWidth) + fontSize * 0.35f
     val overflowY = max(0f, layoutTotalHeight - boxHeight) + fontSize * 0.35f
     val padX = ceil((strokeExtra + overflowX).toDouble()).toFloat()
@@ -195,6 +201,10 @@ private class CachedBlockRenderEntry(
     val customFontFamily: CustomFontFamily,
     val customImportedFontId: String?,
     val isOutlineEnabled: Boolean,
+    val customOutlineWidthRatio: Float?,
+    val customLineSpacingMultiplier: Float?,
+    val customLetterSpacing: Float?,
+    val customHyphenWrap: Boolean?,
     val textToRender: String,
     val effectiveLang: Language,
     val isEffectiveVertical: Boolean,
@@ -211,6 +221,7 @@ private class CachedBlockRenderEntry(
     var tileTextColor: Int = 0
     var tileStrokeColor: Int = 0
     var tileCustomBgColor: Int? = null
+    var tileOutlineWidthRatio: Float? = null
     var hasBakedTile: Boolean = false
     var lastUsedStamp: Long = 0L
 
@@ -227,7 +238,11 @@ private class CachedBlockRenderEntry(
             customFontStyle == block.customFontStyle &&
             customFontFamily == block.customFontFamily &&
             customImportedFontId == block.customImportedFontId &&
-            isOutlineEnabled == block.isOutlineEnabled
+            isOutlineEnabled == block.isOutlineEnabled &&
+            customOutlineWidthRatio == block.customOutlineWidthRatio &&
+            customLineSpacingMultiplier == block.customLineSpacingMultiplier &&
+            customLetterSpacing == block.customLetterSpacing &&
+            customHyphenWrap == block.customHyphenWrap
     }
 
     fun matchesTileAppearance(block: EditableRenderBlock, desiredScale: Float): Boolean {
@@ -239,7 +254,8 @@ private class CachedBlockRenderEntry(
         val strokeColor = block.getEffectiveStrokeColor(textColor)
         return tileTextColor == textColor &&
             tileStrokeColor == strokeColor &&
-            tileCustomBgColor == block.customBgColor
+            tileCustomBgColor == block.customBgColor &&
+            tileOutlineWidthRatio == block.customOutlineWidthRatio
     }
 
     fun clearTile(): Int {
@@ -320,6 +336,8 @@ private class EditorBlockRenderCache(
                 direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
                 disableFontBorder = !block.isOutlineEnabled
             )
+            val effectiveLineSpacing = block.effectiveLineSpacingMultiplier()
+            val effectiveLetterSpacing = block.effectiveLetterSpacing()
             if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -331,7 +349,11 @@ private class EditorBlockRenderCache(
                     isVertical = isEffectiveVertical,
                     fontStyle = block.customFontStyle,
                     fontFamily = block.customFontFamily,
-                    importedFontId = block.customImportedFontId
+                    importedFontId = block.customImportedFontId,
+                    outlineWidthRatio = block.customOutlineWidthRatio,
+                    lineSpacingMultiplier = effectiveLineSpacing,
+                    letterSpacing = effectiveLetterSpacing,
+                    useHyphenWrap = block.customHyphenWrap
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -344,7 +366,11 @@ private class EditorBlockRenderCache(
                     isVertical = isEffectiveVertical,
                     fontStyle = block.customFontStyle,
                     fontFamily = block.customFontFamily,
-                    importedFontId = block.customImportedFontId
+                    importedFontId = block.customImportedFontId,
+                    outlineWidthRatio = block.customOutlineWidthRatio,
+                    lineSpacingMultiplier = effectiveLineSpacing,
+                    letterSpacing = effectiveLetterSpacing,
+                    useHyphenWrap = block.customHyphenWrap
                 )
             }
         }
@@ -362,6 +388,10 @@ private class EditorBlockRenderCache(
             customFontFamily = block.customFontFamily,
             customImportedFontId = block.customImportedFontId,
             isOutlineEnabled = block.isOutlineEnabled,
+            customOutlineWidthRatio = block.customOutlineWidthRatio,
+            customLineSpacingMultiplier = block.customLineSpacingMultiplier,
+            customLetterSpacing = block.customLetterSpacing,
+            customHyphenWrap = block.customHyphenWrap,
             textToRender = textToRender,
             effectiveLang = effectiveLang,
             isEffectiveVertical = isEffectiveVertical,
@@ -398,7 +428,8 @@ private class EditorBlockRenderCache(
             layoutTotalHeight = entry.layoutResult.totalHeight,
             fontSize = entry.layoutResult.fontSize,
             isOutlineEnabled = block.isOutlineEnabled,
-            desiredTileScale = desiredTileScale
+            desiredTileScale = desiredTileScale,
+            outlineWidthRatio = block.customOutlineWidthRatio
         ) ?: return
 
         val neededBytes = spec.tileWidthPx * spec.tileHeightPx * 4
@@ -449,9 +480,12 @@ private class EditorBlockRenderCache(
             strokePaint.alpha = 255
 
             val fontSize = entry.layoutResult.fontSize
+            val paintLetterSpacing = if (entry.isEffectiveVertical) 0f else entry.layoutResult.letterSpacing
             fillPaint.textSize = fontSize
             strokePaint.textSize = fontSize
-            strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
+            fillPaint.letterSpacing = paintLetterSpacing
+            strokePaint.letterSpacing = paintLetterSpacing
+            strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(fontSize, block.customOutlineWidthRatio)
 
             if (entry.isEffectiveVertical) {
                 MangaTextDrawHelper.drawVerticalText(
@@ -491,6 +525,7 @@ private class EditorBlockRenderCache(
         entry.tileTextColor = blockTextColor
         entry.tileStrokeColor = blockStrokeColor
         entry.tileCustomBgColor = block.customBgColor
+        entry.tileOutlineWidthRatio = block.customOutlineWidthRatio
         entry.hasBakedTile = true
         totalTileBytes += actualBytes
     }
@@ -639,6 +674,7 @@ fun RenderEditorCanvas(
     stagedMaskStrokes: List<StagedMaskStroke> = emptyList(),
     onAddMaskStroke: (StagedMaskStroke) -> Unit = {},
     inpaintTextOverlayMode: InpaintTextOverlayMode = InpaintTextOverlayMode.DIMMED,
+    activeLiveEditBlockId: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -697,6 +733,7 @@ fun RenderEditorCanvas(
     val currentStagedMaskStrokes by rememberUpdatedState(stagedMaskStrokes)
     val currentOnAddMaskStroke by rememberUpdatedState(onAddMaskStroke)
     val currentInpaintTextOverlayMode by rememberUpdatedState(inpaintTextOverlayMode)
+    val currentLiveEditBlockId by rememberUpdatedState(activeLiveEditBlockId)
 
     var eyedropperScreenPos by remember { mutableStateOf<Offset?>(null) }
     var eyedropperImgPt by remember { mutableStateOf<PointF?>(null) }
@@ -1449,7 +1486,7 @@ fun RenderEditorCanvas(
                         val hasText = entry.textToRender.isNotBlank()
                         if (!hasText && block.customBgColor == null) continue
 
-                        val isResizingThis = resizingBlockId == block.id
+                        val isResizingThis = resizingBlockId == block.id || currentLiveEditBlockId == block.id
                         if (!isResizingThis) {
                             blockRenderCache.ensureTileBaked(
                                 block = block,
@@ -1515,9 +1552,12 @@ fun RenderEditorCanvas(
 
                                 val layoutResult = entry.layoutResult
                                 val fontSize = layoutResult.fontSize
+                                val paintLetterSpacing = if (entry.isEffectiveVertical) 0f else layoutResult.letterSpacing
                                 fillPaint.textSize = fontSize
                                 strokePaint.textSize = fontSize
-                                strokePaint.strokeWidth = max(5.0f, fontSize * 0.28f)
+                                fillPaint.letterSpacing = paintLetterSpacing
+                                strokePaint.letterSpacing = paintLetterSpacing
+                                strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(fontSize, block.customOutlineWidthRatio)
 
                                 if (entry.isEffectiveVertical) {
                                     MangaTextDrawHelper.drawVerticalText(

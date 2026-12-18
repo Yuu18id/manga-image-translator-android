@@ -28,6 +28,10 @@ data class EditableRenderBlock(
     val customBgColor: Int? = null,
     val isOutlineEnabled: Boolean = true,
     val customOutlineColor: Int? = null,
+    val customOutlineWidthRatio: Float? = null,
+    val customLineSpacingMultiplier: Float? = null,
+    val customLetterSpacing: Float? = null,
+    val customHyphenWrap: Boolean? = null,
     val isVertical: Boolean = false,
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
@@ -167,6 +171,27 @@ data class EditableRenderBlock(
         return customOutlineColor ?: TextBlock.computeContrastingStrokeColor(textColor)
     }
 
+    fun effectiveOutlineScale(): Float {
+        return TextBlock.outlineScaleFromWidthRatio(customOutlineWidthRatio)
+    }
+
+    fun effectiveLineSpacingMultiplier(): Float {
+        return customLineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier)
+            ?: TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
+    }
+
+    fun effectiveLetterSpacing(): Float {
+        return customLetterSpacing?.let(TextBlock::clampLetterSpacing)
+            ?: TextBlock.DEFAULT_LETTER_SPACING_EM
+    }
+
+    fun isHyphenWrapEffective(): Boolean {
+        return customHyphenWrap ?: CustomFontFamily.usesCharacterWrapByDefault(
+            fontFamily = customFontFamily,
+            importedFontId = customImportedFontId
+        )
+    }
+
     fun isAllUppercase(locale: Locale = Locale.getDefault()): Boolean {
         return translatedText.any { it.isUpperCase() || it.isLowerCase() } &&
             translatedText == translatedText.uppercase(locale)
@@ -221,6 +246,10 @@ data class EditableRenderBlock(
             isManualBounds = true,
             customOutlineEnabled = isOutlineEnabled,
             customOutlineColor = customOutlineColor,
+            customOutlineWidthRatio = customOutlineWidthRatio,
+            customLineSpacingMultiplier = customLineSpacingMultiplier,
+            customLetterSpacing = customLetterSpacing,
+            customHyphenWrap = customHyphenWrap,
             bubbleBounds = lines.firstNotNullOfOrNull { it.bubbleBounds }
         )
     }
@@ -252,6 +281,10 @@ data class EditableRenderBlock(
                 customBgColor = block.customBgColor,
                 isOutlineEnabled = block.isOutlineEffective(defaultDisableFontBorder),
                 customOutlineColor = block.customOutlineColor,
+                customOutlineWidthRatio = block.customOutlineWidthRatio,
+                customLineSpacingMultiplier = block.customLineSpacingMultiplier,
+                customLetterSpacing = block.customLetterSpacing,
+                customHyphenWrap = block.customHyphenWrap,
                 isVertical = block.isVertical,
                 language = block.language,
                 fgColor = block.fgColor,

@@ -203,4 +203,31 @@ class RenderEditorZoomTest {
         assertEquals("10.0×", formatZoomBadgeLabel(100))
         assertEquals("0.0×", formatZoomBadgeLabel(-3))
     }
+
+    @Test
+    fun computeBlockTileSpec_expandsPaddingForCustomThickOutline() {
+        val standardTile = computeBlockTileSpec(
+            boxWidth = 140f,
+            boxHeight = 90f,
+            layoutTotalWidth = 120f,
+            layoutTotalHeight = 72f,
+            fontSize = 30f,
+            isOutlineEnabled = true,
+            desiredTileScale = 2.0f,
+            outlineWidthRatio = null
+        )!!
+        val thickTile = computeBlockTileSpec(
+            boxWidth = 140f,
+            boxHeight = 90f,
+            layoutTotalWidth = 120f,
+            layoutTotalHeight = 72f,
+            fontSize = 30f,
+            isOutlineEnabled = true,
+            desiredTileScale = 2.0f,
+            outlineWidthRatio = com.yuu18id.mangatranslator.domain.model.TextBlock.outlineWidthRatioFromScale(2.5f)
+        )!!
+
+        assertTrue("Thick outline tile padding (${thickTile.padX}) must exceed standard (${standardTile.padX})", thickTile.padX > standardTile.padX)
+        assertTrue(thickTile.padY > standardTile.padY)
+    }
 }

@@ -26,6 +26,10 @@ data class TextBlock(
     val isManualBounds: Boolean = false,
     val customOutlineEnabled: Boolean? = null,
     val customOutlineColor: Int? = null,
+    val customOutlineWidthRatio: Float? = null,
+    val customLineSpacingMultiplier: Float? = null,
+    val customLetterSpacing: Float? = null,
+    val customHyphenWrap: Boolean? = null,
     val bubbleBounds: RectF? = null
 ) {
     fun mergedBoundingBox(): RectF {
@@ -50,6 +54,15 @@ data class TextBlock(
     companion object {
         private const val DEFAULT_DARK_COLOR = 0xFF000000.toInt()
         private const val DEFAULT_LIGHT_COLOR = 0xFFFFFFFF.toInt()
+        const val DEFAULT_OUTLINE_WIDTH_RATIO = 0.28f
+        const val MIN_OUTLINE_SCALE = 0.25f
+        const val MAX_OUTLINE_SCALE = 2.50f
+        const val DEFAULT_LINE_SPACING_MULTIPLIER = 1.18f
+        const val MIN_LINE_SPACING_MULTIPLIER = 0.80f
+        const val MAX_LINE_SPACING_MULTIPLIER = 2.00f
+        const val DEFAULT_LETTER_SPACING_EM = 0.0f
+        const val MIN_LETTER_SPACING_EM = -0.08f
+        const val MAX_LETTER_SPACING_EM = 0.35f
 
         /**
          * Selects a contrasting outline color based on perceived luminance of [textColor]
@@ -62,6 +75,34 @@ data class TextBlock(
             val luminance = (r * 299 + g * 587 + b * 114) / 1000
             return if (luminance >= 160) DEFAULT_DARK_COLOR else DEFAULT_LIGHT_COLOR
         }
+
+        fun clampOutlineScale(scale: Float): Float =
+            scale.coerceIn(MIN_OUTLINE_SCALE, MAX_OUTLINE_SCALE)
+
+        fun outlineWidthRatioFromScale(scale: Float): Float =
+            DEFAULT_OUTLINE_WIDTH_RATIO * clampOutlineScale(scale)
+
+        fun outlineScaleFromWidthRatio(widthRatio: Float?): Float {
+            if (widthRatio == null) return 1.0f
+            return clampOutlineScale(widthRatio / DEFAULT_OUTLINE_WIDTH_RATIO)
+        }
+
+        fun computeEffectiveStrokeWidth(fontSize: Float, outlineWidthRatio: Float?): Float {
+            if (outlineWidthRatio == null) {
+                return max(5.0f, fontSize * DEFAULT_OUTLINE_WIDTH_RATIO)
+            }
+            val clampedRatio = outlineWidthRatio.coerceIn(
+                DEFAULT_OUTLINE_WIDTH_RATIO * MIN_OUTLINE_SCALE,
+                DEFAULT_OUTLINE_WIDTH_RATIO * MAX_OUTLINE_SCALE
+            )
+            return max(1.5f, fontSize * clampedRatio)
+        }
+
+        fun clampLineSpacingMultiplier(multiplier: Float): Float =
+            multiplier.coerceIn(MIN_LINE_SPACING_MULTIPLIER, MAX_LINE_SPACING_MULTIPLIER)
+
+        fun clampLetterSpacing(letterSpacing: Float): Float =
+            letterSpacing.coerceIn(MIN_LETTER_SPACING_EM, MAX_LETTER_SPACING_EM)
     }
 
     fun getEffectiveTextColor(): Int {
@@ -74,6 +115,30 @@ data class TextBlock(
 
     fun isOutlineEffective(disableFontBorder: Boolean = false): Boolean {
         return customOutlineEnabled ?: !disableFontBorder
+    }
+
+    fun getEffectiveOutlineWidth(fontSize: Float): Float {
+        return computeEffectiveStrokeWidth(fontSize, customOutlineWidthRatio)
+    }
+
+    fun getEffectiveLineSpacingMultiplier(): Float {
+        return customLineSpacingMultiplier?.let(::clampLineSpacingMultiplier)
+            ?: DEFAULT_LINE_SPACING_MULTIPLIER
+    }
+
+    fun getEffectiveLetterSpacing(): Float {
+        return customLetterSpacing?.let(::clampLetterSpacing)
+            ?: DEFAULT_LETTER_SPACING_EM
+    }
+
+    fun isHyphenWrapEffective(
+        defaultFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+        defaultImportedFontId: String? = null
+    ): Boolean {
+        if (customHyphenWrap != null) return customHyphenWrap
+        val effectiveFamily = customFontFamily ?: defaultFontFamily
+        val effectiveImported = customImportedFontId ?: if (customFontFamily == null) defaultImportedFontId else null
+        return CustomFontFamily.usesCharacterWrapByDefault(effectiveFamily, effectiveImported)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -102,6 +167,10 @@ data class TextBlock(
         if (isManualBounds != other.isManualBounds) return false
         if (customOutlineEnabled != other.customOutlineEnabled) return false
         if (customOutlineColor != other.customOutlineColor) return false
+        if (customOutlineWidthRatio != other.customOutlineWidthRatio) return false
+        if (customLineSpacingMultiplier != other.customLineSpacingMultiplier) return false
+        if (customLetterSpacing != other.customLetterSpacing) return false
+        if (customHyphenWrap != other.customHyphenWrap) return false
         if (!rectEquals(bubbleBounds, other.bubbleBounds)) return false
 
         return true
@@ -143,6 +212,10 @@ data class TextBlock(
         result = 31 * result + isManualBounds.hashCode()
         result = 31 * result + (customOutlineEnabled?.hashCode() ?: 0)
         result = 31 * result + (customOutlineColor?.hashCode() ?: 0)
+        result = 31 * result + (customOutlineWidthRatio?.hashCode() ?: 0)
+        result = 31 * result + (customLineSpacingMultiplier?.hashCode() ?: 0)
+        result = 31 * result + (customLetterSpacing?.hashCode() ?: 0)
+        result = 31 * result + (customHyphenWrap?.hashCode() ?: 0)
         result = 31 * result + rectHashCode(bubbleBounds)
         return result
     }
