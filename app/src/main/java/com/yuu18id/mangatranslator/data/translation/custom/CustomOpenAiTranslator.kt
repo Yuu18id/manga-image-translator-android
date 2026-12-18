@@ -72,6 +72,7 @@ class CustomOpenAiTranslator @Inject constructor(
                 "Batch translation missing ${missingIndices.size}/${textBlocks.size} blocks. Triggering single-line fallback for indices: $missingIndices"
             )
             val updatedResults = initialResults.toMutableList()
+            val singleSystemPrompt = LlmPromptConfig.getSingleSystemPrompt(targetLang, config.activeCustomPrompt)
             val host = chatUrl.toHttpUrlOrNull()?.host.orEmpty()
             val maxParallel = if (host.isNotEmpty() && !NetworkModule.isLocalOrPrivateHost(host)) 3 else 1
             val semaphore = Semaphore(maxParallel)
@@ -87,7 +88,7 @@ class CustomOpenAiTranslator @Inject constructor(
                                     url = chatUrl,
                                     apiKey = apiKey,
                                     model = selectedModel,
-                                    systemPrompt = systemPrompt,
+                                    systemPrompt = singleSystemPrompt,
                                     userPrompt = singlePrompt,
                                     providerName = "Custom OpenAI"
                                 )

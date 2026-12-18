@@ -5,38 +5,87 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 /**
  * LLM Translation Prompt Configuration
  *
- * Clean, standard prompt formats matching industry standard manga translation conventions
- * (<|1|>, <|2|>, ...) compatible with both local models (Hy-MT2 / Sakura / Qwen2 / Ollama)
- * and cloud LLMs (OpenAI, Claude, Gemini, Groq, DeepSeek, GLM, OpenRouter).
+ * Separates user-editable translation persona/style instructions from the hard-coded
+ * output format contracts required by [LlmResponseParser] and single-line fallbacks.
  */
 object LlmPromptConfig {
 
-    const val SYSTEM_PROMPT: String = "You are an expert manga and comic dialogue translator. Translate dialogue accurately and naturally into the requested target language."
+    private val LEGACY_FORMAT_LINE_REGEX = Regex(
+        """^(?:Output each segment with its prefix format.*|<\|?\d+\|?>.*)$""",
+        RegexOption.IGNORE_CASE
+    )
 
     /**
-     * Default template exposed for UI so user can inspect or load it as a template to edit.
+     * Default persona/style template exposed to the UI so users can customize tone,
+     * character voice, or terminology without exposing or breaking output format tags.
      */
     fun getDefaultTemplate(targetLang: String = "{target_lang}"): String {
         return """
 You are an expert manga and comic dialogue translator specializing in translating text into $targetLang.
-Translate line by line, maintaining the original emotional tone and character voice faithfully.
-Output each segment with its prefix format (<|number|>) and provide only the translated text without notes or raw text:
+Maintain the original emotional tone, character voice, and natural phrasing faithfully.
+""".trimIndent()
+    }
+
+    private fun resolvePersona(targetLang: String, customPrompt: String?): String {
+        if (customPrompt.isNullOrBlank()) {
+            return getDefaultTemplate(targetLang)
+        }
+        val substituted = customPrompt
+            .replace("{target_lang}", targetLang, ignoreCase = true)
+            .replace("{target}", targetLang, ignoreCase = true)
+        val cleaned = substituted
+            .lines()
+            .filterNot { LEGACY_FORMAT_LINE_REGEX.matches(it.trim()) }
+            .joinToString("\n")
+            .trim()
+        return cleaned.ifBlank { getDefaultTemplate(targetLang) }
+    }
+
+    private fun buildBatchOutputContract(targetLang: String): String {
+        return """
+Output format requirements (strict):
+- Translate line by line in exact 1:1 correspondence with each numbered input segment.
+- Output each translated segment with its prefix format (<|number|>) and provide ONLY the $targetLang translation without notes, explanations, or raw text:
 <|1|>[Translation in $targetLang]
 <|2|>[Translation in $targetLang]
 """.trimIndent()
     }
 
+    private fun buildSingleOutputContract(targetLang: String): String {
+        return "Output format requirements (strict): Output ONLY the $targetLang translation without numbering, prefixes, notes, explanations, or raw source text."
+    }
+
+    private fun composeSystemPrompt(
+        targetLang: String,
+        customPrompt: String?,
+        outputContract: String
+    ): String {
+        val persona = resolvePersona(targetLang, customPrompt)
+        return "$persona\n\n$outputContract"
+    }
+
     /**
-     * Builds a tailored System Prompt that explicitly embeds the desired target language.
-     * If [customPrompt] is provided, it will be used with dynamic placeholders resolved.
+     * Builds the System Prompt for numbered multi-block translation by combining the
+     * active persona (default or user-customized) with the hard-coded `<|number|>` format contract.
      */
     fun getSystemPrompt(targetLang: String, customPrompt: String? = null): String {
-        if (!customPrompt.isNullOrBlank()) {
-            return customPrompt
-                .replace("{target_lang}", targetLang, ignoreCase = true)
-                .replace("{target}", targetLang, ignoreCase = true)
-        }
-        return getDefaultTemplate(targetLang)
+        return composeSystemPrompt(
+            targetLang = targetLang,
+            customPrompt = customPrompt,
+            outputContract = buildBatchOutputContract(targetLang)
+        )
+    }
+
+    /**
+     * Builds the System Prompt for single-block fallback translation without numbered
+     * multi-line prefix examples.
+     */
+    fun getSingleSystemPrompt(targetLang: String, customPrompt: String? = null): String {
+        return composeSystemPrompt(
+            targetLang = targetLang,
+            customPrompt = customPrompt,
+            outputContract = buildSingleOutputContract(targetLang)
+        )
     }
 
     /**
@@ -67,4 +116,3 @@ Output each segment with its prefix format (<|number|>) and provide only the tra
         return "Translate the following manga dialogue from $sourceLang into $targetLang. Output ONLY the translation without explanations:\n${text.trim()}"
     }
 }
-
