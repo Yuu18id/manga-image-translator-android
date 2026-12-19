@@ -349,4 +349,59 @@
     <string name="notification_batch_progress_with_stage">Halaman %1$d dari %2$d (%3$d%%) • %4$s</string>
     <string name="notification_batch_complete_title">Penerjemahan Chapter Selesai</string>
     <string name="notification_batch_complete_msg">%1$d dari %2$d halaman berhasil diterjemahkan</string>
+
+    <!-- Typeset Style Actions & Presets -->
+    <string name="typeset_tool_presets_short">Preset</string>
+    <string name="typeset_style_actions_desc">Aksi gaya</string>
+    <string name="typeset_style_action_paint">Salin gaya (kuas)</string>
+    <string name="typeset_style_action_apply_page">Terapkan ke halaman…</string>
+    <string name="typeset_style_action_presets">Preset gaya…</string>
+    <string name="typeset_style_action_save_preset">Simpan sebagai preset…</string>
+    <string name="typeset_style_action_set_default">Jadikan default global</string>
+    <string name="typeset_style_saved_default">Disimpan sebagai tipografi default global</string>
+    <string name="typeset_paint_title">Menyalin gaya dari #%1$d</string>
+    <string name="typeset_paint_hint">Ketuk balon lain untuk menerapkan gaya terpilih</string>
+    <string name="typeset_paint_applied_count">Diterapkan ke %1$d balon</string>
+    <string name="typeset_opt_outline_size">Ukuran outline</string>
+    <string name="typeset_opt_outline_toggle">Outline nyala/mati</string>
+    <string name="typeset_opt_line_spacing">Jarak baris</string>
+    <string name="typeset_opt_letter_spacing">Jarak huruf</string>
+    <string name="typeset_opt_hyphen_wrap">Potong -</string>
+    <string name="typeset_opt_font_style">Font &amp; gaya</string>
+    <string name="typeset_opt_alignment">Perataan</string>
+    <string name="typeset_opt_colors">Warna</string>
+    <string name="typeset_apply_sheet_title">Terapkan gaya ke halaman</string>
+    <string name="typeset_apply_scope_label">Target balon</string>
+    <string name="typeset_apply_scope_all">Semua lain (%1$d)</string>
+    <string name="typeset_apply_scope_same_font">Font sama (%1$d)</string>
+    <string name="typeset_apply_scope_horizontal">Horizontal (%1$d)</string>
+    <string name="typeset_apply_attrs_label">Properti yang disalin</string>
+    <string name="typeset_apply_confirm_btn">Terapkan ke %1$d balon</string>
+    <string name="typeset_apply_done_snackbar">Gaya diterapkan ke %1$d balon</string>
+    <string name="typeset_action_undo">Urungkan</string>
+    <string name="typeset_presets_title">Preset gaya</string>
+    <string name="typeset_presets_save_current">Simpan saat ini</string>
+    <string name="typeset_presets_restore_defaults">Pulihkan</string>
+    <string name="typeset_presets_empty">Belum ada preset tersimpan.</string>
+    <string name="typeset_presets_select_bubble_hint">Pilih balon terlebih dahulu untuk menerapkan preset.</string>
+    <string name="typeset_preset_applied_snackbar">Preset "%1$s" diterapkan</string>
+    <string name="typeset_preset_saved_snackbar">Preset "%1$s" disimpan</string>
+    <string name="typeset_preset_delete_desc">Hapus preset</string>
+    <string name="typeset_save_preset_title">Simpan preset gaya</string>
+    <string name="typeset_save_preset_name_label">Nama preset</string>
+    <string name="typeset_save_preset_default_name">Gaya %1$d</string>
+    <string name="typeset_save_preset_include_colors">Sertakan warna teks, latar &amp; outline</string>
+    <string name="typeset_save_preset_note">Teks, ukuran font, posisi kotak, rotasi, dan arah tidak akan tertimpa.</string>
+
+    <!-- Settings Default Typography -->
+    <string name="settings_default_typography_title">Tipografi Default</string>
+    <string name="settings_default_typography_sheet_title">Tipografi Default</string>
+    <string name="settings_default_typography_subtitle">Default outline, jarak, dan pemotongan kata untuk halaman baru</string>
+    <string name="settings_default_typography_no_outline">Tanpa outline</string>
+    <string name="settings_default_outline_enabled">Outline teks aktif secara default</string>
+    <string name="settings_default_hyphen_wrap_label">Pemotongan kata (Potong -)</string>
+    <string name="settings_default_hyphen_auto">Otomatis</string>
+    <string name="settings_default_hyphen_on">Selalu Aktif</string>
+    <string name="settings_default_hyphen_off">Selalu Mati</string>
+    <string name="settings_reset_all_defaults">Reset default</string>
 </resources>

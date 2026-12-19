@@ -6,9 +6,13 @@ import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
 import com.yuu18id.mangatranslator.data.rendering.FontManager
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
+import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.domain.model.RenderConfig
+import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -506,5 +510,275 @@ class RenderEditorStateTest {
         assertEquals(0.14f, restored.customLetterSpacing!!, 0.001f)
         assertEquals(true, restored.customHyphenWrap)
         assertTrue(restored.isHyphenWrapEffective())
+    }
+
+    @Test
+    fun applyStyleFrom_copiesOnlySelectedFieldsAndPreservesIdentityGeometry() {
+        val source = EditableRenderBlock(
+            id = 1,
+            originalText = "ソース",
+            translatedText = "SOURCE TEXT",
+            bounds = RectF(0f, 0f, 100f, 50f),
+            customFontSize = 32f,
+            customAlignment = TextAlignment.LEFT,
+            customFontStyle = CustomFontStyle.BOLD_ITALIC,
+            customFontFamily = CustomFontFamily.MANGO,
+            customImportedFontId = null,
+            customTextColor = Color.RED,
+            customBgColor = Color.YELLOW,
+            isOutlineEnabled = false,
+            customOutlineColor = Color.BLUE,
+            customOutlineWidthRatio = 0.45f,
+            customLineSpacingMultiplier = 1.4f,
+            customLetterSpacing = 0.08f,
+            customHyphenWrap = true,
+            isVertical = false,
+            angle = 12f
+        )
+        val target = EditableRenderBlock(
+            id = 2,
+            originalText = "ターゲット",
+            translatedText = "TARGET TEXT",
+            bounds = RectF(50f, 60f, 250f, 180f),
+            customFontSize = 20f,
+            customAlignment = TextAlignment.CENTER,
+            customFontStyle = CustomFontStyle.NORMAL,
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+            customImportedFontId = "custom.ttf",
+            customTextColor = Color.BLACK,
+            customBgColor = Color.WHITE,
+            isOutlineEnabled = true,
+            customOutlineColor = Color.WHITE,
+            customOutlineWidthRatio = null,
+            customLineSpacingMultiplier = null,
+            customLetterSpacing = null,
+            customHyphenWrap = false,
+            isVertical = true,
+            angle = -18f
+        )
+
+        val defaultApplied = target.applyStyleFrom(source, StyleApplyOptions())
+        assertEquals("TARGET TEXT", defaultApplied.translatedText)
+        assertEquals("ターゲット", defaultApplied.originalText)
+        assertEquals(20f, defaultApplied.customFontSize)
+        assertEquals(50f, defaultApplied.bounds.left, 0.001f)
+        assertEquals(60f, defaultApplied.bounds.top, 0.001f)
+        assertEquals(250f, defaultApplied.bounds.right, 0.001f)
+        assertEquals(180f, defaultApplied.bounds.bottom, 0.001f)
+        assertEquals(-18f, defaultApplied.angle, 0.001f)
+        assertTrue(defaultApplied.isVertical)
+        // Copied by default StyleApplyOptions
+        assertEquals(0.45f, defaultApplied.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.4f, defaultApplied.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.08f, defaultApplied.customLetterSpacing!!, 0.001f)
+        assertEquals(true, defaultApplied.customHyphenWrap)
+        // Not copied by default StyleApplyOptions
+        assertTrue(defaultApplied.isOutlineEnabled)
+        assertEquals(CustomFontFamily.SYSTEM_DEFAULT, defaultApplied.customFontFamily)
+        assertEquals("custom.ttf", defaultApplied.customImportedFontId)
+        assertEquals(CustomFontStyle.NORMAL, defaultApplied.customFontStyle)
+        assertEquals(TextAlignment.CENTER, defaultApplied.customAlignment)
+        assertEquals(Color.BLACK, defaultApplied.customTextColor)
+        assertEquals(Color.WHITE, defaultApplied.customBgColor)
+        assertEquals(Color.WHITE, defaultApplied.customOutlineColor)
+
+        val allApplied = target.applyStyleFrom(
+            source,
+            StyleApplyOptions(
+                outlineSize = true,
+                outlineEnabled = true,
+                lineSpacing = true,
+                letterSpacing = true,
+                hyphenWrap = true,
+                fontAndStyle = true,
+                alignment = true,
+                colors = true
+            )
+        )
+        assertEquals("TARGET TEXT", allApplied.translatedText)
+        assertEquals(20f, allApplied.customFontSize)
+        assertEquals(-18f, allApplied.angle, 0.001f)
+        assertFalse(allApplied.isOutlineEnabled)
+        assertEquals(CustomFontFamily.MANGO, allApplied.customFontFamily)
+        assertNull(allApplied.customImportedFontId)
+        assertEquals(CustomFontStyle.BOLD_ITALIC, allApplied.customFontStyle)
+        assertEquals(TextAlignment.LEFT, allApplied.customAlignment)
+        assertEquals(Color.RED, allApplied.customTextColor)
+        assertEquals(Color.YELLOW, allApplied.customBgColor)
+        assertEquals(Color.BLUE, allApplied.customOutlineColor)
+    }
+
+    @Test
+    fun applyStyleToBlocks_filtersByScopeAndIgnoresEmptyOptions() {
+        val source = EditableRenderBlock(
+            id = 1,
+            originalText = "src",
+            translatedText = "src",
+            bounds = RectF(0f, 0f, 100f, 50f),
+            customFontFamily = CustomFontFamily.MANGO,
+            customOutlineWidthRatio = 0.50f,
+            isVertical = false
+        )
+        val sameFontHorizontal = source.copy(id = 2, customOutlineWidthRatio = null, isVertical = false)
+        val diffFontHorizontal = source.copy(
+            id = 3,
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+            customOutlineWidthRatio = null,
+            isVertical = false
+        )
+        val sameFontVertical = source.copy(id = 4, customOutlineWidthRatio = null, isVertical = true)
+        val blocks = listOf(source, sameFontHorizontal, diffFontHorizontal, sameFontVertical)
+
+        val (allUpdated, allCount) = EditableRenderBlock.applyStyleToBlocks(
+            blocks = blocks,
+            source = source,
+            scope = StyleApplyScope.ALL_OTHER,
+            options = StyleApplyOptions(outlineSize = true, lineSpacing = false, letterSpacing = false, hyphenWrap = false),
+            isVerticalPredicate = { it.isVertical }
+        )
+        assertEquals(3, allCount)
+        assertTrue(allUpdated.all { it.customOutlineWidthRatio == 0.50f })
+
+        val (sameUpdated, sameCount) = EditableRenderBlock.applyStyleToBlocks(
+            blocks = blocks,
+            source = source,
+            scope = StyleApplyScope.SAME_FONT,
+            options = StyleApplyOptions(outlineSize = true, lineSpacing = false, letterSpacing = false, hyphenWrap = false),
+            isVerticalPredicate = { it.isVertical }
+        )
+        assertEquals(2, sameCount)
+        assertEquals(0.50f, sameUpdated.first { it.id == 2 }.customOutlineWidthRatio!!, 0.001f)
+        assertNull(sameUpdated.first { it.id == 3 }.customOutlineWidthRatio)
+        assertEquals(0.50f, sameUpdated.first { it.id == 4 }.customOutlineWidthRatio!!, 0.001f)
+
+        val (horizUpdated, horizCount) = EditableRenderBlock.applyStyleToBlocks(
+            blocks = blocks,
+            source = source,
+            scope = StyleApplyScope.HORIZONTAL_ONLY,
+            options = StyleApplyOptions(outlineSize = true, lineSpacing = false, letterSpacing = false, hyphenWrap = false),
+            isVerticalPredicate = { it.isVertical }
+        )
+        assertEquals(2, horizCount)
+        assertEquals(0.50f, horizUpdated.first { it.id == 2 }.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(0.50f, horizUpdated.first { it.id == 3 }.customOutlineWidthRatio!!, 0.001f)
+        assertNull(horizUpdated.first { it.id == 4 }.customOutlineWidthRatio)
+
+        val (_, noneCount) = EditableRenderBlock.applyStyleToBlocks(
+            blocks = blocks,
+            source = source,
+            scope = StyleApplyScope.ALL_OTHER,
+            options = StyleApplyOptions(
+                outlineSize = false,
+                outlineEnabled = false,
+                lineSpacing = false,
+                letterSpacing = false,
+                hyphenWrap = false,
+                fontAndStyle = false,
+                alignment = false,
+                colors = false
+            ),
+            isVerticalPredicate = { it.isVertical }
+        )
+        assertEquals(0, noneCount)
+    }
+
+    @Test
+    fun applyPreset_andToStylePreset_roundTripAndRespectIncludeColors() {
+        val defaults = TypesetStylePreset.builtInDefaults()
+        assertEquals(4, defaults.size)
+        assertEquals(4, defaults.map { it.id }.distinct().size)
+
+        val block = EditableRenderBlock(
+            id = 5,
+            originalText = "元",
+            translatedText = "HELLO",
+            bounds = RectF(10f, 20f, 150f, 90f),
+            customFontSize = 26f,
+            customAlignment = TextAlignment.RIGHT,
+            customFontStyle = CustomFontStyle.BOLD,
+            customFontFamily = CustomFontFamily.MANGO,
+            customTextColor = Color.MAGENTA,
+            customBgColor = Color.CYAN,
+            isOutlineEnabled = true,
+            customOutlineColor = Color.YELLOW,
+            customOutlineWidthRatio = 0.42f,
+            customLineSpacingMultiplier = 1.32f,
+            customLetterSpacing = 0.05f,
+            customHyphenWrap = true,
+            angle = 9f,
+            isVertical = true
+        )
+
+        val noColorPreset = block.toStylePreset(id = "p1", name = "No Color", includeColors = false)
+        assertNull(noColorPreset.textColor)
+        assertNull(noColorPreset.bgColor)
+        assertNull(noColorPreset.outlineColor)
+
+        val baseTarget = EditableRenderBlock(
+            id = 6,
+            originalText = "別",
+            translatedText = "KEEP ME",
+            bounds = RectF(0f, 0f, 80f, 40f),
+            customFontSize = 14f,
+            customTextColor = Color.BLACK,
+            customBgColor = Color.WHITE,
+            customOutlineColor = Color.GREEN,
+            angle = -5f
+        )
+
+        val appliedNoColor = baseTarget.applyPreset(noColorPreset)
+        assertEquals("KEEP ME", appliedNoColor.translatedText)
+        assertEquals(14f, appliedNoColor.customFontSize)
+        assertEquals(-5f, appliedNoColor.angle, 0.001f)
+        assertEquals(CustomFontFamily.MANGO, appliedNoColor.customFontFamily)
+        assertEquals(CustomFontStyle.BOLD, appliedNoColor.customFontStyle)
+        assertEquals(TextAlignment.RIGHT, appliedNoColor.customAlignment)
+        assertEquals(0.42f, appliedNoColor.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.32f, appliedNoColor.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.05f, appliedNoColor.customLetterSpacing!!, 0.001f)
+        assertEquals(true, appliedNoColor.customHyphenWrap)
+        // Target colors kept because includeColors == false
+        assertEquals(Color.BLACK, appliedNoColor.customTextColor)
+        assertEquals(Color.WHITE, appliedNoColor.customBgColor)
+        assertEquals(Color.GREEN, appliedNoColor.customOutlineColor)
+
+        val withColorPreset = block.toStylePreset(id = "p2", name = "With Color", includeColors = true)
+        val appliedWithColor = baseTarget.applyPreset(withColorPreset)
+        assertEquals(Color.MAGENTA, appliedWithColor.customTextColor)
+        assertEquals(Color.CYAN, appliedWithColor.customBgColor)
+        assertEquals(Color.YELLOW, appliedWithColor.customOutlineColor)
+    }
+
+    @Test
+    fun effectiveTypography_fallsBackToDefaultRenderConfigWhenBlockFieldsAreNull() {
+        val globalDefaults = RenderConfig(
+            disableFontBorder = true,
+            defaultOutlineWidthRatio = TextBlock.outlineWidthRatioFromScale(1.75f),
+            defaultLineSpacingMultiplier = 1.44f,
+            defaultLetterSpacing = 0.09f,
+            defaultHyphenWrap = true
+        )
+        val uncustomized = EditableRenderBlock(
+            id = 9,
+            originalText = "test",
+            translatedText = "test",
+            bounds = RectF(0f, 0f, 120f, 60f),
+            customFontFamily = CustomFontFamily.SYSTEM_DEFAULT
+        )
+        assertEquals(1.75f, uncustomized.effectiveOutlineScale(globalDefaults), 0.01f)
+        assertEquals(1.44f, uncustomized.effectiveLineSpacingMultiplier(globalDefaults), 0.001f)
+        assertEquals(0.09f, uncustomized.effectiveLetterSpacing(globalDefaults), 0.001f)
+        assertTrue(uncustomized.isHyphenWrapEffective(globalDefaults))
+
+        val overridden = uncustomized.copy(
+            customOutlineWidthRatio = TextBlock.outlineWidthRatioFromScale(0.50f),
+            customLineSpacingMultiplier = 1.05f,
+            customLetterSpacing = -0.02f,
+            customHyphenWrap = false
+        )
+        assertEquals(0.50f, overridden.effectiveOutlineScale(globalDefaults), 0.01f)
+        assertEquals(1.05f, overridden.effectiveLineSpacingMultiplier(globalDefaults), 0.001f)
+        assertEquals(-0.02f, overridden.effectiveLetterSpacing(globalDefaults), 0.001f)
+        assertFalse(overridden.isHyphenWrapEffective(globalDefaults))
     }
 }

@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.repository
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
@@ -17,6 +18,7 @@ import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -43,6 +45,12 @@ class SettingsRepositoryImpl @Inject constructor(
         private val PREF_USE_CUSTOM_SYSTEM_PROMPT = booleanPreferencesKey("use_custom_system_prompt")
         private val PREF_DEFAULT_FONT_FAMILY = stringPreferencesKey("default_font_family")
         private val PREF_DEFAULT_IMPORTED_FONT_ID = stringPreferencesKey("default_imported_font_id")
+        private val PREF_DISABLE_FONT_BORDER = booleanPreferencesKey("default_disable_font_border")
+        private val PREF_DEFAULT_OUTLINE_WIDTH_RATIO = floatPreferencesKey("default_outline_width_ratio")
+        private val PREF_DEFAULT_LINE_SPACING_MULTIPLIER = floatPreferencesKey("default_line_spacing_multiplier")
+        private val PREF_DEFAULT_LETTER_SPACING = floatPreferencesKey("default_letter_spacing")
+        private val PREF_DEFAULT_HYPHEN_WRAP = booleanPreferencesKey("default_hyphen_wrap")
+        private val PREF_TYPESET_STYLE_PRESETS = stringPreferencesKey(TypesetStylePreset.PREF_KEY_PRESETS_JSON)
         private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
         private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
         private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
@@ -68,6 +76,11 @@ class SettingsRepositoryImpl @Inject constructor(
         val defaultFontName = prefs[PREF_DEFAULT_FONT_FAMILY]
         val defaultImportedId = prefs[PREF_DEFAULT_IMPORTED_FONT_ID]
             ?.takeIf { it.isNotBlank() }
+        val disableFontBorder = prefs[PREF_DISABLE_FONT_BORDER] ?: false
+        val defaultOutlineWidthRatio = prefs[PREF_DEFAULT_OUTLINE_WIDTH_RATIO]
+        val defaultLineSpacingMultiplier = prefs[PREF_DEFAULT_LINE_SPACING_MULTIPLIER]
+        val defaultLetterSpacing = prefs[PREF_DEFAULT_LETTER_SPACING]
+        val defaultHyphenWrap = prefs[PREF_DEFAULT_HYPHEN_WRAP]
 
         val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
         val sourceLang = parseStoredSourceLang(sourceLangName)
@@ -90,8 +103,13 @@ class SettingsRepositoryImpl @Inject constructor(
             ),
             render = RenderConfig(
                 fontSizeOffset = fontSizeOffset,
+                disableFontBorder = disableFontBorder,
                 defaultFontFamily = CustomFontFamily.fromStoredName(defaultFontName),
-                defaultImportedFontId = defaultImportedId
+                defaultImportedFontId = defaultImportedId,
+                defaultOutlineWidthRatio = defaultOutlineWidthRatio,
+                defaultLineSpacingMultiplier = defaultLineSpacingMultiplier,
+                defaultLetterSpacing = defaultLetterSpacing,
+                defaultHyphenWrap = defaultHyphenWrap
             )
         )
     }
@@ -105,8 +123,17 @@ class SettingsRepositoryImpl @Inject constructor(
         prefs[PREF_CUSTOM_SYSTEM_PROMPT] = config.translator.systemPrompt
         prefs[PREF_INPAINTING_SIZE] = config.inpainter.inpaintingSize
         prefs[PREF_FONT_SIZE_OFFSET] = config.render.fontSizeOffset
+        prefs[PREF_DISABLE_FONT_BORDER] = config.render.disableFontBorder
         prefs[PREF_DEFAULT_FONT_FAMILY] = config.render.defaultFontFamily.name
         prefs[PREF_DEFAULT_IMPORTED_FONT_ID] = config.render.defaultImportedFontId ?: ""
+        config.render.defaultOutlineWidthRatio?.let { prefs[PREF_DEFAULT_OUTLINE_WIDTH_RATIO] = it }
+            ?: prefs.remove(PREF_DEFAULT_OUTLINE_WIDTH_RATIO)
+        config.render.defaultLineSpacingMultiplier?.let { prefs[PREF_DEFAULT_LINE_SPACING_MULTIPLIER] = it }
+            ?: prefs.remove(PREF_DEFAULT_LINE_SPACING_MULTIPLIER)
+        config.render.defaultLetterSpacing?.let { prefs[PREF_DEFAULT_LETTER_SPACING] = it }
+            ?: prefs.remove(PREF_DEFAULT_LETTER_SPACING)
+        config.render.defaultHyphenWrap?.let { prefs[PREF_DEFAULT_HYPHEN_WRAP] = it }
+            ?: prefs.remove(PREF_DEFAULT_HYPHEN_WRAP)
     }
 
     override fun getTranslationConfig(): Flow<TranslationConfig> {
@@ -233,5 +260,24 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun saveNextBatchNumber(nextNumber: Int) {
         settingsDataStore.saveConfigInt(KEY_NEXT_BATCH_NUMBER, nextNumber.coerceAtLeast(1))
+    }
+
+    override fun getTypesetStylePresets(): Flow<List<TypesetStylePreset>> {
+        return settingsDataStore.preferencesFlow.map { prefs ->
+            val raw = prefs[PREF_TYPESET_STYLE_PRESETS]
+            if (raw == null) {
+                TypesetStylePreset.builtInDefaults()
+            } else {
+                runCatching { json.decodeFromString<List<TypesetStylePreset>>(raw) }
+                    .getOrElse { TypesetStylePreset.builtInDefaults() }
+            }
+        }
+    }
+
+    override suspend fun saveTypesetStylePresets(presets: List<TypesetStylePreset>) {
+        val encoded = json.encodeToString(presets)
+        settingsDataStore.editPreferences { prefs ->
+            prefs[PREF_TYPESET_STYLE_PRESETS] = encoded
+        }
     }
 }

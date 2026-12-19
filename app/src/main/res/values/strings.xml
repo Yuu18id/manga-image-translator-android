@@ -349,4 +349,59 @@
     <string name="notification_batch_progress_with_stage">Page %1$d of %2$d (%3$d%%) • %4$s</string>
     <string name="notification_batch_complete_title">Chapter Translation Completed</string>
     <string name="notification_batch_complete_msg">%1$d of %2$d pages successfully translated</string>
+
+    <!-- Typeset Style Actions & Presets -->
+    <string name="typeset_tool_presets_short">Presets</string>
+    <string name="typeset_style_actions_desc">Style actions</string>
+    <string name="typeset_style_action_paint">Paint style</string>
+    <string name="typeset_style_action_apply_page">Apply to page…</string>
+    <string name="typeset_style_action_presets">Style presets…</string>
+    <string name="typeset_style_action_save_preset">Save as preset…</string>
+    <string name="typeset_style_action_set_default">Set as global default</string>
+    <string name="typeset_style_saved_default">Saved as global default typography</string>
+    <string name="typeset_paint_title">Painting from #%1$d</string>
+    <string name="typeset_paint_hint">Tap other bubbles to copy selected style</string>
+    <string name="typeset_paint_applied_count">Applied to %1$d bubble(s)</string>
+    <string name="typeset_opt_outline_size">Outline size</string>
+    <string name="typeset_opt_outline_toggle">Outline on/off</string>
+    <string name="typeset_opt_line_spacing">Line spacing</string>
+    <string name="typeset_opt_letter_spacing">Letter spacing</string>
+    <string name="typeset_opt_hyphen_wrap">Split -</string>
+    <string name="typeset_opt_font_style">Font &amp; style</string>
+    <string name="typeset_opt_alignment">Alignment</string>
+    <string name="typeset_opt_colors">Colors</string>
+    <string name="typeset_apply_sheet_title">Apply style to page</string>
+    <string name="typeset_apply_scope_label">Target bubbles</string>
+    <string name="typeset_apply_scope_all">All other (%1$d)</string>
+    <string name="typeset_apply_scope_same_font">Same font (%1$d)</string>
+    <string name="typeset_apply_scope_horizontal">Horizontal (%1$d)</string>
+    <string name="typeset_apply_attrs_label">Properties to copy</string>
+    <string name="typeset_apply_confirm_btn">Apply to %1$d bubble(s)</string>
+    <string name="typeset_apply_done_snackbar">Applied style to %1$d bubble(s)</string>
+    <string name="typeset_action_undo">Undo</string>
+    <string name="typeset_presets_title">Style presets</string>
+    <string name="typeset_presets_save_current">Save current</string>
+    <string name="typeset_presets_restore_defaults">Restore</string>
+    <string name="typeset_presets_empty">No presets saved yet.</string>
+    <string name="typeset_presets_select_bubble_hint">Select a bubble first to apply a preset.</string>
+    <string name="typeset_preset_applied_snackbar">Applied preset "%1$s"</string>
+    <string name="typeset_preset_saved_snackbar">Saved preset "%1$s"</string>
+    <string name="typeset_preset_delete_desc">Delete preset</string>
+    <string name="typeset_save_preset_title">Save style preset</string>
+    <string name="typeset_save_preset_name_label">Preset name</string>
+    <string name="typeset_save_preset_default_name">Style %1$d</string>
+    <string name="typeset_save_preset_include_colors">Include text, background &amp; outline colors</string>
+    <string name="typeset_save_preset_note">Text, font size, box position, rotation, and direction are never overwritten.</string>
+
+    <!-- Settings Default Typography -->
+    <string name="settings_default_typography_title">Default Typography</string>
+    <string name="settings_default_typography_sheet_title">Default Typography</string>
+    <string name="settings_default_typography_subtitle">Fallback outline, spacing, and wrapping for new pages</string>
+    <string name="settings_default_typography_no_outline">No outline</string>
+    <string name="settings_default_outline_enabled">Text outline enabled by default</string>
+    <string name="settings_default_hyphen_wrap_label">Hyphen word wrap (Split -)</string>
+    <string name="settings_default_hyphen_auto">Auto</string>
+    <string name="settings_default_hyphen_on">Always On</string>
+    <string name="settings_default_hyphen_off">Always Off</string>
+    <string name="settings_reset_all_defaults">Reset defaults</string>
 </resources>

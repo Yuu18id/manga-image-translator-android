@@ -64,14 +64,17 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -104,7 +107,10 @@ private fun isBlockEffectiveVertical(
     return effectiveLang in EDITOR_CJK_LANGUAGES
 }
 
-fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
+fun computeEffectiveFontSize(
+    block: EditableRenderBlock,
+    defaultRenderConfig: RenderConfig = RenderConfig()
+): Float {
     if (block.customFontSize != null) return block.customFontSize
     val b = block.bounds
     val text = block.translatedText.trim()
@@ -118,7 +124,7 @@ fun computeEffectiveFontSize(block: EditableRenderBlock): Float {
     val areaEstimate = sqrt(charArea * 0.70f)
     if (TextLayoutEngine.isCharacterWrapFont(block.customFontFamily, block.customImportedFontId)) {
         val explicitLines = TextLayoutEngine.splitExplicitLines(text)
-        val heightCap = maxAllowedHeight / (explicitLines.size * block.effectiveLineSpacingMultiplier())
+        val heightCap = maxAllowedHeight / (explicitLines.size * block.effectiveLineSpacingMultiplier(defaultRenderConfig))
         return min(areaEstimate, heightCap).coerceIn(8f, MAX_MANUAL_FONT_SIZE)
     }
     return areaEstimate.coerceIn(10f, 42f)
@@ -254,10 +260,24 @@ fun RenderEditorDialog(
         }
     }
 
+    var showStyleActionsMenu by remember { mutableStateOf(false) }
+    var showApplyStyleSheet by remember { mutableStateOf(false) }
+    var showPresetsSheet by remember { mutableStateOf(false) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var paintSourceBlockId by remember { mutableStateOf<Int?>(null) }
+    var paintOptions by remember { mutableStateOf(StyleApplyOptions()) }
+    var paintAppliedCount by remember { mutableIntStateOf(0) }
+    var lastBlocksSnapshot by remember { mutableStateOf<List<EditableRenderBlock>?>(null) }
+    val paintSourceBlock = paintSourceBlockId?.let { id -> blocks.find { it.id == id } }
+
     BackHandler {
         when {
             isApplyingInpaint -> {}
             isInpaintMode -> isInpaintMode = false
+            paintSourceBlock != null -> {
+                paintSourceBlockId = null
+                paintAppliedCount = 0
+            }
             isEyedropperActive -> {
                 isEyedropperActive = false
                 eyedropperSampledColor = null
@@ -288,7 +308,30 @@ fun RenderEditorDialog(
     } else {
         remember { mutableStateOf(null) }
     }
+    val defaultRenderConfig = translationConfig?.render ?: RenderConfig()
+    val stylePresets by if (settingsRepository != null) {
+        settingsRepository.getTypesetStylePresets()
+            .collectAsState(initial = TypesetStylePreset.builtInDefaults())
+    } else {
+        remember { mutableStateOf(TypesetStylePreset.builtInDefaults()) }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
+    val undoActionLabel = stringResource(R.string.typeset_action_undo)
+
+    fun showUndoSnackbar(message: String, snapshot: List<EditableRenderBlock>) {
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = undoActionLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                blocks = snapshot
+                lastBlocksSnapshot = null
+            }
+        }
+    }
 
     val selectedBlock = blocks.find { it.id == selectedBlockId }
 
@@ -364,6 +407,9 @@ fun RenderEditorDialog(
                                         selectedBlockId = null
                                         pendingNewBlockId = null
                                         isAddBoxMode = false
+                                        paintSourceBlockId = null
+                                        paintAppliedCount = 0
+                                        lastBlocksSnapshot = null
                                     }
                                 ) {
                                     Icon(
@@ -379,7 +425,7 @@ fun RenderEditorDialog(
                     )
 
                     AnimatedVisibility(
-                        visible = !isInpaintMode && !isEyedropperActive,
+                        visible = !isInpaintMode && !isEyedropperActive && paintSourceBlock == null,
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically()
                     ) {
@@ -397,6 +443,7 @@ fun RenderEditorDialog(
                                     isEyedropperActive = false
                                     eyedropperSampledColor = null
                                     showColorPicker = false
+                                    paintSourceBlockId = null
                                 }
                             },
                             onEnterInpaint = {
@@ -407,12 +454,19 @@ fun RenderEditorDialog(
                                 isEyedropperActive = false
                                 eyedropperSampledColor = null
                                 showColorPicker = false
+                                paintSourceBlockId = null
                                 if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
                                     inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
                                 }
                             },
+                            onOpenPresets = { showPresetsSheet = true },
                             onDeleteSelected = {
-                                blocks = blocks.filter { it.id != selectedBlockId }
+                                val deletedId = selectedBlockId
+                                blocks = blocks.filter { it.id != deletedId }
+                                if (paintSourceBlockId == deletedId) {
+                                    paintSourceBlockId = null
+                                    paintAppliedCount = 0
+                                }
                                 selectedBlockId = null
                                 pendingNewBlockId = null
                                 isAddBoxMode = false
@@ -666,6 +720,28 @@ fun RenderEditorDialog(
                         },
                         onDoneMode = { isInpaintMode = false }
                     )
+                } else if (paintSourceBlock != null) {
+                    StylePaintBottomPanel(
+                        sourceBlock = paintSourceBlock,
+                        options = paintOptions,
+                        appliedCount = paintAppliedCount,
+                        canUndo = lastBlocksSnapshot != null,
+                        fontManager = fontManager,
+                        defaultRenderConfig = defaultRenderConfig,
+                        onOptionsChange = { paintOptions = it },
+                        onUndo = {
+                            val snapshot = lastBlocksSnapshot
+                            if (snapshot != null) {
+                                blocks = snapshot
+                                lastBlocksSnapshot = null
+                                paintAppliedCount = (paintAppliedCount - 1).coerceAtLeast(0)
+                            }
+                        },
+                        onDone = {
+                            paintSourceBlockId = null
+                            paintAppliedCount = 0
+                        }
+                    )
                 } else {
                     Surface(
                         modifier = Modifier
@@ -762,7 +838,123 @@ fun RenderEditorDialog(
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+
+                                        Box {
+                                            IconButton(
+                                                onClick = { showStyleActionsMenu = true },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.FormatPaint,
+                                                    contentDescription = stringResource(R.string.typeset_style_actions_desc),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = showStyleActionsMenu,
+                                                onDismissRequest = { showStyleActionsMenu = false }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.typeset_style_action_paint)) },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.FormatPaint,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showStyleActionsMenu = false
+                                                        paintSourceBlockId = selectedBlock.id
+                                                        paintAppliedCount = 0
+                                                        lastBlocksSnapshot = null
+                                                        isAddBoxMode = false
+                                                        isEyedropperActive = false
+                                                        showColorPicker = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.typeset_style_action_apply_page)) },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Layers,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showStyleActionsMenu = false
+                                                        showApplyStyleSheet = true
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.typeset_style_action_presets)) },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Style,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showStyleActionsMenu = false
+                                                        showPresetsSheet = true
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.typeset_style_action_save_preset)) },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.BookmarkAdd,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showStyleActionsMenu = false
+                                                        showSavePresetDialog = true
+                                                    }
+                                                )
+                                                HorizontalDivider()
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.typeset_style_action_set_default)) },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Tune,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showStyleActionsMenu = false
+                                                        val snapshotBlock = selectedBlock
+                                                        val savedMsg = context.getString(R.string.typeset_style_saved_default)
+                                                        coroutineScope.launch {
+                                                            settingsRepository?.updateTranslationConfig { current ->
+                                                                current.copy(
+                                                                    render = current.render.copy(
+                                                                        disableFontBorder = !snapshotBlock.isOutlineEnabled,
+                                                                        defaultFontFamily = snapshotBlock.customFontFamily,
+                                                                        defaultImportedFontId = snapshotBlock.customImportedFontId,
+                                                                        defaultOutlineWidthRatio = snapshotBlock.effectiveOutlineWidthRatio(defaultRenderConfig),
+                                                                        defaultLineSpacingMultiplier = snapshotBlock.customLineSpacingMultiplier
+                                                                            ?: defaultRenderConfig.defaultLineSpacingMultiplier,
+                                                                        defaultLetterSpacing = snapshotBlock.customLetterSpacing
+                                                                            ?: defaultRenderConfig.defaultLetterSpacing,
+                                                                        defaultHyphenWrap = snapshotBlock.customHyphenWrap
+                                                                            ?: defaultRenderConfig.defaultHyphenWrap
+                                                                    )
+                                                                )
+                                                            }
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(savedMsg, duration = SnackbarDuration.Short)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
 
                                         FilledTonalButton(
                                             onClick = {
@@ -860,7 +1052,7 @@ fun RenderEditorDialog(
                                                         ) {
                                                             IconButton(
                                                                 onClick = {
-                                                                    val cur = computeEffectiveFontSize(selectedBlock)
+                                                                    val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                                                     applySelectedEdit { copy(customFontSize = (cur - 2f).coerceAtLeast(8f)) }
                                                                 },
                                                                 modifier = Modifier.size(32.dp)
@@ -869,7 +1061,7 @@ fun RenderEditorDialog(
                                                             }
 
                                                             Text(
-                                                                text = "${computeEffectiveFontSize(selectedBlock).toInt()} pt",
+                                                                text = "${computeEffectiveFontSize(selectedBlock, defaultRenderConfig).toInt()} pt",
                                                                 style = MaterialTheme.typography.labelMedium,
                                                                 fontWeight = FontWeight.Bold,
                                                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -877,7 +1069,7 @@ fun RenderEditorDialog(
 
                                                             IconButton(
                                                                 onClick = {
-                                                                    val cur = computeEffectiveFontSize(selectedBlock)
+                                                                    val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                                                     applySelectedEdit { copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE)) }
                                                                 },
                                                                 modifier = Modifier.size(32.dp)
@@ -900,10 +1092,10 @@ fun RenderEditorDialog(
                                                         )
 
                                                         HyphenWrapTogglePill(
-                                                            isEnabled = selectedBlock.isHyphenWrapEffective(),
+                                                            isEnabled = selectedBlock.isHyphenWrapEffective(defaultRenderConfig),
                                                             enabled = !isSelectedVertical,
                                                             onToggle = {
-                                                                val next = !selectedBlock.isHyphenWrapEffective()
+                                                                val next = !selectedBlock.isHyphenWrapEffective(defaultRenderConfig)
                                                                 applySelectedEdit { copy(customHyphenWrap = next) }
                                                             }
                                                         )
@@ -1061,10 +1253,11 @@ fun RenderEditorDialog(
                                             }
 
                                             // Style Row B: Outline Size Slider
-                                            val outlineScale = selectedBlock.effectiveOutlineScale()
+                                            val outlineScale = selectedBlock.effectiveOutlineScale(defaultRenderConfig)
+                                            val defaultOutlineScale = TextBlock.outlineScaleFromWidthRatio(defaultRenderConfig.defaultOutlineWidthRatio)
                                             val outlineCustomized = selectedBlock.customOutlineWidthRatio != null
                                             val outlineValueLabel = if (!outlineCustomized) {
-                                                "${stringResource(R.string.typeset_spacing_auto)} (1.0x)"
+                                                "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2fx", defaultOutlineScale)})"
                                             } else {
                                                 String.format(Locale.US, "%.2fx", outlineScale)
                                             }
@@ -1092,7 +1285,10 @@ fun RenderEditorDialog(
 
                                         TypesetInspectorTab.SPACING -> {
                                             // Spacing Row A: Line / Column Spacing Slider
-                                            val lineSpacing = selectedBlock.effectiveLineSpacingMultiplier()
+                                            val lineSpacing = selectedBlock.effectiveLineSpacingMultiplier(defaultRenderConfig)
+                                            val defaultLineSpacing = defaultRenderConfig.defaultLineSpacingMultiplier
+                                                ?.let(TextBlock::clampLineSpacingMultiplier)
+                                                ?: TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
                                             val lineCustomized = selectedBlock.customLineSpacingMultiplier != null
                                             val lineLabel = if (isSelectedVertical) {
                                                 stringResource(R.string.typeset_vertical_line_spacing_label)
@@ -1100,7 +1296,7 @@ fun RenderEditorDialog(
                                                 stringResource(R.string.typeset_line_spacing_label)
                                             }
                                             val lineValueText = if (!lineCustomized) {
-                                                "${stringResource(R.string.typeset_spacing_auto)} (1.18x)"
+                                                "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2fx", defaultLineSpacing)})"
                                             } else {
                                                 String.format(Locale.US, "%.2fx", lineSpacing)
                                             }
@@ -1126,7 +1322,10 @@ fun RenderEditorDialog(
                                             )
 
                                             // Spacing Row B: Letter / Char Spacing Slider
-                                            val letterSpacing = selectedBlock.effectiveLetterSpacing()
+                                            val letterSpacing = selectedBlock.effectiveLetterSpacing(defaultRenderConfig)
+                                            val defaultLetterSpacing = defaultRenderConfig.defaultLetterSpacing
+                                                ?.let(TextBlock::clampLetterSpacing)
+                                                ?: TextBlock.DEFAULT_LETTER_SPACING_EM
                                             val letterCustomized = selectedBlock.customLetterSpacing != null
                                             val letterLabel = if (isSelectedVertical) {
                                                 stringResource(R.string.typeset_vertical_letter_spacing_label)
@@ -1134,7 +1333,7 @@ fun RenderEditorDialog(
                                                 stringResource(R.string.typeset_letter_spacing_label)
                                             }
                                             val letterValueText = if (!letterCustomized) {
-                                                "${stringResource(R.string.typeset_spacing_auto)} (0.00)"
+                                                "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2f", defaultLetterSpacing)})"
                                             } else {
                                                 String.format(Locale.US, "%+.2f em", letterSpacing)
                                             }
@@ -1232,9 +1431,22 @@ fun RenderEditorDialog(
                     showOriginal = showOriginalImage,
                     blocks = blocks,
                     selectedBlockId = selectedBlockId,
+                    defaultRenderConfig = defaultRenderConfig,
+                    isPaintStyleMode = paintSourceBlock != null,
                     onSelectBlock = { id ->
-                        selectedBlockId = id
-                        if (id != null) isAddBoxMode = false
+                        val source = paintSourceBlock
+                        if (source != null) {
+                            if (id != null && id != source.id && paintOptions.hasAnySelected()) {
+                                lastBlocksSnapshot = blocks
+                                blocks = blocks.map { b ->
+                                    if (b.id == id) b.applyStyleFrom(source, paintOptions) else b
+                                }
+                                paintAppliedCount++
+                            }
+                        } else {
+                            selectedBlockId = id
+                            if (id != null) isAddBoxMode = false
+                        }
                     },
                     onUpdateBlock = { updated ->
                         blocks = blocks.map { if (it.id == updated.id) updated else it }
@@ -1248,8 +1460,9 @@ fun RenderEditorDialog(
                             bounds = rect,
                             customBgColor = sampledBg,
                             customTextColor = contrastingText,
-                            customFontFamily = translationConfig?.render?.defaultFontFamily ?: CustomFontFamily.SYSTEM_DEFAULT,
-                            customImportedFontId = translationConfig?.render?.defaultImportedFontId
+                            isOutlineEnabled = !defaultRenderConfig.disableFontBorder,
+                            customFontFamily = defaultRenderConfig.defaultFontFamily,
+                            customImportedFontId = defaultRenderConfig.defaultImportedFontId
                         )
                         blocks = blocks + newBlock
                         selectedBlockId = newBlock.id
@@ -1460,6 +1673,97 @@ fun RenderEditorDialog(
                     }
                     blocks = blocks.map { if (it.id == updated.id) updated else it }
                     showColorPicker = false
+                }
+            )
+        }
+
+        if (showApplyStyleSheet && selectedBlock != null) {
+            ApplyStyleBottomSheet(
+                sourceBlock = selectedBlock,
+                allBlocks = blocks,
+                isVerticalPredicate = { isBlockEffectiveVertical(it, inspectorLanguageDetector) },
+                onDismiss = { showApplyStyleSheet = false },
+                onApply = { scope, options ->
+                    val snapshot = blocks
+                    val (updated, count) = EditableRenderBlock.applyStyleToBlocks(
+                        blocks = blocks,
+                        source = selectedBlock,
+                        scope = scope,
+                        options = options,
+                        isVerticalPredicate = { isBlockEffectiveVertical(it, inspectorLanguageDetector) }
+                    )
+                    showApplyStyleSheet = false
+                    if (count > 0) {
+                        blocks = updated
+                        lastBlocksSnapshot = snapshot
+                        showUndoSnackbar(
+                            message = context.getString(R.string.typeset_apply_done_snackbar, count),
+                            snapshot = snapshot
+                        )
+                    }
+                }
+            )
+        }
+
+        if (showPresetsSheet) {
+            StylePresetsBottomSheet(
+                presets = stylePresets,
+                hasSelectedBlock = selectedBlock != null,
+                fontManager = fontManager,
+                defaultRenderConfig = defaultRenderConfig,
+                onDismiss = { showPresetsSheet = false },
+                onApplyPreset = { preset ->
+                    val target = selectedBlock ?: return@StylePresetsBottomSheet
+                    val snapshot = blocks
+                    blocks = blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b }
+                    lastBlocksSnapshot = snapshot
+                    showPresetsSheet = false
+                    showUndoSnackbar(
+                        message = context.getString(R.string.typeset_preset_applied_snackbar, preset.name),
+                        snapshot = snapshot
+                    )
+                },
+                onSaveCurrentClick = {
+                    showPresetsSheet = false
+                    showSavePresetDialog = true
+                },
+                onDeletePreset = { preset ->
+                    val updated = stylePresets.filterNot { it.id == preset.id }
+                    coroutineScope.launch {
+                        settingsRepository?.saveTypesetStylePresets(updated)
+                    }
+                },
+                onRestoreDefaults = {
+                    val builtIns = TypesetStylePreset.builtInDefaults()
+                    val existingIds = stylePresets.map { it.id }.toSet()
+                    val restored = builtIns.filterNot { it.id in existingIds } + stylePresets
+                    coroutineScope.launch {
+                        settingsRepository?.saveTypesetStylePresets(restored)
+                    }
+                }
+            )
+        }
+
+        if (showSavePresetDialog && selectedBlock != null) {
+            SaveStylePresetDialog(
+                defaultName = stringResource(R.string.typeset_save_preset_default_name, stylePresets.size + 1),
+                onDismiss = { showSavePresetDialog = false },
+                onSave = { name, includeColors ->
+                    val newPreset = selectedBlock.toStylePreset(
+                        id = "custom_${UUID.randomUUID()}",
+                        name = name,
+                        includeColors = includeColors
+                    )
+                    val updated = stylePresets + newPreset
+                    showSavePresetDialog = false
+                    coroutineScope.launch {
+                        settingsRepository?.saveTypesetStylePresets(updated)
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.typeset_preset_saved_snackbar, newPreset.name),
+                            duration = SnackbarDuration.Short
+                        )
+                    }
                 }
             )
         }
@@ -2349,7 +2653,7 @@ private fun HyphenWrapTogglePill(
 }
 
 @Composable
-private fun TypographySliderRow(
+internal fun TypographySliderRow(
     label: String,
     valueLabel: String,
     value: Float,
@@ -2892,6 +3196,7 @@ private fun EditorToolStrip(
     enabled: Boolean,
     onToggleAddBox: () -> Unit,
     onEnterInpaint: () -> Unit,
+    onOpenPresets: () -> Unit,
     onDeleteSelected: () -> Unit
 ) {
     Surface(
@@ -2926,6 +3231,14 @@ private fun EditorToolStrip(
                     )
                 }
 
+                EditorToolPill(
+                    icon = Icons.Default.Style,
+                    label = stringResource(R.string.typeset_tool_presets_short),
+                    selected = false,
+                    enabled = enabled,
+                    onClick = onOpenPresets
+                )
+
                 Spacer(modifier = Modifier.weight(1f))
 
                 AnimatedVisibility(
@@ -2938,27 +3251,15 @@ private fun EditorToolStrip(
                         enabled = enabled,
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = stringResource(R.string.action_delete),
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.action_delete),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }

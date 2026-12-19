@@ -16,6 +16,7 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
+import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
@@ -178,6 +179,41 @@ class SettingsViewModel @Inject constructor(
                 )
             )
         }
+    }
+
+    fun updateDefaultTypography(
+        disableFontBorder: Boolean,
+        outlineWidthRatio: Float?,
+        lineSpacingMultiplier: Float?,
+        letterSpacing: Float?,
+        hyphenWrap: Boolean?
+    ) {
+        updateConfig { current ->
+            current.copy(
+                render = current.render.copy(
+                    disableFontBorder = disableFontBorder,
+                    defaultOutlineWidthRatio = outlineWidthRatio?.let {
+                        it.coerceIn(
+                            TextBlock.DEFAULT_OUTLINE_WIDTH_RATIO * TextBlock.MIN_OUTLINE_SCALE,
+                            TextBlock.DEFAULT_OUTLINE_WIDTH_RATIO * TextBlock.MAX_OUTLINE_SCALE
+                        )
+                    },
+                    defaultLineSpacingMultiplier = lineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier),
+                    defaultLetterSpacing = letterSpacing?.let(TextBlock::clampLetterSpacing),
+                    defaultHyphenWrap = hyphenWrap
+                )
+            )
+        }
+    }
+
+    fun resetDefaultTypography() {
+        updateDefaultTypography(
+            disableFontBorder = false,
+            outlineWidthRatio = null,
+            lineSpacingMultiplier = null,
+            letterSpacing = null,
+            hyphenWrap = null
+        )
     }
 
     suspend fun importCustomFonts(uris: List<Uri>): Result<List<ImportedFontInfo>> {

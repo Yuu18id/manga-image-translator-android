@@ -202,8 +202,8 @@ private class CachedBlockRenderEntry(
     val customImportedFontId: String?,
     val isOutlineEnabled: Boolean,
     val customOutlineWidthRatio: Float?,
-    val customLineSpacingMultiplier: Float?,
-    val customLetterSpacing: Float?,
+    val customLineSpacingMultiplier: Float,
+    val customLetterSpacing: Float,
     val customHyphenWrap: Boolean?,
     val textToRender: String,
     val effectiveLang: Language,
@@ -225,8 +225,12 @@ private class CachedBlockRenderEntry(
     var hasBakedTile: Boolean = false
     var lastUsedStamp: Long = 0L
 
-    fun matchesLayout(block: EditableRenderBlock): Boolean {
+    fun matchesLayout(block: EditableRenderBlock, defaultRenderConfig: RenderConfig): Boolean {
         val b = block.bounds
+        val effOutlineRatio = block.effectiveOutlineWidthRatio(defaultRenderConfig)
+        val effLineSpacing = block.effectiveLineSpacingMultiplier(defaultRenderConfig)
+        val effLetterSpacing = block.effectiveLetterSpacing(defaultRenderConfig)
+        val effHyphenWrap = block.customHyphenWrap ?: defaultRenderConfig.defaultHyphenWrap
         return abs(width - b.width()) < 0.01f &&
             abs(height - b.height()) < 0.01f &&
             rawTranslatedText == block.translatedText &&
@@ -239,13 +243,17 @@ private class CachedBlockRenderEntry(
             customFontFamily == block.customFontFamily &&
             customImportedFontId == block.customImportedFontId &&
             isOutlineEnabled == block.isOutlineEnabled &&
-            customOutlineWidthRatio == block.customOutlineWidthRatio &&
-            customLineSpacingMultiplier == block.customLineSpacingMultiplier &&
-            customLetterSpacing == block.customLetterSpacing &&
-            customHyphenWrap == block.customHyphenWrap
+            customOutlineWidthRatio == effOutlineRatio &&
+            abs(customLineSpacingMultiplier - effLineSpacing) < 0.0001f &&
+            abs(customLetterSpacing - effLetterSpacing) < 0.0001f &&
+            customHyphenWrap == effHyphenWrap
     }
 
-    fun matchesTileAppearance(block: EditableRenderBlock, desiredScale: Float): Boolean {
+    fun matchesTileAppearance(
+        block: EditableRenderBlock,
+        desiredScale: Float,
+        defaultRenderConfig: RenderConfig
+    ): Boolean {
         if (!hasBakedTile) return false
         val bmp = tileBitmap
         if (bmp == null || bmp.isRecycled) return false
@@ -255,7 +263,7 @@ private class CachedBlockRenderEntry(
         return tileTextColor == textColor &&
             tileStrokeColor == strokeColor &&
             tileCustomBgColor == block.customBgColor &&
-            tileOutlineWidthRatio == block.customOutlineWidthRatio
+            tileOutlineWidthRatio == block.effectiveOutlineWidthRatio(defaultRenderConfig)
     }
 
     fun clearTile(): Int {
@@ -299,11 +307,12 @@ private class EditorBlockRenderCache(
         block: EditableRenderBlock,
         languageDetector: LanguageDetector,
         fontManager: FontManager,
-        layoutEngine: TextLayoutEngine
+        layoutEngine: TextLayoutEngine,
+        defaultRenderConfig: RenderConfig
     ): CachedBlockRenderEntry {
         val stamp = nextStamp()
         val existing = entries[block.id]
-        if (existing != null && existing.matchesLayout(block)) {
+        if (existing != null && existing.matchesLayout(block, defaultRenderConfig)) {
             existing.lastUsedStamp = stamp
             return existing
         }
@@ -328,16 +337,18 @@ private class EditorBlockRenderCache(
         )
         val isCJK = effectiveLang in EDITOR_CJK_LANGUAGES
         val isEffectiveVertical = isCJK && block.isVertical
+        val effectiveOutlineRatio = block.effectiveOutlineWidthRatio(defaultRenderConfig)
+        val effectiveLineSpacing = block.effectiveLineSpacingMultiplier(defaultRenderConfig)
+        val effectiveLetterSpacing = block.effectiveLetterSpacing(defaultRenderConfig)
+        val effectiveHyphenWrap = block.customHyphenWrap ?: defaultRenderConfig.defaultHyphenWrap
         val computedLayout = if (textToRender.isBlank()) {
-            LayoutResult(emptyList(), 16f, 0f, 0f, emptyList())
+            LayoutResult(emptyList(), 16f, 0f, 0f, emptyList(), effectiveLineSpacing, effectiveLetterSpacing)
         } else {
             val renderConfig = RenderConfig(
                 alignment = block.customAlignment,
                 direction = if (isEffectiveVertical) com.yuu18id.mangatranslator.domain.model.TextDirection.VERTICAL else com.yuu18id.mangatranslator.domain.model.TextDirection.HORIZONTAL,
                 disableFontBorder = !block.isOutlineEnabled
             )
-            val effectiveLineSpacing = block.effectiveLineSpacingMultiplier()
-            val effectiveLetterSpacing = block.effectiveLetterSpacing()
             if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -350,10 +361,10 @@ private class EditorBlockRenderCache(
                     fontStyle = block.customFontStyle,
                     fontFamily = block.customFontFamily,
                     importedFontId = block.customImportedFontId,
-                    outlineWidthRatio = block.customOutlineWidthRatio,
+                    outlineWidthRatio = effectiveOutlineRatio,
                     lineSpacingMultiplier = effectiveLineSpacing,
                     letterSpacing = effectiveLetterSpacing,
-                    useHyphenWrap = block.customHyphenWrap
+                    useHyphenWrap = effectiveHyphenWrap
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -367,10 +378,10 @@ private class EditorBlockRenderCache(
                     fontStyle = block.customFontStyle,
                     fontFamily = block.customFontFamily,
                     importedFontId = block.customImportedFontId,
-                    outlineWidthRatio = block.customOutlineWidthRatio,
+                    outlineWidthRatio = effectiveOutlineRatio,
                     lineSpacingMultiplier = effectiveLineSpacing,
                     letterSpacing = effectiveLetterSpacing,
-                    useHyphenWrap = block.customHyphenWrap
+                    useHyphenWrap = effectiveHyphenWrap
                 )
             }
         }
@@ -388,10 +399,10 @@ private class EditorBlockRenderCache(
             customFontFamily = block.customFontFamily,
             customImportedFontId = block.customImportedFontId,
             isOutlineEnabled = block.isOutlineEnabled,
-            customOutlineWidthRatio = block.customOutlineWidthRatio,
-            customLineSpacingMultiplier = block.customLineSpacingMultiplier,
-            customLetterSpacing = block.customLetterSpacing,
-            customHyphenWrap = block.customHyphenWrap,
+            customOutlineWidthRatio = effectiveOutlineRatio,
+            customLineSpacingMultiplier = effectiveLineSpacing,
+            customLetterSpacing = effectiveLetterSpacing,
+            customHyphenWrap = effectiveHyphenWrap,
             textToRender = textToRender,
             effectiveLang = effectiveLang,
             isEffectiveVertical = isEffectiveVertical,
@@ -409,18 +420,20 @@ private class EditorBlockRenderCache(
         block: EditableRenderBlock,
         entry: CachedBlockRenderEntry,
         desiredTileScale: Float,
+        defaultRenderConfig: RenderConfig,
         fillPaint: Paint,
         strokePaint: Paint,
         bgFillPaint: Paint,
         drawScratch: MangaTextDrawHelper.DrawScratch,
         localBoundsScratch: RectF
     ) {
-        if (entry.matchesTileAppearance(block, desiredTileScale)) return
+        if (entry.matchesTileAppearance(block, desiredTileScale, defaultRenderConfig)) return
 
         val oldBytes = entry.clearTile()
         totalTileBytes -= oldBytes
 
         val b = block.bounds
+        val effOutlineRatio = block.effectiveOutlineWidthRatio(defaultRenderConfig)
         val spec = computeBlockTileSpec(
             boxWidth = b.width(),
             boxHeight = b.height(),
@@ -429,7 +442,7 @@ private class EditorBlockRenderCache(
             fontSize = entry.layoutResult.fontSize,
             isOutlineEnabled = block.isOutlineEnabled,
             desiredTileScale = desiredTileScale,
-            outlineWidthRatio = block.customOutlineWidthRatio
+            outlineWidthRatio = effOutlineRatio
         ) ?: return
 
         val neededBytes = spec.tileWidthPx * spec.tileHeightPx * 4
@@ -485,7 +498,7 @@ private class EditorBlockRenderCache(
             strokePaint.textSize = fontSize
             fillPaint.letterSpacing = paintLetterSpacing
             strokePaint.letterSpacing = paintLetterSpacing
-            strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(fontSize, block.customOutlineWidthRatio)
+            strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(fontSize, effOutlineRatio)
 
             if (entry.isEffectiveVertical) {
                 MangaTextDrawHelper.drawVerticalText(
@@ -525,7 +538,7 @@ private class EditorBlockRenderCache(
         entry.tileTextColor = blockTextColor
         entry.tileStrokeColor = blockStrokeColor
         entry.tileCustomBgColor = block.customBgColor
-        entry.tileOutlineWidthRatio = block.customOutlineWidthRatio
+        entry.tileOutlineWidthRatio = effOutlineRatio
         entry.hasBakedTile = true
         totalTileBytes += actualBytes
     }
@@ -675,6 +688,8 @@ fun RenderEditorCanvas(
     onAddMaskStroke: (StagedMaskStroke) -> Unit = {},
     inpaintTextOverlayMode: InpaintTextOverlayMode = InpaintTextOverlayMode.DIMMED,
     activeLiveEditBlockId: Int? = null,
+    defaultRenderConfig: RenderConfig = RenderConfig(),
+    isPaintStyleMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -734,6 +749,8 @@ fun RenderEditorCanvas(
     val currentOnAddMaskStroke by rememberUpdatedState(onAddMaskStroke)
     val currentInpaintTextOverlayMode by rememberUpdatedState(inpaintTextOverlayMode)
     val currentLiveEditBlockId by rememberUpdatedState(activeLiveEditBlockId)
+    val currentDefaultRenderConfig by rememberUpdatedState(defaultRenderConfig)
+    val currentIsPaintStyleMode by rememberUpdatedState(isPaintStyleMode)
 
     var eyedropperScreenPos by remember { mutableStateOf<Offset?>(null) }
     var eyedropperImgPt by remember { mutableStateOf<PointF?>(null) }
@@ -997,7 +1014,7 @@ fun RenderEditorCanvas(
             .clipToBounds()
             .background(Color(0xFF181818))
             .onSizeChanged { viewportSize = it }
-            .pointerInput(imageWidth, imageHeight, isEyedropperActive, isInpaintMode) {
+            .pointerInput(imageWidth, imageHeight, isEyedropperActive, isInpaintMode, isPaintStyleMode) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     val canvasW = size.width.toFloat()
@@ -1163,6 +1180,69 @@ fun RenderEditorCanvas(
                         brushCursorImgPt = null
                         if (didPinchZoom) {
                             refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (currentIsPaintStyleMode) {
+                        val startPos = firstDown.position
+                        var movedPastSlop = false
+                        var didPinchZoom = false
+                        var lastPanPos = startPos
+                        val touchSlopPx = viewConfiguration.touchSlop
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val downPointers = event.changes.filter { it.pressed }
+                            if (downPointers.isEmpty()) break
+
+                            if (downPointers.size >= 2) {
+                                movedPastSlop = true
+                                didPinchZoom = true
+                                val (newScale, newOffset) = computePinchZoomPan(
+                                    currentScale = scale,
+                                    currentOffset = offset,
+                                    zoom = event.calculateZoom(),
+                                    pan = event.calculatePan(),
+                                    centroid = event.calculateCentroid(useCurrent = false),
+                                    canvasW = canvasW,
+                                    canvasH = canvasH,
+                                    fitWidth = fitWidth,
+                                    fitHeight = fitHeight,
+                                    maxScale = maxZoomScale
+                                )
+                                scale = newScale
+                                offset = newOffset
+                                event.changes.forEach { it.consume() }
+                            } else if (downPointers.size == 1) {
+                                val change = downPointers[0]
+                                if ((change.position - startPos).getDistance() > touchSlopPx) {
+                                    movedPastSlop = true
+                                }
+                                if (movedPastSlop && scale > 1.0f) {
+                                    val delta = change.position - lastPanPos
+                                    val maxOffX = max(0f, (fitWidth * scale - canvasW) / 2f)
+                                    val maxOffY = max(0f, (fitHeight * scale - canvasH) / 2f)
+                                    offset = Offset(
+                                        x = (offset.x + delta.x).coerceIn(-maxOffX, maxOffX),
+                                        y = (offset.y + delta.y).coerceIn(-maxOffY, maxOffY)
+                                    )
+                                }
+                                lastPanPos = change.position
+                                change.consume()
+                            }
+                        }
+
+                        if (didPinchZoom) {
+                            refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
+                        } else if (!movedPastSlop) {
+                            val tapImgPt = screenToImageUnclamped(startPos, scale, offset)
+                            val hitBlock = currentBlocks.asReversed().firstOrNull {
+                                it.containsPoint(tapImgPt.x, tapImgPt.y)
+                            }
+                            if (hitBlock != null) {
+                                currentOnSelectBlock(hitBlock.id)
+                            }
                         }
                         return@awaitEachGesture
                     }
@@ -1480,7 +1560,8 @@ fun RenderEditorCanvas(
                             block = block,
                             languageDetector = languageDetector,
                             fontManager = fontManager,
-                            layoutEngine = layoutEngine
+                            layoutEngine = layoutEngine,
+                            defaultRenderConfig = currentDefaultRenderConfig
                         )
 
                         val hasText = entry.textToRender.isNotBlank()
@@ -1492,6 +1573,7 @@ fun RenderEditorCanvas(
                                 block = block,
                                 entry = entry,
                                 desiredTileScale = desiredTileScale,
+                                defaultRenderConfig = currentDefaultRenderConfig,
                                 fillPaint = fillPaint,
                                 strokePaint = strokePaint,
                                 bgFillPaint = bgFillPaint,
@@ -1557,7 +1639,10 @@ fun RenderEditorCanvas(
                                 strokePaint.textSize = fontSize
                                 fillPaint.letterSpacing = paintLetterSpacing
                                 strokePaint.letterSpacing = paintLetterSpacing
-                                strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(fontSize, block.customOutlineWidthRatio)
+                                strokePaint.strokeWidth = TextBlock.computeEffectiveStrokeWidth(
+                                    fontSize,
+                                    block.effectiveOutlineWidthRatio(currentDefaultRenderConfig)
+                                )
 
                                 if (entry.isEffectiveVertical) {
                                     MangaTextDrawHelper.drawVerticalText(

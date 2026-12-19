@@ -117,25 +117,30 @@ data class TextBlock(
         return customOutlineEnabled ?: !disableFontBorder
     }
 
-    fun getEffectiveOutlineWidth(fontSize: Float): Float {
-        return computeEffectiveStrokeWidth(fontSize, customOutlineWidthRatio)
+    fun getEffectiveOutlineWidth(
+        fontSize: Float,
+        defaultOutlineWidthRatio: Float? = null
+    ): Float {
+        return computeEffectiveStrokeWidth(fontSize, customOutlineWidthRatio ?: defaultOutlineWidthRatio)
     }
 
-    fun getEffectiveLineSpacingMultiplier(): Float {
-        return customLineSpacingMultiplier?.let(::clampLineSpacingMultiplier)
-            ?: DEFAULT_LINE_SPACING_MULTIPLIER
+    fun getEffectiveLineSpacingMultiplier(defaultMultiplier: Float? = null): Float {
+        val raw = customLineSpacingMultiplier ?: defaultMultiplier
+        return raw?.let(::clampLineSpacingMultiplier) ?: DEFAULT_LINE_SPACING_MULTIPLIER
     }
 
-    fun getEffectiveLetterSpacing(): Float {
-        return customLetterSpacing?.let(::clampLetterSpacing)
-            ?: DEFAULT_LETTER_SPACING_EM
+    fun getEffectiveLetterSpacing(defaultLetterSpacing: Float? = null): Float {
+        val raw = customLetterSpacing ?: defaultLetterSpacing
+        return raw?.let(::clampLetterSpacing) ?: DEFAULT_LETTER_SPACING_EM
     }
 
     fun isHyphenWrapEffective(
         defaultFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-        defaultImportedFontId: String? = null
+        defaultImportedFontId: String? = null,
+        defaultHyphenWrap: Boolean? = null
     ): Boolean {
         if (customHyphenWrap != null) return customHyphenWrap
+        if (defaultHyphenWrap != null) return defaultHyphenWrap
         val effectiveFamily = customFontFamily ?: defaultFontFamily
         val effectiveImported = customImportedFontId ?: if (customFontFamily == null) defaultImportedFontId else null
         return CustomFontFamily.usesCharacterWrapByDefault(effectiveFamily, effectiveImported)

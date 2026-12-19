@@ -46,5 +46,9 @@ data class RenderConfig(
     val fontSizeMinimum: Int = -1,
     val disableFontBorder: Boolean = false,
     val defaultFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-    val defaultImportedFontId: String? = null
+    val defaultImportedFontId: String? = null,
+    val defaultOutlineWidthRatio: Float? = null,
+    val defaultLineSpacingMultiplier: Float? = null,
+    val defaultLetterSpacing: Float? = null,
+    val defaultHyphenWrap: Boolean? = null
 )

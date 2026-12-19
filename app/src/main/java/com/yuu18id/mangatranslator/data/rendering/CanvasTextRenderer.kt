@@ -383,10 +383,10 @@ class CanvasTextRenderer @Inject constructor(
             val blockFontStyle = block.customFontStyle ?: CustomFontStyle.NORMAL
             val blockFontFamily = block.customFontFamily ?: config.defaultFontFamily
             val blockImportedFontId = block.customImportedFontId ?: if (block.customFontFamily == null) config.defaultImportedFontId else null
-            val blockOutlineWidthRatio = block.customOutlineWidthRatio
-            val blockLineSpacingMultiplier = block.getEffectiveLineSpacingMultiplier()
-            val blockLetterSpacing = block.getEffectiveLetterSpacing()
-            val blockHyphenWrap = block.customHyphenWrap
+            val blockOutlineWidthRatio = block.customOutlineWidthRatio ?: config.defaultOutlineWidthRatio
+            val blockLineSpacingMultiplier = block.getEffectiveLineSpacingMultiplier(config.defaultLineSpacingMultiplier)
+            val blockLetterSpacing = block.getEffectiveLetterSpacing(config.defaultLetterSpacing)
+            val blockHyphenWrap = block.customHyphenWrap ?: config.defaultHyphenWrap
             val layoutResult = if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -459,6 +459,7 @@ class CanvasTextRenderer @Inject constructor(
                     )
                     val candidateFontFamily = c.block.customFontFamily ?: config.defaultFontFamily
                     val candidateImportedFontId = c.block.customImportedFontId ?: if (c.block.customFontFamily == null) config.defaultImportedFontId else null
+                    val candidateOutlineWidthRatio = c.block.customOutlineWidthRatio ?: config.defaultOutlineWidthRatio
                     val harmonized = layoutEngine.layoutWithFontSize(
                         text = c.textToRender,
                         targetWidth = c.bounds.width(),
@@ -470,12 +471,12 @@ class CanvasTextRenderer @Inject constructor(
                         fontStyle = c.block.customFontStyle ?: CustomFontStyle.NORMAL,
                         fontFamily = candidateFontFamily,
                         importedFontId = candidateImportedFontId,
-                        outlineWidthRatio = c.block.customOutlineWidthRatio,
-                        lineSpacingMultiplier = c.block.getEffectiveLineSpacingMultiplier(),
-                        letterSpacing = c.block.getEffectiveLetterSpacing(),
-                        useHyphenWrap = c.block.customHyphenWrap
+                        outlineWidthRatio = candidateOutlineWidthRatio,
+                        lineSpacingMultiplier = c.block.getEffectiveLineSpacingMultiplier(config.defaultLineSpacingMultiplier),
+                        letterSpacing = c.block.getEffectiveLetterSpacing(config.defaultLetterSpacing),
+                        useHyphenWrap = c.block.customHyphenWrap ?: config.defaultHyphenWrap
                     )
-                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder, c.block.customOutlineWidthRatio)) {
+                    if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder, candidateOutlineWidthRatio)) {
                         if (BuildConfig.DEBUG) {
                             Log.i(TAG, "   Harmonized Block ${c.index} font size from $currentSize -> $medianFontSize")
                         }
@@ -542,7 +543,7 @@ class CanvasTextRenderer @Inject constructor(
             strokePaint.typeface = targetTypeface
             strokePaint.textSize = layoutResult.fontSize
             strokePaint.letterSpacing = paintLetterSpacing
-            strokePaint.strokeWidth = block.getEffectiveOutlineWidth(layoutResult.fontSize)
+            strokePaint.strokeWidth = block.getEffectiveOutlineWidth(layoutResult.fontSize, config.defaultOutlineWidthRatio)
             strokePaint.color = effectiveStrokeColor
 
             canvas.save()

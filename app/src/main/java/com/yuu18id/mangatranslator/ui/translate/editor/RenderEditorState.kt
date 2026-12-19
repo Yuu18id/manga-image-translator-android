@@ -8,11 +8,34 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+enum class StyleApplyScope {
+    ALL_OTHER,
+    SAME_FONT,
+    HORIZONTAL_ONLY
+}
+
+data class StyleApplyOptions(
+    val outlineSize: Boolean = true,
+    val outlineEnabled: Boolean = false,
+    val lineSpacing: Boolean = true,
+    val letterSpacing: Boolean = true,
+    val hyphenWrap: Boolean = true,
+    val fontAndStyle: Boolean = false,
+    val alignment: Boolean = false,
+    val colors: Boolean = false
+) {
+    fun hasAnySelected(): Boolean =
+        outlineSize || outlineEnabled || lineSpacing || letterSpacing ||
+            hyphenWrap || fontAndStyle || alignment || colors
+}
 
 data class EditableRenderBlock(
     val id: Int,
@@ -171,24 +194,103 @@ data class EditableRenderBlock(
         return customOutlineColor ?: TextBlock.computeContrastingStrokeColor(textColor)
     }
 
-    fun effectiveOutlineScale(): Float {
-        return TextBlock.outlineScaleFromWidthRatio(customOutlineWidthRatio)
+    fun effectiveOutlineScale(defaultRenderConfig: RenderConfig = RenderConfig()): Float {
+        return TextBlock.outlineScaleFromWidthRatio(
+            customOutlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio
+        )
     }
 
-    fun effectiveLineSpacingMultiplier(): Float {
-        return customLineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier)
+    fun effectiveOutlineWidthRatio(defaultRenderConfig: RenderConfig = RenderConfig()): Float? {
+        return customOutlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio
+    }
+
+    fun effectiveLineSpacingMultiplier(defaultRenderConfig: RenderConfig = RenderConfig()): Float {
+        val raw = customLineSpacingMultiplier ?: defaultRenderConfig.defaultLineSpacingMultiplier
+        return raw?.let(TextBlock::clampLineSpacingMultiplier)
             ?: TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
     }
 
-    fun effectiveLetterSpacing(): Float {
-        return customLetterSpacing?.let(TextBlock::clampLetterSpacing)
+    fun effectiveLetterSpacing(defaultRenderConfig: RenderConfig = RenderConfig()): Float {
+        val raw = customLetterSpacing ?: defaultRenderConfig.defaultLetterSpacing
+        return raw?.let(TextBlock::clampLetterSpacing)
             ?: TextBlock.DEFAULT_LETTER_SPACING_EM
     }
 
-    fun isHyphenWrapEffective(): Boolean {
-        return customHyphenWrap ?: CustomFontFamily.usesCharacterWrapByDefault(
-            fontFamily = customFontFamily,
-            importedFontId = customImportedFontId
+    fun isHyphenWrapEffective(defaultRenderConfig: RenderConfig = RenderConfig()): Boolean {
+        return customHyphenWrap
+            ?: defaultRenderConfig.defaultHyphenWrap
+            ?: CustomFontFamily.usesCharacterWrapByDefault(
+                fontFamily = customFontFamily,
+                importedFontId = customImportedFontId
+            )
+    }
+
+    /**
+     * Copies selected style properties from [source] without altering text content,
+     * manual font size, box bounds, rotation, or vertical orientation.
+     */
+    fun applyStyleFrom(
+        source: EditableRenderBlock,
+        options: StyleApplyOptions
+    ): EditableRenderBlock {
+        return copy(
+            customOutlineWidthRatio = if (options.outlineSize) source.customOutlineWidthRatio else customOutlineWidthRatio,
+            isOutlineEnabled = if (options.outlineEnabled) source.isOutlineEnabled else isOutlineEnabled,
+            customLineSpacingMultiplier = if (options.lineSpacing) source.customLineSpacingMultiplier else customLineSpacingMultiplier,
+            customLetterSpacing = if (options.letterSpacing) source.customLetterSpacing else customLetterSpacing,
+            customHyphenWrap = if (options.hyphenWrap) source.customHyphenWrap else customHyphenWrap,
+            customFontFamily = if (options.fontAndStyle) source.customFontFamily else customFontFamily,
+            customImportedFontId = if (options.fontAndStyle) source.customImportedFontId else customImportedFontId,
+            customFontStyle = if (options.fontAndStyle) source.customFontStyle else customFontStyle,
+            customAlignment = if (options.alignment) source.customAlignment else customAlignment,
+            customTextColor = if (options.colors) source.customTextColor else customTextColor,
+            customBgColor = if (options.colors) source.customBgColor else customBgColor,
+            customOutlineColor = if (options.colors) source.customOutlineColor else customOutlineColor
+        )
+    }
+
+    /**
+     * Applies [preset] while always preserving text content, manual font size, bounds,
+     * rotation angle, and orientation. Colors are only updated when `preset.includeColors` is true.
+     */
+    fun applyPreset(preset: TypesetStylePreset): EditableRenderBlock {
+        return copy(
+            customFontFamily = preset.resolvedFontFamily(),
+            customImportedFontId = preset.importedFontId?.takeIf { it.isNotBlank() },
+            customFontStyle = preset.resolvedFontStyle(),
+            customAlignment = preset.resolvedAlignment() ?: customAlignment,
+            isOutlineEnabled = preset.outlineEnabled ?: isOutlineEnabled,
+            customOutlineWidthRatio = preset.outlineWidthRatio,
+            customLineSpacingMultiplier = preset.lineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier),
+            customLetterSpacing = preset.letterSpacing?.let(TextBlock::clampLetterSpacing),
+            customHyphenWrap = preset.hyphenWrap,
+            customTextColor = if (preset.includeColors) preset.textColor else customTextColor,
+            customBgColor = if (preset.includeColors) preset.bgColor else customBgColor,
+            customOutlineColor = if (preset.includeColors) preset.outlineColor else customOutlineColor
+        )
+    }
+
+    fun toStylePreset(
+        id: String,
+        name: String,
+        includeColors: Boolean
+    ): TypesetStylePreset {
+        return TypesetStylePreset(
+            id = id,
+            name = name.trim(),
+            fontFamily = customFontFamily.name,
+            importedFontId = customImportedFontId?.takeIf { it.isNotBlank() },
+            fontStyle = customFontStyle.name,
+            alignment = customAlignment.name,
+            includeColors = includeColors,
+            textColor = if (includeColors) customTextColor else null,
+            bgColor = if (includeColors) customBgColor else null,
+            outlineEnabled = isOutlineEnabled,
+            outlineColor = if (includeColors) customOutlineColor else null,
+            outlineWidthRatio = customOutlineWidthRatio,
+            lineSpacingMultiplier = customLineSpacingMultiplier,
+            letterSpacing = customLetterSpacing,
+            hyphenWrap = customHyphenWrap
         )
     }
 
@@ -255,6 +357,42 @@ data class EditableRenderBlock(
     }
 
     companion object {
+        fun matchesApplyScope(
+            target: EditableRenderBlock,
+            source: EditableRenderBlock,
+            scope: StyleApplyScope,
+            isTargetVertical: Boolean
+        ): Boolean {
+            if (target.id == source.id) return false
+            return when (scope) {
+                StyleApplyScope.ALL_OTHER -> true
+                StyleApplyScope.SAME_FONT ->
+                    target.customFontFamily == source.customFontFamily &&
+                        target.customImportedFontId == source.customImportedFontId
+                StyleApplyScope.HORIZONTAL_ONLY -> !isTargetVertical
+            }
+        }
+
+        fun applyStyleToBlocks(
+            blocks: List<EditableRenderBlock>,
+            source: EditableRenderBlock,
+            scope: StyleApplyScope,
+            options: StyleApplyOptions,
+            isVerticalPredicate: (EditableRenderBlock) -> Boolean
+        ): Pair<List<EditableRenderBlock>, Int> {
+            if (!options.hasAnySelected()) return blocks to 0
+            var changedCount = 0
+            val updated = blocks.map { block ->
+                if (matchesApplyScope(block, source, scope, isVerticalPredicate(block))) {
+                    changedCount++
+                    block.applyStyleFrom(source, options)
+                } else {
+                    block
+                }
+            }
+            return updated to changedCount
+        }
+
         fun fromTextBlock(
             id: Int,
             block: TextBlock,

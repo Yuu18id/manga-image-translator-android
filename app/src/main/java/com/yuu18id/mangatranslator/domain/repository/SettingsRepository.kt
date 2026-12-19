@@ -4,6 +4,7 @@ import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import kotlinx.coroutines.flow.Flow
 
 interface SettingsRepository {
@@ -40,4 +41,7 @@ interface SettingsRepository {
 
     suspend fun getNextBatchNumber(): Int
     suspend fun saveNextBatchNumber(nextNumber: Int)
+
+    fun getTypesetStylePresets(): Flow<List<TypesetStylePreset>>
+    suspend fun saveTypesetStylePresets(presets: List<TypesetStylePreset>)
 }

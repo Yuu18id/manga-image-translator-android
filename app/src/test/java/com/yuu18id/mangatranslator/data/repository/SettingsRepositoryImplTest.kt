@@ -10,6 +10,7 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,6 +155,92 @@ class SettingsRepositoryImplTest {
 
             repo.saveApiKeyVerification(TranslatorType.GEMINI, null)
             assertEquals(null, repo.getApiKeyVerifications().first()[TranslatorType.GEMINI])
+        } finally {
+            dsScope.cancel()
+        }
+    }
+
+    @Test
+    fun updateTranslationConfig_persistsAndClearsDefaultTypographyFields() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("typography_defaults.preferences_pb") }
+            )
+            val repo = SettingsRepositoryImpl(SettingsDataStore(dataStore))
+
+            repo.updateTranslationConfig { cfg ->
+                cfg.copy(
+                    render = cfg.render.copy(
+                        disableFontBorder = true,
+                        defaultOutlineWidthRatio = 0.42f,
+                        defaultLineSpacingMultiplier = 1.38f,
+                        defaultLetterSpacing = 0.07f,
+                        defaultHyphenWrap = false
+                    )
+                )
+            }
+            val saved = repo.getTranslationConfig().first().render
+            assertEquals(true, saved.disableFontBorder)
+            assertEquals(0.42f, saved.defaultOutlineWidthRatio!!, 0.001f)
+            assertEquals(1.38f, saved.defaultLineSpacingMultiplier!!, 0.001f)
+            assertEquals(0.07f, saved.defaultLetterSpacing!!, 0.001f)
+            assertEquals(false, saved.defaultHyphenWrap)
+
+            repo.updateTranslationConfig { cfg ->
+                cfg.copy(
+                    render = cfg.render.copy(
+                        disableFontBorder = false,
+                        defaultOutlineWidthRatio = null,
+                        defaultLineSpacingMultiplier = null,
+                        defaultLetterSpacing = null,
+                        defaultHyphenWrap = null
+                    )
+                )
+            }
+            val cleared = repo.getTranslationConfig().first().render
+            assertEquals(false, cleared.disableFontBorder)
+            assertEquals(null, cleared.defaultOutlineWidthRatio)
+            assertEquals(null, cleared.defaultLineSpacingMultiplier)
+            assertEquals(null, cleared.defaultLetterSpacing)
+            assertEquals(null, cleared.defaultHyphenWrap)
+        } finally {
+            dsScope.cancel()
+        }
+    }
+
+    @Test
+    fun typesetStylePresets_seedDefaultsWhenUnsetAndRespectSavedCustomAndEmptyLists() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { tempFolder.newFile("style_presets.preferences_pb") }
+            )
+            val repo = SettingsRepositoryImpl(SettingsDataStore(dataStore))
+
+            val initial = repo.getTypesetStylePresets().first()
+            assertEquals(TypesetStylePreset.builtInDefaults(), initial)
+
+            val custom = TypesetStylePreset(
+                id = "custom_1",
+                name = "SFX Neon",
+                fontFamily = CustomFontFamily.MANGO.name,
+                fontStyle = "BOLD",
+                includeColors = true,
+                textColor = 0xFF00FF00.toInt(),
+                outlineEnabled = true,
+                outlineWidthRatio = 0.56f,
+                lineSpacingMultiplier = 1.12f,
+                letterSpacing = 0.04f,
+                hyphenWrap = true
+            )
+            repo.saveTypesetStylePresets(listOf(custom))
+            assertEquals(listOf(custom), repo.getTypesetStylePresets().first())
+
+            repo.saveTypesetStylePresets(emptyList())
+            assertEquals(emptyList<TypesetStylePreset>(), repo.getTypesetStylePresets().first())
         } finally {
             dsScope.cancel()
         }

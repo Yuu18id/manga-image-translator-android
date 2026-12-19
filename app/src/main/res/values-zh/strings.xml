@@ -331,4 +331,59 @@
     <string name="notification_batch_progress_with_stage">第 %1$d 页，共 %2$d 页 (%3$d%%) • %4$s</string>
     <string name="notification_batch_complete_title">章节翻译完成</string>
     <string name="notification_batch_complete_msg">已成功翻译 %1$d / %2$d 页</string>
+
+    <!-- Typeset Style Actions & Presets -->
+    <string name="typeset_tool_presets_short">预设</string>
+    <string name="typeset_style_actions_desc">样式操作</string>
+    <string name="typeset_style_action_paint">格式刷</string>
+    <string name="typeset_style_action_apply_page">应用到本页…</string>
+    <string name="typeset_style_action_presets">样式预设…</string>
+    <string name="typeset_style_action_save_preset">保存为预设…</string>
+    <string name="typeset_style_action_set_default">设为全局默认</string>
+    <string name="typeset_style_saved_default">已保存为全局默认排版</string>
+    <string name="typeset_paint_title">正在从 #%1$d 复制样式</string>
+    <string name="typeset_paint_hint">点击其他气泡以应用所选样式</string>
+    <string name="typeset_paint_applied_count">已应用到 %1$d 个气泡</string>
+    <string name="typeset_opt_outline_size">描边粗细</string>
+    <string name="typeset_opt_outline_toggle">描边开关</string>
+    <string name="typeset_opt_line_spacing">行距</string>
+    <string name="typeset_opt_letter_spacing">字距</string>
+    <string name="typeset_opt_hyphen_wrap">断词 -</string>
+    <string name="typeset_opt_font_style">字体与样式</string>
+    <string name="typeset_opt_alignment">对齐</string>
+    <string name="typeset_opt_colors">颜色</string>
+    <string name="typeset_apply_sheet_title">应用样式到本页</string>
+    <string name="typeset_apply_scope_label">目标气泡</string>
+    <string name="typeset_apply_scope_all">其他全部 (%1$d)</string>
+    <string name="typeset_apply_scope_same_font">相同字体 (%1$d)</string>
+    <string name="typeset_apply_scope_horizontal">仅横排 (%1$d)</string>
+    <string name="typeset_apply_attrs_label">要复制的属性</string>
+    <string name="typeset_apply_confirm_btn">应用到 %1$d 个气泡</string>
+    <string name="typeset_apply_done_snackbar">已将样式应用到 %1$d 个气泡</string>
+    <string name="typeset_action_undo">撤销</string>
+    <string name="typeset_presets_title">样式预设</string>
+    <string name="typeset_presets_save_current">保存当前</string>
+    <string name="typeset_presets_restore_defaults">恢复默认</string>
+    <string name="typeset_presets_empty">暂无保存的预设。</string>
+    <string name="typeset_presets_select_bubble_hint">请先选择一个气泡以应用预设。</string>
+    <string name="typeset_preset_applied_snackbar">已应用预设“%1$s”</string>
+    <string name="typeset_preset_saved_snackbar">已保存预设“%1$s”</string>
+    <string name="typeset_preset_delete_desc">删除预设</string>
+    <string name="typeset_save_preset_title">保存样式预设</string>
+    <string name="typeset_save_preset_name_label">预设名称</string>
+    <string name="typeset_save_preset_default_name">样式 %1$d</string>
+    <string name="typeset_save_preset_include_colors">包含文字、背景与描边颜色</string>
+    <string name="typeset_save_preset_note">文本内容、字号、框体位置、旋转角度和排版方向不会被覆盖。</string>
+
+    <!-- Settings Default Typography -->
+    <string name="settings_default_typography_title">默认排版</string>
+    <string name="settings_default_typography_sheet_title">默认排版</string>
+    <string name="settings_default_typography_subtitle">新页面的默认描边、间距与断词换行</string>
+    <string name="settings_default_typography_no_outline">无描边</string>
+    <string name="settings_default_outline_enabled">默认启用文字描边</string>
+    <string name="settings_default_hyphen_wrap_label">连字符断词 (Split -)</string>
+    <string name="settings_default_hyphen_auto">自动</string>
+    <string name="settings_default_hyphen_on">始终开启</string>
+    <string name="settings_default_hyphen_off">始终关闭</string>
+    <string name="settings_reset_all_defaults">重置默认</string>
 </resources>
