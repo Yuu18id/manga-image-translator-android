@@ -39,17 +39,42 @@ sealed class Screen(val route: String) {
         }
     }
     object Batch : Screen("batch")
-    object Reader : Screen("reader/{translationId}") {
-        fun createRoute(translationId: String) = "reader/$translationId"
+    object Reader : Screen("reader/{translationId}?initialPage={initialPage}") {
+        fun createRoute(translationId: String, initialPage: Int = 0): String {
+            return if (initialPage > 0) {
+                "reader/$translationId?initialPage=$initialPage"
+            } else {
+                "reader/$translationId"
+            }
+        }
     }
     object Gallery : Screen("gallery")
     object Settings : Screen("settings")
 }
 
+private fun navigateToChapterReaderViaGallery(
+    navController: androidx.navigation.NavHostController,
+    ids: List<Long>,
+    initialPageIndex: Int = 0
+) {
+    if (ids.isEmpty()) return
+    navController.navigate(Screen.Gallery.route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = false
+        }
+        launchSingleTop = true
+    }
+    navController.navigate(Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)) {
+        launchSingleTop = true
+    }
+}
+
 @Composable
 fun AppNavigation(
     initialImageUri: android.net.Uri? = null,
-    initialShareToken: Long = 0L
+    initialShareToken: Long = 0L,
+    initialReaderIds: List<Long> = emptyList(),
+    initialReaderToken: Long = 0L
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -67,6 +92,12 @@ fun AppNavigation(
             navController.navigate(Screen.Translate.createRoute(initialImageUri.toString())) {
                 launchSingleTop = true
             }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(initialReaderIds, initialReaderToken) {
+        if (initialReaderIds.isNotEmpty() && initialReaderToken > 0L) {
+            navigateToChapterReaderViaGallery(navController, initialReaderIds, initialPageIndex = 0)
         }
     }
 
@@ -170,14 +201,23 @@ fun AppNavigation(
             composable(Screen.Batch.route) {
                 BatchScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onOpenChapterReader = { ids ->
-                        navController.navigate(Screen.Reader.createRoute(ids.joinToString(",")))
+                    onOpenChapterReader = { ids, initialPageIndex, replaceWithGallery ->
+                        if (replaceWithGallery) {
+                            navigateToChapterReaderViaGallery(navController, ids, initialPageIndex)
+                        } else {
+                            navController.navigate(
+                                Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)
+                            )
+                        }
                     }
                 )
             }
             composable(
                 route = Screen.Reader.route,
-                arguments = listOf(navArgument("translationId") { type = NavType.StringType })
+                arguments = listOf(
+                    navArgument("translationId") { type = NavType.StringType },
+                    navArgument("initialPage") { type = NavType.IntType; defaultValue = 0 }
+                )
             ) { backStackEntry ->
                 val translationId = backStackEntry.arguments?.getString("translationId") ?: ""
                 ReaderScreen(

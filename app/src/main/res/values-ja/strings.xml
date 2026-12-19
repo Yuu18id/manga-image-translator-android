@@ -307,6 +307,7 @@
     <string name="batch_status_done">完了</string>
     <string name="batch_status_failed">失敗</string>
     <string name="batch_read_chapter">チャプターを読む (%1$d ページ)</string>
+    <string name="batch_preview_done">プレビュー (%1$d)</string>
     <string name="batch_new_batch">新規バッチ</string>
     <string name="batch_retry_failed">失敗したページを再試行 (%1$d)</string>
     <string name="batch_clear_dialog_title">一括リストをクリア</string>

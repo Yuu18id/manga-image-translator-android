@@ -307,6 +307,7 @@
     <string name="batch_status_done">已完成</string>
     <string name="batch_status_failed">失败</string>
     <string name="batch_read_chapter">阅读章节 (%1$d 页)</string>
+    <string name="batch_preview_done">预览 (%1$d)</string>
     <string name="batch_new_batch">新建批次</string>
     <string name="batch_retry_failed">重试失败项 (%1$d)</string>
     <string name="batch_clear_dialog_title">清空批次</string>

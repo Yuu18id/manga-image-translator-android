@@ -233,13 +233,20 @@ fun ReaderScreen(
         offsetY = 0f
     }
 
-    // External page updates (e.g. page deletion clamping currentPageIndex) -> animate pager to target
+    var didSnapInitialPage by remember { mutableStateOf(false) }
+
+    // External page updates (e.g. initial deep-link page or page deletion clamping currentPageIndex)
     LaunchedEffect(uiState.currentPageIndex, uiState.pages.size) {
         if (uiState.pages.isNotEmpty()) {
             val target = uiState.currentPageIndex.coerceIn(0, uiState.pages.lastIndex)
             if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-                pagerState.animateScrollToPage(target)
+                if (!didSnapInitialPage) {
+                    pagerState.scrollToPage(target)
+                } else {
+                    pagerState.animateScrollToPage(target)
+                }
             }
+            didSnapInitialPage = true
         }
     }
 

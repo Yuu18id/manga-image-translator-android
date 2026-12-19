@@ -325,6 +325,7 @@
     <string name="batch_status_done">Selesai</string>
     <string name="batch_status_failed">Gagal</string>
     <string name="batch_read_chapter">Baca Chapter (%1$d Halaman)</string>
+    <string name="batch_preview_done">Pratinjau (%1$d)</string>
     <string name="batch_new_batch">Batch Baru</string>
     <string name="batch_retry_failed">Coba Ulang yang Gagal (%1$d)</string>
     <string name="batch_clear_dialog_title">Hapus Batch</string>

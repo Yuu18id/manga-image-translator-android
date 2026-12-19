@@ -54,6 +54,8 @@ class ReaderViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+    private var pendingInitialPageIndex: Int? =
+        savedStateHandle.get<Int>("initialPage")?.takeIf { it > 0 }
 
     init {
         val rawId = savedStateHandle.get<Any>("translationId") ?: savedStateHandle.get<Any>("historyId")
@@ -79,12 +81,15 @@ class ReaderViewModel @Inject constructor(
             try {
                 historyRepository.observeTranslationsByIds(ids).collect { loadedItems ->
                     if (loadedItems.isNotEmpty()) {
+                        val initialOverride = pendingInitialPageIndex
+                        pendingInitialPageIndex = null
                         _uiState.update { current ->
-                            val currentIdx = current.currentPageIndex.coerceIn(0, loadedItems.size - 1)
-                            val currentItem = loadedItems[currentIdx]
+                            val targetIdx = (initialOverride ?: current.currentPageIndex)
+                                .coerceIn(0, loadedItems.size - 1)
+                            val currentItem = loadedItems[targetIdx]
                             current.copy(
                                 pages = loadedItems,
-                                currentPageIndex = currentIdx,
+                                currentPageIndex = targetIdx,
                                 originalImagePath = currentItem.thumbnailPath,
                                 translatedImagePath = currentItem.resultPath,
                                 totalPages = loadedItems.size,
@@ -219,11 +224,14 @@ class ReaderViewModel @Inject constructor(
     }
 
     companion object {
+        const val MAX_DEEP_LINK_IDS = 500
+
         internal fun parseHistoryIdsArg(raw: String?): List<Long> {
             if (raw.isNullOrBlank()) return emptyList()
             return raw.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
                 .filter { it > 0L }
+                .take(MAX_DEEP_LINK_IDS)
         }
     }
 }

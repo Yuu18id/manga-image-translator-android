@@ -325,6 +325,7 @@
     <string name="batch_status_done">Done</string>
     <string name="batch_status_failed">Failed</string>
     <string name="batch_read_chapter">Read Chapter (%1$d Pages)</string>
+    <string name="batch_preview_done">Preview (%1$d)</string>
     <string name="batch_new_batch">New Batch</string>
     <string name="batch_retry_failed">Retry Failed (%1$d)</string>
     <string name="batch_clear_dialog_title">Clear Batch</string>

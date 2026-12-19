@@ -857,7 +857,8 @@ class BatchTranslationManager @Inject constructor(
                     context,
                     isSuccess = isSuccess,
                     completed = finalCompleted,
-                    total = total
+                    total = total,
+                    historyIds = finalState.pages.mapNotNull { it.historyId }
                 )
             }
         }

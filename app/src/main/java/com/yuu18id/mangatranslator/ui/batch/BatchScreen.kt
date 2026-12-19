@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -45,7 +46,7 @@ import com.yuu18id.mangatranslator.ui.translate.editor.RenderEditorDialog
 fun BatchScreen(
     viewModel: BatchViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit,
-    onOpenChapterReader: (List<Long>) -> Unit
+    onOpenChapterReader: (historyIds: List<Long>, initialPageIndex: Int, replaceWithGallery: Boolean) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -53,6 +54,17 @@ fun BatchScreen(
     val handleNavigateBack: () -> Unit = {
         viewModel.markCompletedSessionClosing()
         onNavigateBack()
+    }
+
+    val openReader: (Int) -> Unit = { initialPageIndex ->
+        val completedIds = uiState.pages.mapNotNull { it.historyId }
+        if (completedIds.isNotEmpty()) {
+            val replaceWithGallery = uiState.isAllCompleted
+            if (replaceWithGallery) {
+                viewModel.markCompletedSessionClosing()
+            }
+            onOpenChapterReader(completedIds, initialPageIndex.coerceIn(0, completedIds.lastIndex), replaceWithGallery)
+        }
     }
 
     BackHandler(onBack = handleNavigateBack)
@@ -184,7 +196,7 @@ fun BatchScreen(
                         }
                     },
                     actions = {
-                        if (uiState.pages.isNotEmpty() && !uiState.isProcessing) {
+                        if (uiState.pages.isNotEmpty() && !uiState.isProcessing && !uiState.isAllCompleted) {
                             IconButton(onClick = viewModel::sortByFileName) {
                                 Icon(Icons.Default.SortByAlpha, contentDescription = stringResource(R.string.batch_sort_filename))
                             }
@@ -195,13 +207,28 @@ fun BatchScreen(
                     }
                 )
             },
+            bottomBar = {
+                if (uiState.pages.isNotEmpty()) {
+                    BatchBottomActionBar(
+                        isProcessing = uiState.isProcessing,
+                        isAllCompleted = uiState.isAllCompleted,
+                        totalCount = uiState.pages.size,
+                        completedCount = uiState.completedCount,
+                        failedCount = uiState.failedCount,
+                        onStartBatch = viewModel::startBatchTranslation,
+                        onCancel = viewModel::cancelBatchTranslation,
+                        onRetryFailed = viewModel::startBatchTranslation,
+                        onReadChapter = { openReader(0) },
+                        onNewBatch = viewModel::clearAll
+                    )
+                }
+            },
             floatingActionButton = {
                 if (!uiState.isProcessing && uiState.pages.isNotEmpty() && !uiState.isAllCompleted) {
                     FloatingActionButton(
                         onClick = openUploadSourceChooser,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(bottom = if (uiState.completedCount < uiState.pages.size) 76.dp else 8.dp)
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         if (uiState.isScanningFolder) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
@@ -280,19 +307,21 @@ fun BatchScreen(
                         .padding(paddingValues)
                         .padding(horizontal = 16.dp)
                 ) {
-                    // Shared Language & Translator Bar with Review Mode Toggle
-                    LanguageEngineSelectorBar(
-                        targetLang = uiState.targetLang,
-                        translatorType = uiState.translatorType,
-                        isTranslating = uiState.isProcessing,
-                        isReviewModeEnabled = uiState.isReviewModeEnabled,
-                        showReviewToggle = true,
-                        onTargetLangChanged = viewModel::setTargetLang,
-                        onTranslatorTypeChanged = viewModel::setTranslatorType,
-                        onToggleReviewMode = viewModel::toggleReviewMode
-                    )
+                    // Hide translation settings once the whole chapter is done to keep the screen focused.
+                    if (!uiState.isAllCompleted) {
+                        LanguageEngineSelectorBar(
+                            targetLang = uiState.targetLang,
+                            translatorType = uiState.translatorType,
+                            isTranslating = uiState.isProcessing,
+                            isReviewModeEnabled = uiState.isReviewModeEnabled,
+                            showReviewToggle = true,
+                            onTargetLangChanged = viewModel::setTargetLang,
+                            onTranslatorTypeChanged = viewModel::setTranslatorType,
+                            onToggleReviewMode = viewModel::toggleReviewMode
+                        )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
 
                     if (uiState.isScanningFolder) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -313,25 +342,20 @@ fun BatchScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Overall Batch Progress / Control Banner
-                    if (uiState.isProcessing || uiState.completedCount > 0) {
+                    // Overall Batch Status Card (actions live consistently in the sticky bottom bar)
+                    if (uiState.isProcessing || uiState.completedCount > 0 || uiState.failedCount > 0) {
                         BatchProgressBanner(
                             isProcessing = uiState.isProcessing,
                             total = uiState.pages.size,
                             completed = uiState.completedCount,
                             failed = uiState.failedCount,
-                            progress = uiState.overallProgress,
-                            onCancel = viewModel::cancelBatchTranslation,
-                            onReadChapter = {
-                                val completedIds = uiState.pages.mapNotNull { it.historyId }
-                                if (completedIds.isNotEmpty()) {
-                                    onOpenChapterReader(completedIds)
-                                }
-                            },
-                            onRetryFailed = viewModel::startBatchTranslation,
-                            onNewBatch = viewModel::clearAll
+                            progress = uiState.overallProgress
                         )
                         Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    val completedHistoryIds = remember(uiState.pages) {
+                        uiState.pages.mapNotNull { it.historyId }
                     }
 
                     // Page List with Order Management & Typeset Action
@@ -343,11 +367,20 @@ fun BatchScreen(
                             items = uiState.pages,
                             key = { _, item -> item.id }
                         ) { index, item ->
+                            val completedIdx = if (item.status == BatchPageStatus.COMPLETED && item.historyId != null) {
+                                completedHistoryIds.indexOf(item.historyId)
+                            } else {
+                                -1
+                            }
                             BatchPageCard(
                                 item = item,
                                 index = index,
                                 totalCount = uiState.pages.size,
                                 isProcessingActive = uiState.isProcessing,
+                                showRemoveButton = !uiState.isAllCompleted,
+                                onOpenPage = if (completedIdx >= 0 && !uiState.isProcessing) {
+                                    { openReader(completedIdx) }
+                                } else null,
                                 onMoveUp = { viewModel.movePageUp(index) },
                                 onMoveDown = { viewModel.movePageDown(index) },
                                 onDelete = { viewModel.removePage(item.id) },
@@ -356,30 +389,7 @@ fun BatchScreen(
                             )
                         }
                         item {
-                            Spacer(modifier = Modifier.height(72.dp)) // Padding for FAB
-                        }
-                    }
-
-                    // Bottom Action Button
-                    if (!uiState.isProcessing && uiState.completedCount < uiState.pages.size) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            color = MaterialTheme.colorScheme.background
-                        ) {
-                            Button(
-                                onClick = viewModel::startBatchTranslation,
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(vertical = 14.dp)
-                            ) {
-                                Icon(Icons.Default.Translate, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.batch_start_btn, uiState.pages.size - uiState.completedCount),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
+                            Spacer(modifier = Modifier.height(if (uiState.isAllCompleted) 16.dp else 72.dp))
                         }
                     }
                 }
@@ -529,18 +539,13 @@ private fun BatchAlbumNameCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchProgressBanner(
     isProcessing: Boolean,
     total: Int,
     completed: Int,
     failed: Int,
-    progress: Float,
-    onCancel: () -> Unit,
-    onReadChapter: () -> Unit,
-    onRetryFailed: () -> Unit,
-    onNewBatch: () -> Unit
+    progress: Float
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -555,9 +560,17 @@ fun BatchProgressBanner(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isProcessing) stringResource(R.string.batch_status_in_progress) else if (failed > 0) stringResource(R.string.batch_status_error) else stringResource(R.string.batch_status_all_done),
+                    text = when {
+                        isProcessing -> stringResource(R.string.batch_status_in_progress)
+                        failed > 0 -> stringResource(R.string.batch_status_error)
+                        completed >= total && total > 0 -> stringResource(R.string.batch_status_all_done)
+                        else -> stringResource(R.string.batch_status_in_progress)
+                    },
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Text(
                     text = "$completed / $total",
@@ -571,43 +584,138 @@ fun BatchProgressBanner(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isProcessing) {
-                    TextButton(onClick = onCancel) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.error)
+@Composable
+private fun BatchBottomActionBar(
+    isProcessing: Boolean,
+    isAllCompleted: Boolean,
+    totalCount: Int,
+    completedCount: Int,
+    failedCount: Int,
+    onStartBatch: () -> Unit,
+    onCancel: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onReadChapter: () -> Unit,
+    onNewBatch: () -> Unit
+) {
+    val pendingCount = (totalCount - completedCount).coerceAtLeast(0)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            when {
+                isProcessing -> {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 13.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                } else {
-                    if (failed > 0) {
-                        TextButton(onClick = onRetryFailed) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.batch_retry_failed, failed))
-                        }
+                }
+                isAllCompleted -> {
+                    OutlinedButton(
+                        onClick = onNewBatch,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_new_batch),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    if (completed > 0 && failed == 0 && completed == total) {
-                        OutlinedButton(onClick = onNewBatch) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.batch_new_batch))
-                        }
+                    Button(
+                        onClick = onReadChapter,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_read_chapter, completedCount),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    if (completed > 0) {
-                        Button(
+                }
+                failedCount > 0 -> {
+                    if (completedCount > 0) {
+                        OutlinedButton(
                             onClick = onReadChapter,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.batch_read_chapter, completed))
+                            Text(
+                                text = stringResource(R.string.batch_preview_done, completedCount),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    }
+                    Button(
+                        onClick = onRetryFailed,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_retry_failed, failedCount),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                pendingCount > 0 -> {
+                    if (completedCount > 0) {
+                        OutlinedButton(
+                            onClick = onReadChapter,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.batch_preview_done, completedCount),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onStartBatch,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_start_btn, pendingCount),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -621,6 +729,8 @@ fun BatchPageCard(
     index: Int,
     totalCount: Int,
     isProcessingActive: Boolean,
+    showRemoveButton: Boolean = true,
+    onOpenPage: (() -> Unit)? = null,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
@@ -644,7 +754,9 @@ fun BatchPageCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onOpenPage != null) Modifier.clickable(onClick = onOpenPage) else Modifier),
         colors = CardDefaults.cardColors(
             containerColor = when (item.status) {
                 BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
@@ -774,12 +886,14 @@ fun BatchPageCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(stringResource(R.string.action_typeset), style = MaterialTheme.typography.labelSmall)
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_remove), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    if (showRemoveButton) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_remove), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
                     }
                 } else if (item.status == BatchPageStatus.FAILED) {
                     FilledTonalButton(

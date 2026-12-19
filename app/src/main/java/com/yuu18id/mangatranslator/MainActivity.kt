@@ -15,14 +15,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.yuu18id.mangatranslator.service.BatchTranslationManager
+import com.yuu18id.mangatranslator.service.BatchTranslationService
 import com.yuu18id.mangatranslator.ui.navigation.AppNavigation
+import com.yuu18id.mangatranslator.ui.reader.ReaderViewModel
 import com.yuu18id.mangatranslator.ui.theme.MangaTranslatorTheme
 import androidx.compose.runtime.mutableStateOf
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var batchTranslationManager: BatchTranslationManager
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -30,6 +37,8 @@ class MainActivity : ComponentActivity() {
 
     private val sharedImageRequestState = mutableStateOf<Pair<Uri, Long>?>(null)
     private var nextShareToken = 0L
+    private val readerDeepLinkState = mutableStateOf<Pair<List<Long>, Long>?>(null)
+    private var nextReaderDeepLinkToken = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,9 +53,12 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val shareReq = sharedImageRequestState.value
+                    val readerReq = readerDeepLinkState.value
                     AppNavigation(
                         initialImageUri = shareReq?.first,
-                        initialShareToken = shareReq?.second ?: 0L
+                        initialShareToken = shareReq?.second ?: 0L,
+                        initialReaderIds = readerReq?.first ?: emptyList(),
+                        initialReaderToken = readerReq?.second ?: 0L
                     )
                 }
             }
@@ -60,7 +72,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+        if (intent == null) return
+        if (intent.action == BatchTranslationService.ACTION_OPEN_BATCH_READER) {
+            val rawIds = intent.getStringExtra(BatchTranslationService.EXTRA_READER_HISTORY_IDS)
+            intent.removeExtra(BatchTranslationService.EXTRA_READER_HISTORY_IDS)
+            intent.action = null
+            val ids = ReaderViewModel.parseHistoryIdsArg(rawIds)
+            if (ids.isNotEmpty()) {
+                batchTranslationManager.markCompletedSessionClosing()
+                batchTranslationManager.consumePendingCompletedReset()
+                readerDeepLinkState.value = ids to (++nextReaderDeepLinkToken)
+            }
+            return
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
             val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
             val protectedDirs = listOfNotNull(filesDir, cacheDir, dataDir)
             if (isSafeExternalShareUri(uri, protectedDirs)) {

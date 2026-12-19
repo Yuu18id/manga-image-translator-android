@@ -39,12 +39,14 @@ class BatchTranslationService : Service() {
         const val ACTION_UPDATE = "com.yuu18id.mangatranslator.action.UPDATE_BATCH_PROGRESS"
         const val ACTION_STOP = "com.yuu18id.mangatranslator.action.STOP_BATCH_SERVICE"
         const val ACTION_CANCEL = "com.yuu18id.mangatranslator.action.CANCEL_BATCH"
+        const val ACTION_OPEN_BATCH_READER = "com.yuu18id.mangatranslator.action.OPEN_BATCH_READER"
 
         const val EXTRA_TOTAL = "extra_total"
         const val EXTRA_COMPLETED = "extra_completed"
         const val EXTRA_PROGRESS = "extra_progress"
         const val EXTRA_STAGE_MESSAGE = "extra_stage_message"
         const val EXTRA_IS_SUCCESS = "extra_is_success"
+        const val EXTRA_READER_HISTORY_IDS = "extra_reader_history_ids"
 
         fun start(context: Context, total: Int) {
             val intent = Intent(context, BatchTranslationService::class.java).apply {
@@ -72,13 +74,22 @@ class BatchTranslationService : Service() {
             } catch (_: Throwable) {}
         }
 
-        fun stop(context: Context, isSuccess: Boolean = true, completed: Int = 0, total: Int = 0) {
+        fun stop(
+            context: Context,
+            isSuccess: Boolean = true,
+            completed: Int = 0,
+            total: Int = 0,
+            historyIds: List<Long> = emptyList()
+        ) {
             try {
                 val intent = Intent(context, BatchTranslationService::class.java).apply {
                     action = ACTION_STOP
                     putExtra(EXTRA_IS_SUCCESS, isSuccess)
                     putExtra(EXTRA_COMPLETED, completed)
                     putExtra(EXTRA_TOTAL, total)
+                    if (historyIds.isNotEmpty()) {
+                        putExtra(EXTRA_READER_HISTORY_IDS, historyIds.joinToString(","))
+                    }
                 }
                 context.startService(intent)
             } catch (_: IllegalStateException) {
@@ -88,7 +99,7 @@ class BatchTranslationService : Service() {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.cancel(NOTIFICATION_ID)
                     if (isSuccess && completed > 0) {
-                        val completeNotification = buildCompleteNotification(context, completed, total)
+                        val completeNotification = buildCompleteNotification(context, completed, total, historyIds)
                         nm?.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
                     }
                 } catch (_: Throwable) {}
@@ -140,13 +151,22 @@ class BatchTranslationService : Service() {
                 .build()
         }
 
-        fun buildCompleteNotification(context: Context, completed: Int, total: Int): Notification {
+        fun buildCompleteNotification(
+            context: Context,
+            completed: Int,
+            total: Int,
+            historyIds: List<Long> = emptyList()
+        ): Notification {
             val appIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (historyIds.isNotEmpty()) {
+                    action = ACTION_OPEN_BATCH_READER
+                    putExtra(EXTRA_READER_HISTORY_IDS, historyIds.joinToString(","))
+                }
             }
             val contentPendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                2,
                 appIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -191,7 +211,8 @@ class BatchTranslationService : Service() {
                     val completed = state.completedCount
                     val total = state.pages.size
                     val isSuccess = resolveStopSuccess(state)
-                    handleStop(isSuccess, completed, total)
+                    val historyIds = state.pages.mapNotNull { it.historyId }
+                    handleStop(isSuccess, completed, total, historyIds)
                 }
             }
         }
@@ -222,21 +243,28 @@ class BatchTranslationService : Service() {
                 val isSuccess = intent.getBooleanExtra(EXTRA_IS_SUCCESS, true)
                 val completed = intent.getIntExtra(EXTRA_COMPLETED, 0)
                 val total = intent.getIntExtra(EXTRA_TOTAL, 0)
-                handleStop(isSuccess, completed, total)
+                val rawIds = intent.getStringExtra(EXTRA_READER_HISTORY_IDS)
+                val historyIds = com.yuu18id.mangatranslator.ui.reader.ReaderViewModel.parseHistoryIdsArg(rawIds)
+                handleStop(isSuccess, completed, total, historyIds)
             }
         }
 
         return START_NOT_STICKY
     }
 
-    private fun handleStop(isSuccess: Boolean, completed: Int, total: Int) {
+    private fun handleStop(
+        isSuccess: Boolean,
+        completed: Int,
+        total: Int,
+        historyIds: List<Long> = emptyList()
+    ) {
         if (!isForegroundActive) return
         isForegroundActive = false
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
 
         if (isSuccess && completed > 0) {
-            val completeNotification = buildCompleteNotification(this, completed, total)
+            val completeNotification = buildCompleteNotification(this, completed, total, historyIds)
             notificationManager.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
         }
 
