@@ -264,6 +264,7 @@ fun RenderEditorDialog(
     var showApplyStyleSheet by remember { mutableStateOf(false) }
     var showPresetsSheet by remember { mutableStateOf(false) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
+    var editingPreset by remember { mutableStateOf<TypesetStylePreset?>(null) }
     var paintSourceBlockId by remember { mutableStateOf<Int?>(null) }
     var paintOptions by remember { mutableStateOf(StyleApplyOptions()) }
     var paintAppliedCount by remember { mutableIntStateOf(0) }
@@ -1727,6 +1728,27 @@ fun RenderEditorDialog(
                     showPresetsSheet = false
                     showSavePresetDialog = true
                 },
+                onEditPreset = { preset ->
+                    showPresetsSheet = false
+                    editingPreset = preset
+                },
+                onUpdatePresetFromCurrent = { preset ->
+                    val source = selectedBlock ?: return@StylePresetsBottomSheet
+                    val updatedPreset = source.toStylePreset(
+                        id = preset.id,
+                        name = preset.name,
+                        includeColors = preset.includeColors
+                    )
+                    val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
+                    coroutineScope.launch {
+                        settingsRepository?.saveTypesetStylePresets(updatedList)
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                },
                 onDeletePreset = { preset ->
                     val updated = stylePresets.filterNot { it.id == preset.id }
                     coroutineScope.launch {
@@ -1734,11 +1756,35 @@ fun RenderEditorDialog(
                     }
                 },
                 onRestoreDefaults = {
-                    val builtIns = TypesetStylePreset.builtInDefaults()
-                    val existingIds = stylePresets.map { it.id }.toSet()
-                    val restored = builtIns.filterNot { it.id in existingIds } + stylePresets
+                    val restored = TypesetStylePreset.restoreBuiltInDefaults(stylePresets)
                     coroutineScope.launch {
                         settingsRepository?.saveTypesetStylePresets(restored)
+                    }
+                }
+            )
+        }
+
+        val currentEditingPreset = editingPreset
+        if (currentEditingPreset != null) {
+            EditStylePresetBottomSheet(
+                preset = currentEditingPreset,
+                fontManager = fontManager,
+                defaultRenderConfig = defaultRenderConfig,
+                onDismiss = {
+                    editingPreset = null
+                    showPresetsSheet = true
+                },
+                onSave = { updatedPreset ->
+                    val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
+                    editingPreset = null
+                    showPresetsSheet = true
+                    coroutineScope.launch {
+                        settingsRepository?.saveTypesetStylePresets(updatedList)
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
+                            duration = SnackbarDuration.Short
+                        )
                     }
                 }
             )
@@ -1775,6 +1821,7 @@ fun TypesetColorPickerDialog(
     currentColor: Int?,
     target: ColorEditTarget = ColorEditTarget.TEXT,
     autoFallbackColor: Int? = null,
+    showEyedropperButton: Boolean = true,
     onDismiss: () -> Unit,
     onStartEyedropper: () -> Unit,
     onColorSelected: (Int?) -> Unit
@@ -1988,20 +2035,22 @@ fun TypesetColorPickerDialog(
                     }
                 }
 
-                HorizontalDivider()
+                if (showEyedropperButton) {
+                    HorizontalDivider()
 
-                // 3. Eyedropper from Image Button
-                FilledTonalButton(
-                    onClick = onStartEyedropper,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Colorize, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.typeset_color_pick_from_image),
-                        fontWeight = FontWeight.Bold
-                    )
+                    // 3. Eyedropper from Image Button
+                    FilledTonalButton(
+                        onClick = onStartEyedropper,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Colorize, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.typeset_color_pick_from_image),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 HorizontalDivider()
@@ -2129,7 +2178,7 @@ fun TypesetColorPickerDialog(
 }
 
 @Composable
-private fun FontFamilyDropdown(
+internal fun FontFamilyDropdown(
     selectedFontFamily: CustomFontFamily,
     selectedImportedFontId: String?,
     fontManager: FontManager?,
@@ -2365,7 +2414,7 @@ private fun FontFamilyDropdown(
 }
 
 @Composable
-private fun FontStyleTogglePill(
+internal fun FontStyleTogglePill(
     fontStyle: CustomFontStyle,
     onStyleChanged: (CustomFontStyle) -> Unit
 ) {
@@ -2475,7 +2524,7 @@ private fun TextCaseButton(
 }
 
 @Composable
-private fun TextAlignmentTogglePill(
+internal fun TextAlignmentTogglePill(
     alignment: TextAlignment,
     onAlignmentChanged: (TextAlignment) -> Unit,
     containerColor: Color = MaterialTheme.colorScheme.surface,

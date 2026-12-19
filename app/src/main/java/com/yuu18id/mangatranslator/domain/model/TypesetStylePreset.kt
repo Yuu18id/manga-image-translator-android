@@ -31,6 +31,26 @@ data class TypesetStylePreset(
     companion object {
         const val PREF_KEY_PRESETS_JSON = "typeset_style_presets_json"
 
+        fun builtInDefaultFor(id: String): TypesetStylePreset? =
+            builtInDefaults().firstOrNull { it.id == id }
+
+        fun replacePreset(
+            presets: List<TypesetStylePreset>,
+            updated: TypesetStylePreset
+        ): List<TypesetStylePreset> = presets.map { if (it.id == updated.id) updated else it }
+
+        fun hasModifiedOrMissingBuiltIn(presets: List<TypesetStylePreset>): Boolean {
+            val byId = presets.associateBy { it.id }
+            return builtInDefaults().any { default -> byId[default.id] != default }
+        }
+
+        fun restoreBuiltInDefaults(presets: List<TypesetStylePreset>): List<TypesetStylePreset> {
+            val defaults = builtInDefaults()
+            val builtInIds = defaults.map { it.id }.toSet()
+            val customOnly = presets.filterNot { it.id in builtInIds }
+            return defaults + customOnly
+        }
+
         fun builtInDefaults(): List<TypesetStylePreset> = listOf(
             TypesetStylePreset(
                 id = "builtin_dialogue",

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,17 +25,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatColorReset
 import androidx.compose.material.icons.filled.FormatPaint
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -43,7 +52,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -77,9 +90,11 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
+import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun StylePreviewBadge(
@@ -493,12 +508,13 @@ internal fun StylePresetsBottomSheet(
     onDismiss: () -> Unit,
     onApplyPreset: (TypesetStylePreset) -> Unit,
     onSaveCurrentClick: () -> Unit,
+    onEditPreset: (TypesetStylePreset) -> Unit,
+    onUpdatePresetFromCurrent: (TypesetStylePreset) -> Unit,
     onDeletePreset: (TypesetStylePreset) -> Unit,
     onRestoreDefaults: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val builtInIds = remember { TypesetStylePreset.builtInDefaults().map { it.id }.toSet() }
-    val missingBuiltIn = remember(presets) { builtInIds.any { id -> presets.none { it.id == id } } }
+    val needsRestore = remember(presets) { TypesetStylePreset.hasModifiedOrMissingBuiltIn(presets) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -533,7 +549,7 @@ internal fun StylePresetsBottomSheet(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (missingBuiltIn) {
+                    if (needsRestore) {
                         TextButton(onClick = onRestoreDefaults) {
                             Icon(
                                 imageVector = Icons.Default.Restore,
@@ -671,16 +687,75 @@ internal fun StylePresetsBottomSheet(
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = { onDeletePreset(preset) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = stringResource(R.string.typeset_preset_delete_desc),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                var rowMenuExpanded by remember(preset.id) { mutableStateOf(false) }
+                                Box {
+                                    IconButton(
+                                        onClick = { rowMenuExpanded = true },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = stringResource(R.string.typeset_preset_more_desc),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = rowMenuExpanded,
+                                        onDismissRequest = { rowMenuExpanded = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.typeset_preset_action_edit)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                rowMenuExpanded = false
+                                                onEditPreset(preset)
+                                            }
+                                        )
+                                        if (hasSelectedBlock) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.typeset_preset_action_update_from_bubble)) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Sync,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    rowMenuExpanded = false
+                                                    onUpdatePresetFromCurrent(preset)
+                                                }
+                                            )
+                                        }
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = stringResource(R.string.action_delete),
+                                                    color = MaterialTheme.colorScheme.error
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                rowMenuExpanded = false
+                                                onDeletePreset(preset)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -760,4 +835,446 @@ internal fun SaveStylePresetDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditStylePresetBottomSheet(
+    preset: TypesetStylePreset,
+    fontManager: FontManager?,
+    defaultRenderConfig: RenderConfig,
+    onDismiss: () -> Unit,
+    onSave: (TypesetStylePreset) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val builtInDefault = remember(preset.id) { TypesetStylePreset.builtInDefaultFor(preset.id) }
+    var draft by remember(preset.id) { mutableStateOf(preset) }
+    var activeColorTarget by remember { mutableStateOf<ColorEditTarget?>(null) }
+    var fontFeedback by remember { mutableStateOf<String?>(null) }
+
+    val draftFamily = draft.resolvedFontFamily()
+    val draftStyle = draft.resolvedFontStyle()
+    val draftAlignment = draft.resolvedAlignment() ?: TextAlignment.CENTER
+    val previewTextColor = if (draft.includeColors && draft.textColor != null) {
+        draft.textColor!!
+    } else {
+        AndroidColor.BLACK
+    }
+    val previewOutlineEnabled = draft.outlineEnabled ?: !defaultRenderConfig.disableFontBorder
+    val previewOutlineColor = if (draft.includeColors && draft.outlineColor != null) {
+        draft.outlineColor!!
+    } else {
+        TextBlock.computeContrastingStrokeColor(previewTextColor)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StylePreviewBadge(
+                    fontFamily = draftFamily,
+                    importedFontId = draft.importedFontId,
+                    fontStyle = draftStyle,
+                    textColorInt = previewTextColor,
+                    bgColorInt = if (draft.includeColors) draft.bgColor else null,
+                    outlineEnabled = previewOutlineEnabled,
+                    outlineColorInt = previewOutlineColor,
+                    outlineWidthRatio = draft.outlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio,
+                    letterSpacingEm = draft.letterSpacing ?: defaultRenderConfig.defaultLetterSpacing ?: 0f,
+                    fontManager = fontManager,
+                    sizeDp = 48.dp
+                )
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.typeset_edit_preset_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = draft.name.ifBlank { preset.name },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (builtInDefault != null && draft != builtInDefault) {
+                    TextButton(onClick = { draft = builtInDefault }) {
+                        Icon(
+                            imageVector = Icons.Default.Restore,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_reset))
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { if (it.length <= 32) draft = draft.copy(name = it) },
+                    label = { Text(stringResource(R.string.typeset_save_preset_name_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FontFamilyDropdown(
+                        selectedFontFamily = draftFamily,
+                        selectedImportedFontId = draft.importedFontId,
+                        fontManager = fontManager,
+                        onFontSelected = { family, importedId ->
+                            draft = draft.copy(
+                                fontFamily = family.name,
+                                importedFontId = importedId
+                            )
+                        },
+                        onFontImportFeedback = { fontFeedback = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FontStyleTogglePill(
+                        fontStyle = draftStyle,
+                        onStyleChanged = { draft = draft.copy(fontStyle = it.name) }
+                    )
+                }
+
+                if (!fontFeedback.isNullOrBlank()) {
+                    Text(
+                        text = fontFeedback!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.typeset_alignment_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextAlignmentTogglePill(
+                        alignment = draftAlignment,
+                        onAlignmentChanged = { draft = draft.copy(alignment = it.name) }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.typeset_opt_outline_toggle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    Switch(
+                        checked = previewOutlineEnabled,
+                        onCheckedChange = { enabled ->
+                            draft = draft.copy(outlineEnabled = enabled)
+                        }
+                    )
+                }
+
+                val defaultOutlineScale = TextBlock.outlineScaleFromWidthRatio(defaultRenderConfig.defaultOutlineWidthRatio)
+                val outlineScale = TextBlock.outlineScaleFromWidthRatio(
+                    draft.outlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio
+                )
+                val outlineCustomized = draft.outlineWidthRatio != null
+                val outlineLabel = if (!outlineCustomized) {
+                    "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2fx", defaultOutlineScale)})"
+                } else {
+                    String.format(Locale.US, "%.2fx", outlineScale)
+                }
+                TypographySliderRow(
+                    label = stringResource(R.string.typeset_outline_size_label),
+                    valueLabel = outlineLabel,
+                    value = outlineScale,
+                    valueRange = TextBlock.MIN_OUTLINE_SCALE..TextBlock.MAX_OUTLINE_SCALE,
+                    enabled = previewOutlineEnabled,
+                    isCustomized = outlineCustomized,
+                    onValueChange = { rawScale ->
+                        val snappedScale = ((rawScale * 20f).roundToInt() / 20f)
+                            .coerceIn(TextBlock.MIN_OUTLINE_SCALE, TextBlock.MAX_OUTLINE_SCALE)
+                        draft = draft.copy(outlineWidthRatio = TextBlock.outlineWidthRatioFromScale(snappedScale))
+                    },
+                    onValueChangeFinished = {},
+                    onReset = { draft = draft.copy(outlineWidthRatio = null) }
+                )
+
+                val defaultLine = defaultRenderConfig.defaultLineSpacingMultiplier
+                    ?.let(TextBlock::clampLineSpacingMultiplier)
+                    ?: TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
+                val effectiveLine = draft.lineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier)
+                    ?: defaultLine
+                val lineCustomized = draft.lineSpacingMultiplier != null
+                val lineLabel = if (!lineCustomized) {
+                    "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2fx", defaultLine)})"
+                } else {
+                    String.format(Locale.US, "%.2fx", effectiveLine)
+                }
+                TypographySliderRow(
+                    label = stringResource(R.string.typeset_line_spacing_label),
+                    valueLabel = lineLabel,
+                    value = effectiveLine,
+                    valueRange = TextBlock.MIN_LINE_SPACING_MULTIPLIER..TextBlock.MAX_LINE_SPACING_MULTIPLIER,
+                    enabled = true,
+                    isCustomized = lineCustomized,
+                    onValueChange = { raw ->
+                        val snapped = TextBlock.clampLineSpacingMultiplier((raw * 50f).roundToInt() / 50f)
+                        draft = draft.copy(lineSpacingMultiplier = snapped)
+                    },
+                    onValueChangeFinished = {},
+                    onReset = { draft = draft.copy(lineSpacingMultiplier = null) }
+                )
+
+                val defaultLetter = defaultRenderConfig.defaultLetterSpacing
+                    ?.let(TextBlock::clampLetterSpacing)
+                    ?: TextBlock.DEFAULT_LETTER_SPACING_EM
+                val effectiveLetter = draft.letterSpacing?.let(TextBlock::clampLetterSpacing)
+                    ?: defaultLetter
+                val letterCustomized = draft.letterSpacing != null
+                val letterLabel = if (!letterCustomized) {
+                    "${stringResource(R.string.typeset_spacing_auto)} (${String.format(Locale.US, "%.2f", defaultLetter)})"
+                } else {
+                    String.format(Locale.US, "%+.2f em", effectiveLetter)
+                }
+                TypographySliderRow(
+                    label = stringResource(R.string.typeset_letter_spacing_label),
+                    valueLabel = letterLabel,
+                    value = effectiveLetter,
+                    valueRange = TextBlock.MIN_LETTER_SPACING_EM..TextBlock.MAX_LETTER_SPACING_EM,
+                    enabled = true,
+                    isCustomized = letterCustomized,
+                    onValueChange = { raw ->
+                        val snapped = TextBlock.clampLetterSpacing((raw * 100f).roundToInt() / 100f)
+                        draft = draft.copy(letterSpacing = snapped)
+                    },
+                    onValueChangeFinished = {},
+                    onReset = { draft = draft.copy(letterSpacing = null) }
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_default_hyphen_wrap_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val hyphenOptions = listOf(
+                        null to stringResource(R.string.settings_default_hyphen_auto),
+                        true to stringResource(R.string.settings_default_hyphen_on),
+                        false to stringResource(R.string.settings_default_hyphen_off)
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        hyphenOptions.forEachIndexed { index, (optionValue, label) ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = hyphenOptions.size
+                                ),
+                                selected = draft.hyphenWrap == optionValue,
+                                onClick = { draft = draft.copy(hyphenWrap = optionValue) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.typeset_save_preset_include_colors),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Switch(
+                        checked = draft.includeColors,
+                        onCheckedChange = { enabled ->
+                            draft = draft.copy(includeColors = enabled)
+                        }
+                    )
+                }
+
+                if (draft.includeColors) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PresetColorChip(
+                            label = stringResource(R.string.typeset_color_text_short),
+                            colorInt = draft.textColor,
+                            onClick = { activeColorTarget = ColorEditTarget.TEXT },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PresetColorChip(
+                            label = stringResource(R.string.typeset_bg_fill_short),
+                            colorInt = draft.bgColor,
+                            onClick = { activeColorTarget = ColorEditTarget.BACKGROUND },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PresetColorChip(
+                            label = stringResource(R.string.typeset_outline_label),
+                            colorInt = draft.outlineColor,
+                            onClick = { activeColorTarget = ColorEditTarget.OUTLINE },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = {
+                        val trimmed = draft.name.trim().ifBlank { preset.name }
+                        onSave(
+                            draft.copy(
+                                name = trimmed,
+                                textColor = if (draft.includeColors) draft.textColor else null,
+                                bgColor = if (draft.includeColors) draft.bgColor else null,
+                                outlineColor = if (draft.includeColors) draft.outlineColor else null
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(stringResource(R.string.action_apply))
+                }
+            }
+        }
+    }
+
+    val colorTarget = activeColorTarget
+    if (colorTarget != null) {
+        TypesetColorPickerDialog(
+            currentColor = when (colorTarget) {
+                ColorEditTarget.TEXT -> draft.textColor
+                ColorEditTarget.BACKGROUND -> draft.bgColor
+                ColorEditTarget.OUTLINE -> draft.outlineColor
+            },
+            target = colorTarget,
+            autoFallbackColor = if (colorTarget == ColorEditTarget.OUTLINE) {
+                TextBlock.computeContrastingStrokeColor(draft.textColor ?: AndroidColor.BLACK)
+            } else null,
+            showEyedropperButton = false,
+            onDismiss = { activeColorTarget = null },
+            onStartEyedropper = {},
+            onColorSelected = { picked ->
+                draft = when (colorTarget) {
+                    ColorEditTarget.TEXT -> draft.copy(textColor = picked)
+                    ColorEditTarget.BACKGROUND -> draft.copy(bgColor = picked)
+                    ColorEditTarget.OUTLINE -> draft.copy(outlineColor = picked)
+                }
+                activeColorTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun PresetColorChip(
+    label: String,
+    colorInt: Int?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 38.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            if (colorInt != null) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .background(Color(colorInt), CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.FormatColorReset,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

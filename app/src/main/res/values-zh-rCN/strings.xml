@@ -368,7 +368,12 @@
     <string name="typeset_presets_select_bubble_hint">请先选择一个气泡以应用预设。</string>
     <string name="typeset_preset_applied_snackbar">已应用预设“%1$s”</string>
     <string name="typeset_preset_saved_snackbar">已保存预设“%1$s”</string>
+    <string name="typeset_preset_updated_snackbar">已更新预设“%1$s”</string>
     <string name="typeset_preset_delete_desc">删除预设</string>
+    <string name="typeset_preset_more_desc">预设选项</string>
+    <string name="typeset_preset_action_edit">编辑预设…</string>
+    <string name="typeset_preset_action_update_from_bubble">从当前气泡更新</string>
+    <string name="typeset_edit_preset_title">编辑样式预设</string>
     <string name="typeset_save_preset_title">保存样式预设</string>
     <string name="typeset_save_preset_name_label">预设名称</string>
     <string name="typeset_save_preset_default_name">样式 %1$d</string>

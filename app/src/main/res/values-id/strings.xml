@@ -386,7 +386,12 @@
     <string name="typeset_presets_select_bubble_hint">Pilih balon terlebih dahulu untuk menerapkan preset.</string>
     <string name="typeset_preset_applied_snackbar">Preset "%1$s" diterapkan</string>
     <string name="typeset_preset_saved_snackbar">Preset "%1$s" disimpan</string>
+    <string name="typeset_preset_updated_snackbar">Preset "%1$s" diperbarui</string>
     <string name="typeset_preset_delete_desc">Hapus preset</string>
+    <string name="typeset_preset_more_desc">Opsi preset</string>
+    <string name="typeset_preset_action_edit">Edit preset…</string>
+    <string name="typeset_preset_action_update_from_bubble">Perbarui dari balon ini</string>
+    <string name="typeset_edit_preset_title">Edit preset gaya</string>
     <string name="typeset_save_preset_title">Simpan preset gaya</string>
     <string name="typeset_save_preset_name_label">Nama preset</string>
     <string name="typeset_save_preset_default_name">Gaya %1$d</string>

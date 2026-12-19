@@ -781,4 +781,37 @@ class RenderEditorStateTest {
         assertEquals(-0.02f, overridden.effectiveLetterSpacing(globalDefaults), 0.001f)
         assertFalse(overridden.isHyphenWrapEffective(globalDefaults))
     }
+
+    @Test
+    fun stylePresetHelpers_replaceInPlaceDetectModifiedBuiltInsAndRestoreSafely() {
+        val defaults = TypesetStylePreset.builtInDefaults()
+        assertFalse(TypesetStylePreset.hasModifiedOrMissingBuiltIn(defaults))
+        assertNull(TypesetStylePreset.builtInDefaultFor("custom_xyz"))
+
+        val custom = TypesetStylePreset(
+            id = "custom_sfx",
+            name = "Custom SFX",
+            fontFamily = CustomFontFamily.MANGO.name,
+            fontStyle = CustomFontStyle.BOLD.name
+        )
+        val withCustom = defaults + custom
+        assertFalse(TypesetStylePreset.hasModifiedOrMissingBuiltIn(withCustom))
+
+        val editedDialogue = defaults.first { it.id == "builtin_dialogue" }.copy(
+            name = "Dialogue Wide",
+            lineSpacingMultiplier = 1.40f
+        )
+        val modifiedList = TypesetStylePreset.replacePreset(withCustom, editedDialogue)
+        assertEquals("builtin_dialogue", modifiedList.first().id)
+        assertEquals("Dialogue Wide", modifiedList.first().name)
+        assertEquals(1.40f, modifiedList.first().lineSpacingMultiplier!!, 0.001f)
+        assertTrue(TypesetStylePreset.hasModifiedOrMissingBuiltIn(modifiedList))
+
+        val missingOne = modifiedList.filterNot { it.id == "builtin_whisper" }
+        assertTrue(TypesetStylePreset.hasModifiedOrMissingBuiltIn(missingOne))
+
+        val restored = TypesetStylePreset.restoreBuiltInDefaults(missingOne)
+        assertEquals(defaults + custom, restored)
+        assertFalse(TypesetStylePreset.hasModifiedOrMissingBuiltIn(restored))
+    }
 }

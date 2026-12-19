@@ -368,7 +368,12 @@
     <string name="typeset_presets_select_bubble_hint">プリセットを適用するには先に吹き出しを選択してください。</string>
     <string name="typeset_preset_applied_snackbar">プリセット「%1$s」を適用しました</string>
     <string name="typeset_preset_saved_snackbar">プリセット「%1$s」を保存しました</string>
+    <string name="typeset_preset_updated_snackbar">プリセット「%1$s」を更新しました</string>
     <string name="typeset_preset_delete_desc">プリセットを削除</string>
+    <string name="typeset_preset_more_desc">プリセット操作</string>
+    <string name="typeset_preset_action_edit">プリセットを編集…</string>
+    <string name="typeset_preset_action_update_from_bubble">この吹き出しで更新</string>
+    <string name="typeset_edit_preset_title">スタイルプリセットを編集</string>
     <string name="typeset_save_preset_title">スタイルプリセットを保存</string>
     <string name="typeset_save_preset_name_label">プリセット名</string>
     <string name="typeset_save_preset_default_name">スタイル %1$d</string>

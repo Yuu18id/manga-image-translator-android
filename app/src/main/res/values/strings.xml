@@ -386,7 +386,12 @@
     <string name="typeset_presets_select_bubble_hint">Select a bubble first to apply a preset.</string>
     <string name="typeset_preset_applied_snackbar">Applied preset "%1$s"</string>
     <string name="typeset_preset_saved_snackbar">Saved preset "%1$s"</string>
+    <string name="typeset_preset_updated_snackbar">Updated preset "%1$s"</string>
     <string name="typeset_preset_delete_desc">Delete preset</string>
+    <string name="typeset_preset_more_desc">Preset options</string>
+    <string name="typeset_preset_action_edit">Edit preset…</string>
+    <string name="typeset_preset_action_update_from_bubble">Update from bubble</string>
+    <string name="typeset_edit_preset_title">Edit style preset</string>
     <string name="typeset_save_preset_title">Save style preset</string>
     <string name="typeset_save_preset_name_label">Preset name</string>
     <string name="typeset_save_preset_default_name">Style %1$d</string>
