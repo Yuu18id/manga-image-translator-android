@@ -26,10 +26,18 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun readerRoute_omitsInitialPageWhenZeroOrNegativeAndIncludesPositiveIndex() {
+    fun readerRoute_omitsDefaultArgsAndEncodesOptionalFlagsCleanly() {
         assertEquals("reader/10,11,12", Screen.Reader.createRoute("10,11,12"))
         assertEquals("reader/10,11,12", Screen.Reader.createRoute("10,11,12", 0))
         assertEquals("reader/10,11,12", Screen.Reader.createRoute("10,11,12", -3))
         assertEquals("reader/10,11,12?initialPage=4", Screen.Reader.createRoute("10,11,12", 4))
+        assertEquals(
+            "reader/10,11,12?returnToGallery=true",
+            Screen.Reader.createRoute("10,11,12", returnToGallery = true)
+        )
+        assertEquals(
+            "reader/10,11,12?initialPage=2&returnToGallery=true",
+            Screen.Reader.createRoute("10,11,12", initialPage = 2, returnToGallery = true)
+        )
     }
 }

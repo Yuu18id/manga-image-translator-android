@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -59,10 +60,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun ReaderScreen(
     translationId: String? = null,
+    returnToGallery: Boolean = false,
     viewModel: ReaderViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit,
     onNavigateToTranslate: (String) -> Unit = {}
 ) {
+    BackHandler(enabled = returnToGallery, onBack = onNavigateBack)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
     val context = LocalContext.current

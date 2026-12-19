@@ -39,12 +39,20 @@ sealed class Screen(val route: String) {
         }
     }
     object Batch : Screen("batch")
-    object Reader : Screen("reader/{translationId}?initialPage={initialPage}") {
-        fun createRoute(translationId: String, initialPage: Int = 0): String {
-            return if (initialPage > 0) {
-                "reader/$translationId?initialPage=$initialPage"
-            } else {
+    object Reader : Screen("reader/{translationId}?initialPage={initialPage}&returnToGallery={returnToGallery}") {
+        fun createRoute(
+            translationId: String,
+            initialPage: Int = 0,
+            returnToGallery: Boolean = false
+        ): String {
+            val params = buildList {
+                if (initialPage > 0) add("initialPage=$initialPage")
+                if (returnToGallery) add("returnToGallery=true")
+            }
+            return if (params.isEmpty()) {
                 "reader/$translationId"
+            } else {
+                "reader/$translationId?${params.joinToString("&")}"
             }
         }
     }
@@ -52,19 +60,22 @@ sealed class Screen(val route: String) {
     object Settings : Screen("settings")
 }
 
-private fun navigateToChapterReaderViaGallery(
+private fun navigateToChapterReaderReturningToGallery(
     navController: androidx.navigation.NavHostController,
     ids: List<Long>,
     initialPageIndex: Int = 0
 ) {
     if (ids.isEmpty()) return
-    navController.navigate(Screen.Gallery.route) {
+    navController.navigate(
+        Screen.Reader.createRoute(
+            translationId = ids.joinToString(","),
+            initialPage = initialPageIndex,
+            returnToGallery = true
+        )
+    ) {
         popUpTo(navController.graph.findStartDestination().id) {
             saveState = false
         }
-        launchSingleTop = true
-    }
-    navController.navigate(Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)) {
         launchSingleTop = true
     }
 }
@@ -97,7 +108,7 @@ fun AppNavigation(
 
     androidx.compose.runtime.LaunchedEffect(initialReaderIds, initialReaderToken) {
         if (initialReaderIds.isNotEmpty() && initialReaderToken > 0L) {
-            navigateToChapterReaderViaGallery(navController, initialReaderIds, initialPageIndex = 0)
+            navigateToChapterReaderReturningToGallery(navController, initialReaderIds, initialPageIndex = 0)
         }
     }
 
@@ -112,12 +123,18 @@ fun AppNavigation(
                         selected = currentRoute == Screen.Home.route,
                         onClick = {
                             if (currentRoute != Screen.Home.route) {
-                                navController.navigate(Screen.Home.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                val popped = navController.popBackStack(
+                                    route = Screen.Home.route,
+                                    inclusive = false,
+                                    saveState = false
+                                )
+                                if (!popped) {
+                                    navController.navigate(Screen.Home.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            inclusive = false
+                                        }
+                                        launchSingleTop = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
                             }
                         }
@@ -130,10 +147,9 @@ fun AppNavigation(
                             if (currentRoute != Screen.Gallery.route) {
                                 navController.navigate(Screen.Gallery.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                        saveState = false
                                     }
                                     launchSingleTop = true
-                                    restoreState = true
                                 }
                             }
                         }
@@ -203,7 +219,7 @@ fun AppNavigation(
                     onNavigateBack = { navController.popBackStack() },
                     onOpenChapterReader = { ids, initialPageIndex, replaceWithGallery ->
                         if (replaceWithGallery) {
-                            navigateToChapterReaderViaGallery(navController, ids, initialPageIndex)
+                            navigateToChapterReaderReturningToGallery(navController, ids, initialPageIndex)
                         } else {
                             navController.navigate(
                                 Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)
@@ -216,13 +232,27 @@ fun AppNavigation(
                 route = Screen.Reader.route,
                 arguments = listOf(
                     navArgument("translationId") { type = NavType.StringType },
-                    navArgument("initialPage") { type = NavType.IntType; defaultValue = 0 }
+                    navArgument("initialPage") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("returnToGallery") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { backStackEntry ->
                 val translationId = backStackEntry.arguments?.getString("translationId") ?: ""
+                val returnToGallery = backStackEntry.arguments?.getBoolean("returnToGallery") ?: false
                 ReaderScreen(
                     translationId = translationId,
-                    onNavigateBack = { navController.popBackStack() },
+                    returnToGallery = returnToGallery,
+                    onNavigateBack = {
+                        if (returnToGallery) {
+                            navController.navigate(Screen.Gallery.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                            }
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
                     onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) }
                 )
             }
