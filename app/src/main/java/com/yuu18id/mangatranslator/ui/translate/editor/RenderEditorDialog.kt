@@ -156,6 +156,7 @@ fun RenderEditorDialog(
         EditableRenderBlock.hasVisualChanges(blocks, baselineBlocks)
     }
     var showResetBlocksDialog by remember { mutableStateOf(false) }
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     var nextBlockId by remember(initialBlocks) { mutableIntStateOf(initialBlocks.size + 1) }
     var selectedBlockId by remember { mutableStateOf<Int?>(null) }
     var isAddBoxMode by remember { mutableStateOf(false) }
@@ -279,7 +280,21 @@ fun RenderEditorDialog(
     val paintSourceBlock = paintSourceBlockId?.let { id -> blocks.find { it.id == id } }
     val hapticFeedback = LocalHapticFeedback.current
 
-    BackHandler {
+    val hasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
+    val hasPendingInpaintStrokes = stagedMaskStrokes.any { !it.isEraser }
+    val hasAnyUnsavedChanges = hasBlockChanges || hasInpaintChanges || hasPendingInpaintStrokes
+
+    fun saveAndClose() {
+        val updatedTextBlocks = blocks.map {
+            val tb = it.toTextBlock()
+            tb.copy(translatedText = TextPostProcessor.processText(tb.translatedText, tb.text))
+        }
+        val modifiedInpaintBitmap = if (hasInpaintChanges) workingInpaintedBitmap else null
+        deliveredFinalBitmap = modifiedInpaintBitmap
+        onConfirmBlocks(updatedTextBlocks, modifiedInpaintBitmap)
+    }
+
+    fun handleBackNavigation() {
         when {
             isApplyingInpaint -> {}
             isInpaintMode -> isInpaintMode = false
@@ -293,9 +308,12 @@ fun RenderEditorDialog(
                 isEyedropperActive = false
                 eyedropperSampledColor = null
             }
+            hasAnyUnsavedChanges -> showDiscardConfirmDialog = true
             else -> onDismiss()
         }
     }
+
+    BackHandler(onBack = ::handleBackNavigation)
 
     val context = LocalContext.current
     val fontManager = remember(context) {
@@ -383,13 +401,7 @@ fun RenderEditorDialog(
                         navigationIcon = {
                             IconButton(
                                 enabled = !isApplyingInpaint,
-                                onClick = {
-                                    if (isInpaintMode) {
-                                        isInpaintMode = false
-                                    } else {
-                                        onDismiss()
-                                    }
-                                }
+                                onClick = ::handleBackNavigation
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1399,16 +1411,7 @@ fun RenderEditorDialog(
 
                         // Primary Confirmation Action Button
                         Button(
-                            onClick = {
-                                val updatedTextBlocks = blocks.map {
-                                    val tb = it.toTextBlock()
-                                    tb.copy(translatedText = TextPostProcessor.processText(tb.translatedText, tb.text))
-                                }
-                                val hasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
-                                val modifiedInpaintBitmap = if (hasInpaintChanges) workingInpaintedBitmap else null
-                                deliveredFinalBitmap = modifiedInpaintBitmap
-                                onConfirmBlocks(updatedTextBlocks, modifiedInpaintBitmap)
-                            },
+                            onClick = ::saveAndClose,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -1542,6 +1545,68 @@ fun RenderEditorDialog(
                     }
                 }
             }
+        }
+
+        if (showDiscardConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showDiscardConfirmDialog = false },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                title = {
+                    Text(
+                        text = stringResource(R.string.typeset_unsaved_dialog_title),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.typeset_unsaved_dialog_msg),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (hasPendingInpaintStrokes) {
+                            Text(
+                                text = stringResource(R.string.typeset_unsaved_pending_strokes_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showDiscardConfirmDialog = false
+                            saveAndClose()
+                        }
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { showDiscardConfirmDialog = false }
+                        ) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        TextButton(
+                            onClick = {
+                                showDiscardConfirmDialog = false
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text(stringResource(R.string.typeset_discard_changes_btn))
+                        }
+                    }
+                }
+            )
         }
 
         if (showResetBlocksDialog) {

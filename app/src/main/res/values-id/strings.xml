@@ -75,6 +75,10 @@
     <string name="translate_full_rescan_confirm_btn">Pindai Ulang</string>
     <string name="typeset_reset_dialog_title">Reset perubahan editor?</string>
     <string name="typeset_reset_dialog_msg">Semua perubahan teks, posisi, dan gaya yang belum disimpan di editor ini akan dikembalikan.</string>
+    <string name="typeset_unsaved_dialog_title">Simpan perubahan sebelum keluar?</string>
+    <string name="typeset_unsaved_dialog_msg">Ada perubahan yang belum disimpan pada halaman ini. Simpan sekarang atau buang dan kembali?</string>
+    <string name="typeset_unsaved_pending_strokes_note">Catatan: Goresan kuas inpaint yang belum di-Apply tidak akan ikut tersimpan.</string>
+    <string name="typeset_discard_changes_btn">Buang</string>
     <string name="translate_initializing">Menyiapkan model AI...</string>
     <string name="translate_complete">Terjemahan selesai</string>
     <string name="translate_cancelled">Dibatalkan</string>

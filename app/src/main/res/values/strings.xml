@@ -75,6 +75,10 @@
     <string name="translate_full_rescan_confirm_btn">Full Rescan</string>
     <string name="typeset_reset_dialog_title">Reset editor changes?</string>
     <string name="typeset_reset_dialog_msg">All unsaved text, position, and style changes in this editor will be reverted.</string>
+    <string name="typeset_unsaved_dialog_title">Save changes before exiting?</string>
+    <string name="typeset_unsaved_dialog_msg">You have unsaved edits in this page. Save them now or discard and go back?</string>
+    <string name="typeset_unsaved_pending_strokes_note">Note: Unapplied inpaint brush strokes will be discarded unless you apply them first.</string>
+    <string name="typeset_discard_changes_btn">Discard</string>
     <string name="translate_initializing">Initializing AI models...</string>
     <string name="translate_complete">Translation complete</string>
     <string name="translate_cancelled">Cancelled</string>

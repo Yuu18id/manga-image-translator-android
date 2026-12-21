@@ -75,6 +75,10 @@
     <string name="translate_full_rescan_confirm_btn">重新扫描</string>
     <string name="typeset_reset_dialog_title">重置编辑器修改？</string>
     <string name="typeset_reset_dialog_msg">此编辑器中所有未保存的文本、位置和样式修改都将被还原。</string>
+    <string name="typeset_unsaved_dialog_title">退出前保存更改？</string>
+    <string name="typeset_unsaved_dialog_msg">当前页面有未保存的编辑。要立即保存，还是丢弃并返回？</string>
+    <string name="typeset_unsaved_pending_strokes_note">注意：尚未应用的修复笔触不会被保存。</string>
+    <string name="typeset_discard_changes_btn">丢弃</string>
     <string name="translate_initializing">正在初始化 AI 模型...</string>
     <string name="translate_complete">翻译完成</string>
     <string name="translate_cancelled">已取消</string>
