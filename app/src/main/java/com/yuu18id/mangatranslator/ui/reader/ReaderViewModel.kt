@@ -1,9 +1,12 @@
 package com.yuu18id.mangatranslator.ui.reader
 
+import android.content.IntentSender
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
+import com.yuu18id.mangatranslator.data.storage.MediaExportOutcome
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
@@ -25,6 +28,9 @@ import javax.inject.Inject
 
 sealed interface ReaderExportEvent {
     data class Success(val count: Int) : ReaderExportEvent
+    data class NeedsWriteConsent(val intentSender: IntentSender) : ReaderExportEvent
+    data object ConsentDenied : ReaderExportEvent
+    data object ReadPermissionRequired : ReaderExportEvent
     data class Error(val message: String) : ReaderExportEvent
 }
 
@@ -51,6 +57,7 @@ class ReaderViewModel @Inject constructor(
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+    private var pendingConsentRequests: List<ExportImageRequest>? = null
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -137,59 +144,71 @@ class ReaderViewModel @Inject constructor(
 
     fun saveCurrentPage() {
         if (_isExporting.value) return
-        _isExporting.value = true
         val state = _uiState.value
-        if (state.pages.isEmpty()) {
-            _isExporting.value = false
-            return
-        }
+        if (state.pages.isEmpty()) return
         val currentItem = state.pages[state.currentPageIndex]
-
-        viewModelScope.launch {
-            try {
-                val sourcePath = if (currentItem.resultPath.isNotBlank()) currentItem.resultPath else currentItem.thumbnailPath
-                val subFolder = currentItem.batchName
-                val fileName = if (!subFolder.isNullOrBlank()) {
-                    MediaExporter.formatBatchPageFileName(currentItem.pageIndex)
-                } else {
-                    val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(currentItem.timestamp))
-                    "MangaTranslator_$dateStr"
-                }
-
-                val result = mediaExporter.exportImage(sourcePath, fileName, subFolder)
-                if (result.isSuccess) {
-                    _exportEvents.emit(ReaderExportEvent.Success(1))
-                } else {
-                    _exportEvents.emit(ReaderExportEvent.Error(result.exceptionOrNull()?.message ?: "Failed to save image"))
-                }
-            } finally {
-                _isExporting.value = false
-            }
+        val sourcePath = if (currentItem.resultPath.isNotBlank()) currentItem.resultPath else currentItem.thumbnailPath
+        val subFolder = currentItem.batchName
+        val fileName = if (!subFolder.isNullOrBlank()) {
+            MediaExporter.formatBatchPageFileName(currentItem.pageIndex)
+        } else {
+            val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(currentItem.timestamp))
+            "MangaTranslator_$dateStr"
         }
+        executeExportRequests(listOf(ExportImageRequest(sourcePath, fileName, subFolder)))
     }
 
     fun saveEntireChapter() {
         if (_isExporting.value) return
-        _isExporting.value = true
         val state = _uiState.value
-        if (state.pages.isEmpty()) {
-            _isExporting.value = false
+        if (state.pages.isEmpty()) return
+        val firstItem = state.pages.first()
+        val subFolder = firstItem.batchName ?: "Chapter"
+        val requests = state.pages.map { page ->
+            val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
+            ExportImageRequest(
+                sourceFilePath = sourcePath,
+                fileName = MediaExporter.formatBatchPageFileName(page.pageIndex),
+                subFolder = subFolder
+            )
+        }
+        executeExportRequests(requests)
+    }
+
+    fun onWriteConsentResult(granted: Boolean) {
+        val pending = pendingConsentRequests ?: return
+        pendingConsentRequests = null
+        if (!granted) {
+            viewModelScope.launch {
+                _exportEvents.emit(ReaderExportEvent.ConsentDenied)
+            }
             return
         }
+        executeExportRequests(pending)
+    }
 
+    private fun executeExportRequests(requests: List<ExportImageRequest>) {
+        if (_isExporting.value || requests.isEmpty()) return
+        _isExporting.value = true
         viewModelScope.launch {
             try {
-                val firstItem = state.pages.first()
-                val subFolder = firstItem.batchName ?: "Chapter"
-                val pairs = state.pages.map { page ->
-                    val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
-                    Pair(sourcePath, MediaExporter.formatBatchPageFileName(page.pageIndex))
-                }
-                val count = mediaExporter.exportBatch(pairs, subFolder)
-                if (count > 0) {
-                    _exportEvents.emit(ReaderExportEvent.Success(count))
-                } else {
-                    _exportEvents.emit(ReaderExportEvent.Error("Failed to save chapter images"))
+                when (val outcome = mediaExporter.exportRequests(requests)) {
+                    is MediaExportOutcome.Success -> {
+                        pendingConsentRequests = null
+                        _exportEvents.emit(ReaderExportEvent.Success(outcome.exportedCount))
+                    }
+                    is MediaExportOutcome.NeedsConsent -> {
+                        pendingConsentRequests = requests
+                        _exportEvents.emit(ReaderExportEvent.NeedsWriteConsent(outcome.intentSender))
+                    }
+                    MediaExportOutcome.ReadPermissionRequired -> {
+                        pendingConsentRequests = null
+                        _exportEvents.emit(ReaderExportEvent.ReadPermissionRequired)
+                    }
+                    is MediaExportOutcome.Failure -> {
+                        pendingConsentRequests = null
+                        _exportEvents.emit(ReaderExportEvent.Error(outcome.message))
+                    }
                 }
             } finally {
                 _isExporting.value = false

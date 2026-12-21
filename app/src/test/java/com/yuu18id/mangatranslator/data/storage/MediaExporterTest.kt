@@ -1,5 +1,7 @@
 package com.yuu18id.mangatranslator.data.storage
 
+import android.Manifest
+import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +83,71 @@ class MediaExporterTest {
                 MediaExporter.formatBatchPageFileName(0),
                 sourceFilePath = "/data/cache/trans_123.webp"
             )
+        )
+    }
+
+    @Test
+    fun findMatchingRecords_matchesCaseInsensitivelyAndIncludesPendingWithoutCrossFolderHits() {
+        val records = listOf(
+            MediaExporter.MediaStoreImageRecord(
+                id = 10L,
+                displayName = "001.PNG",
+                relativePath = "Pictures/MangaTranslator/one piece/",
+                mimeType = "image/png",
+                isPending = false
+            ),
+            MediaExporter.MediaStoreImageRecord(
+                id = 11L,
+                displayName = "001.png",
+                relativePath = "Pictures/MangaTranslator/One Piece",
+                mimeType = "image/png",
+                isPending = true
+            ),
+            MediaExporter.MediaStoreImageRecord(
+                id = 12L,
+                displayName = "001.png",
+                relativePath = "Pictures/MangaTranslator/OtherManga/",
+                mimeType = "image/png",
+                isPending = false
+            ),
+            MediaExporter.MediaStoreImageRecord(
+                id = 13L,
+                displayName = "001 (1).png",
+                relativePath = "Pictures/MangaTranslator/One Piece/",
+                mimeType = "image/png",
+                isPending = false
+            )
+        )
+
+        val targetPath = MediaExporter.normalizeRelativePath("One Piece")
+        val matches = MediaExporter.findMatchingRecords(records, targetPath, "001.png")
+
+        assertEquals(listOf(10L, 11L), matches.map { it.id })
+        assertEquals("Pictures/MangaTranslator", MediaExporter.normalizeRelativePath(null))
+        assertEquals("Pictures/MangaTranslator", MediaExporter.normalizeRelativePath("  "))
+    }
+
+    @Test
+    fun requiredExportPermission_selectsCorrectPermissionPerAndroidSdk() {
+        assertEquals(
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            MediaExporter.requiredExportPermission(Build.VERSION_CODES.P)
+        )
+        assertEquals(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            MediaExporter.requiredExportPermission(Build.VERSION_CODES.Q)
+        )
+        assertEquals(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            MediaExporter.requiredExportPermission(Build.VERSION_CODES.S_V2)
+        )
+        assertEquals(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            MediaExporter.requiredExportPermission(Build.VERSION_CODES.TIRAMISU)
+        )
+        assertEquals(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            MediaExporter.requiredExportPermission(Build.VERSION_CODES.VANILLA_ICE_CREAM)
         )
     }
 }

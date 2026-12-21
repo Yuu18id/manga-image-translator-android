@@ -54,6 +54,7 @@ import kotlin.math.abs
 
 import androidx.compose.ui.res.stringResource
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.ui.gallery.rememberMediaExportLaunchers
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +71,9 @@ fun ReaderScreen(
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val exportLaunchers = rememberMediaExportLaunchers(
+        onWriteConsentResult = viewModel::onWriteConsentResult
+    )
 
     LaunchedEffect(Unit) {
         viewModel.exportEvents.collect { event ->
@@ -81,6 +85,15 @@ fun ReaderScreen(
                         context.getString(R.string.gallery_save_success_multiple, event.count)
                     }
                     snackbarHostState.showSnackbar(msg)
+                }
+                is ReaderExportEvent.NeedsWriteConsent -> {
+                    exportLaunchers.launchWriteConsent(event.intentSender)
+                }
+                ReaderExportEvent.ConsentDenied -> {
+                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_replace_denied))
+                }
+                ReaderExportEvent.ReadPermissionRequired -> {
+                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_read_permission_required))
                 }
                 is ReaderExportEvent.Error -> {
                     snackbarHostState.showSnackbar(event.message)
@@ -158,7 +171,9 @@ fun ReaderScreen(
                     Button(
                         onClick = {
                             showSaveDialog = false
-                            viewModel.saveCurrentPage()
+                            exportLaunchers.runWithReadPermission {
+                                viewModel.saveCurrentPage()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -167,7 +182,9 @@ fun ReaderScreen(
                     OutlinedButton(
                         onClick = {
                             showSaveDialog = false
-                            viewModel.saveEntireChapter()
+                            exportLaunchers.runWithReadPermission {
+                                viewModel.saveEntireChapter()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -333,7 +350,9 @@ fun ReaderScreen(
                                 if (uiState.totalPages > 1) {
                                     showSaveDialog = true
                                 } else {
-                                    viewModel.saveCurrentPage()
+                                    exportLaunchers.runWithReadPermission {
+                                        viewModel.saveCurrentPage()
+                                    }
                                 }
                             }
                         },

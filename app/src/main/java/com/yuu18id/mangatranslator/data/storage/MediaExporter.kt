@@ -1,25 +1,436 @@
 package com.yuu18id.mangatranslator.data.storage
 
+import android.Manifest
+import android.app.RecoverableSecurityException
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
+import android.os.Process
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class ExportImageRequest(
+    val sourceFilePath: String,
+    val fileName: String,
+    val subFolder: String? = null
+)
+
+sealed interface MediaExportOutcome {
+    data class Success(val exportedCount: Int) : MediaExportOutcome
+    data class NeedsConsent(val intentSender: IntentSender) : MediaExportOutcome
+    data object ReadPermissionRequired : MediaExportOutcome
+    data class Failure(val message: String) : MediaExportOutcome
+}
+
+private class DuplicateFileRenameException(fileName: String) :
+    IllegalStateException("Existing file blocked overwrite without permission: $fileName")
 
 @Singleton
 class MediaExporter @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+
+    internal data class MediaStoreImageRecord(
+        val id: Long,
+        val displayName: String,
+        val relativePath: String,
+        val mimeType: String?,
+        val isPending: Boolean
+    ) {
+        val uri: Uri
+            get() = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    }
+
+    private data class ResolvedExportItem(
+        val sourceFile: File,
+        val relativeSubPath: String,
+        val sanitizedFileName: String,
+        val mimeType: String
+    ) {
+        val lookupKey: Pair<String, String>
+            get() = normalizePathKey(relativeSubPath, sanitizedFileName)
+    }
+
+    suspend fun exportRequests(requests: List<ExportImageRequest>): MediaExportOutcome = withContext(Dispatchers.IO) {
+        if (requests.isEmpty()) {
+            return@withContext MediaExportOutcome.Failure("No images to export")
+        }
+
+        val resolvedItems = requests.mapNotNull { req ->
+            val file = File(req.sourceFilePath)
+            if (!file.exists() || file.length() == 0L) {
+                null
+            } else {
+                val relativeSubPath = normalizeRelativePath(req.subFolder)
+                val sanitizedFileName = sanitizeFileName(req.fileName, req.sourceFilePath)
+                ResolvedExportItem(
+                    sourceFile = file,
+                    relativeSubPath = relativeSubPath,
+                    sanitizedFileName = sanitizedFileName,
+                    mimeType = resolveMimeType(sanitizedFileName)
+                )
+            }
+        }
+        if (resolvedItems.isEmpty()) {
+            return@withContext MediaExportOutcome.Failure("Source image files were not found")
+        }
+
+        return@withContext try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                exportRequestsScopedStorage(resolvedItems)
+            } else {
+                exportRequestsLegacy(resolvedItems)
+            }
+        } catch (e: Exception) {
+            MediaExportOutcome.Failure(e.message ?: "Failed to save images")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun exportRequestsScopedStorage(items: List<ResolvedExportItem>): MediaExportOutcome {
+        val resolver = context.contentResolver
+        val existingByKey = queryMangaTranslatorImages(resolver)
+            .groupBy { normalizePathKey(it.relativePath, it.displayName) }
+
+        val unwritableUris = LinkedHashSet<Uri>()
+        var firstRecoverableSender: IntentSender? = null
+
+        for (item in items) {
+            val matches = existingByKey[item.lookupKey].orEmpty()
+            for (record in matches) {
+                if (record.isPending) {
+                    // Best-effort cleanup of stale pending rows left by interrupted exports.
+                    runCatching { resolver.delete(record.uri, null, null) }
+                    continue
+                }
+                if (!canWriteExistingUri(resolver, record.uri)) {
+                    unwritableUris.add(record.uri)
+                    if (firstRecoverableSender == null && Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                        firstRecoverableSender = extractRecoverableSender(resolver, record.uri)
+                    }
+                }
+            }
+        }
+
+        if (unwritableUris.isNotEmpty()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val consentIntent = MediaStore.createWriteRequest(resolver, unwritableUris.toList())
+                return MediaExportOutcome.NeedsConsent(consentIntent.intentSender)
+            } else if (firstRecoverableSender != null) {
+                return MediaExportOutcome.NeedsConsent(firstRecoverableSender)
+            }
+        }
+
+        var successCount = 0
+        var lastError: String? = null
+        var blockedByReadPermission = false
+        val lastWrittenUriByKey = HashMap<Pair<String, String>, Uri>()
+
+        for (item in items) {
+            val previouslyWritten = lastWrittenUriByKey[item.lookupKey]
+            if (previouslyWritten != null) {
+                val res = overwriteExistingMediaStoreUri(resolver, previouslyWritten, item.sourceFile, item.mimeType)
+                if (res.isSuccess) {
+                    successCount++
+                } else {
+                    lastError = res.exceptionOrNull()?.message ?: lastError
+                }
+                continue
+            }
+
+            val matches = existingByKey[item.lookupKey].orEmpty()
+            var consentedExistingUri: Uri? = null
+            var canInsertCleanly = true
+
+            for (record in matches) {
+                val deletedRows = try {
+                    resolver.delete(record.uri, null, null)
+                } catch (_: SecurityException) {
+                    -1
+                }
+                if (deletedRows <= 0 && !record.isPending) {
+                    // Rows authorized via MediaStore.createWriteRequest cannot be deleted directly,
+                    // so keep one existing URI and truncate/overwrite its bytes in place.
+                    if (consentedExistingUri == null && canWriteExistingUri(resolver, record.uri)) {
+                        consentedExistingUri = record.uri
+                    }
+                    canInsertCleanly = false
+                }
+            }
+
+            val writeResult = if (consentedExistingUri != null) {
+                overwriteExistingMediaStoreUri(resolver, consentedExistingUri, item.sourceFile, item.mimeType)
+                    .map { consentedExistingUri }
+            } else if (canInsertCleanly) {
+                insertAndWriteMediaStoreImage(resolver, item)
+            } else {
+                // Non-owned file lacked write permission and could not be deleted or overwritten cleanly.
+                Result.failure(SecurityException("Permission required to overwrite ${item.sanitizedFileName}"))
+            }
+
+            if (writeResult.isSuccess) {
+                successCount++
+                lastWrittenUriByKey[item.lookupKey] = writeResult.getOrThrow()
+            } else {
+                val err = writeResult.exceptionOrNull()
+                if (err is DuplicateFileRenameException) {
+                    blockedByReadPermission = true
+                }
+                lastError = err?.message ?: lastError
+            }
+        }
+
+        return when {
+            blockedByReadPermission -> MediaExportOutcome.ReadPermissionRequired
+            successCount > 0 -> MediaExportOutcome.Success(successCount)
+            else -> MediaExportOutcome.Failure(lastError ?: "Failed to save images to storage")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryMangaTranslatorImages(resolver: ContentResolver): List<MediaStoreImageRecord> {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.RELATIVE_PATH,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.MediaColumns.IS_PENDING
+        )
+        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+        val selectionArgs = arrayOf("$EXPORT_ROOT_FOLDER%")
+
+        val cursor = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val queryArgs = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                }
+                resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, queryArgs, null)
+            } else {
+                resolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    selectionArgs,
+                    null
+                )
+            }
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+
+        val records = mutableListOf<MediaStoreImageRecord>()
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
+            val nameIdx = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+            val pathIdx = c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+            val mimeIdx = c.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+            val pendingIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+            if (idIdx < 0 || nameIdx < 0 || pathIdx < 0) return emptyList()
+
+            while (c.moveToNext()) {
+                val id = c.getLong(idIdx)
+                val name = c.getString(nameIdx) ?: continue
+                val relPath = c.getString(pathIdx) ?: continue
+                val mime = if (mimeIdx >= 0) c.getString(mimeIdx) else null
+                val isPending = pendingIdx >= 0 && c.getInt(pendingIdx) != 0
+                records.add(MediaStoreImageRecord(id, name, relPath, mime, isPending))
+            }
+        }
+        return records
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun canWriteExistingUri(resolver: ContentResolver, uri: Uri): Boolean {
+        if (context.checkUriPermission(
+                uri,
+                Process.myPid(),
+                Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        return try {
+            resolver.openFileDescriptor(uri, "rw")?.use { }
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            // Dangling/missing file on disk or transient open issue: treat as deletable/replaceable later.
+            true
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun extractRecoverableSender(resolver: ContentResolver, uri: Uri): IntentSender? {
+        return try {
+            resolver.openFileDescriptor(uri, "rw")?.use { }
+            null
+        } catch (rse: RecoverableSecurityException) {
+            rse.userAction.actionIntent.intentSender
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun overwriteExistingMediaStoreUri(
+        resolver: ContentResolver,
+        targetUri: Uri,
+        sourceFile: File,
+        mimeType: String
+    ): Result<Unit> {
+        return try {
+            val stream = runCatching { resolver.openOutputStream(targetUri, "wt") }.getOrNull()
+            if (stream != null) {
+                stream.use { out ->
+                    if (out is FileOutputStream) {
+                        runCatching { out.channel.truncate(0L) }
+                    }
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out)
+                    }
+                }
+            } else {
+                resolver.openFileDescriptor(targetUri, "wt")?.use { pfd ->
+                    FileOutputStream(pfd.fileDescriptor).use { out ->
+                        runCatching { out.channel.truncate(0L) }
+                        FileInputStream(sourceFile).use { input ->
+                            input.copyTo(out)
+                        }
+                    }
+                } ?: return Result.failure(IllegalStateException("Failed to open output stream for Uri: $targetUri"))
+            }
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                }
+                resolver.update(targetUri, values, null, null)
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun insertAndWriteMediaStoreImage(
+        resolver: ContentResolver,
+        item: ResolvedExportItem
+    ): Result<Uri> {
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, item.sanitizedFileName)
+            put(MediaStore.Images.Media.MIME_TYPE, item.mimeType)
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${item.relativeSubPath}/")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+            ?: return Result.failure(IllegalStateException("Failed to insert MediaStore record"))
+
+        return try {
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(item.sourceFile).use { input ->
+                    input.copyTo(out)
+                }
+            } ?: throw IllegalStateException("Failed to open output stream for Uri: $uri")
+
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, contentValues, null, null)
+
+            // Guard against silent "(1).png" auto-renaming when read permission was denied for an existing external file.
+            val actualName = queryDisplayName(resolver, uri)
+            if (actualName != null && !actualName.equals(item.sanitizedFileName, ignoreCase = true)) {
+                runCatching { resolver.delete(uri, null, null) }
+                return Result.failure(DuplicateFileRenameException(item.sanitizedFileName))
+            }
+            Result.success(uri)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            Result.failure(e)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
+        return runCatching {
+            resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun exportRequestsLegacy(items: List<ResolvedExportItem>): MediaExportOutcome {
+        val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        val scannedPaths = mutableListOf<String>()
+        val scannedMimes = mutableListOf<String>()
+        var lastError: String? = null
+
+        for (item in items) {
+            try {
+                val targetDir = File(picturesDir, item.relativeSubPath.removePrefix("Pictures/")).apply {
+                    if (!exists()) mkdirs()
+                }
+                // Remove any existing file differing only in casing on case-insensitive volumes before rewriting.
+                targetDir.listFiles()?.firstOrNull {
+                    it.isFile && it.name.equals(item.sanitizedFileName, ignoreCase = true) && it.name != item.sanitizedFileName
+                }?.delete()
+
+                val destFile = File(targetDir, item.sanitizedFileName)
+                if (destFile.canonicalFile.parentFile != targetDir.canonicalFile) {
+                    lastError = "Invalid export destination path"
+                    continue
+                }
+                FileInputStream(item.sourceFile).use { input ->
+                    FileOutputStream(destFile, false).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                scannedPaths.add(destFile.absolutePath)
+                scannedMimes.add(item.mimeType)
+            } catch (e: Exception) {
+                lastError = e.message ?: lastError
+            }
+        }
+
+        if (scannedPaths.isNotEmpty()) {
+            MediaScannerConnection.scanFile(
+                context,
+                scannedPaths.toTypedArray(),
+                scannedMimes.toTypedArray(),
+                null
+            )
+            return MediaExportOutcome.Success(scannedPaths.size)
+        }
+        return MediaExportOutcome.Failure(lastError ?: "Failed to save images to storage")
+    }
 
     suspend fun exportImage(
         sourceFilePath: String,
@@ -31,96 +442,30 @@ class MediaExporter @Inject constructor(
             return@withContext Result.failure(IllegalArgumentException("Source file does not exist: $sourceFilePath"))
         }
 
-        try {
-            val sanitizedSubFolder = if (!subFolder.isNullOrBlank()) sanitizeFolderName(subFolder) else ""
-            val relativeSubPath = if (sanitizedSubFolder.isNotEmpty()) {
-                "Pictures/MangaTranslator/$sanitizedSubFolder"
-            } else {
-                "Pictures/MangaTranslator"
-            }
-
-            val sanitizedFileName = sanitizeFileName(fileName, sourceFilePath)
-            val mimeType = when {
-                sanitizedFileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
-                sanitizedFileName.endsWith(".jpg", ignoreCase = true) || sanitizedFileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
-                else -> "image/png"
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val resolver = context.contentResolver
-
-                // Delete any existing file with the same name in the same relative folder to avoid duplicate (1).png files
-                val projection = arrayOf(MediaStore.Images.Media._ID)
-                val selection = "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND (${MediaStore.Images.Media.RELATIVE_PATH} = ? OR ${MediaStore.Images.Media.RELATIVE_PATH} = ?)"
-                val selectionArgs = arrayOf(sanitizedFileName, "$relativeSubPath/", relativeSubPath)
-                try {
-                    resolver.query(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        projection,
-                        selection,
-                        selectionArgs,
-                        null
-                    )?.use { cursor ->
-                        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                        while (cursor.moveToNext()) {
-                            val id = cursor.getLong(idColumn)
-                            val deleteUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                            try {
-                                resolver.delete(deleteUri, null, null)
-                            } catch (_: Exception) {}
-                        }
-                    }
-                } catch (_: Exception) {}
-
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, sanitizedFileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "$relativeSubPath/")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+        when (val outcome = exportRequests(listOf(ExportImageRequest(sourceFilePath, fileName, subFolder)))) {
+            is MediaExportOutcome.Success -> {
+                val relPath = normalizeRelativePath(subFolder)
+                val sanitized = sanitizeFileName(fileName, sourceFilePath)
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    findMatchingRecords(
+                        queryMangaTranslatorImages(context.contentResolver),
+                        relPath,
+                        sanitized
+                    ).firstOrNull()?.uri ?: MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    @Suppress("DEPRECATION")
+                    val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                    Uri.fromFile(File(File(picturesDir, relPath.removePrefix("Pictures/")), sanitized))
                 }
-
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    ?: return@withContext Result.failure(IllegalStateException("Failed to insert MediaStore record"))
-
-                resolver.openOutputStream(uri)?.use { out ->
-                    FileInputStream(file).use { input ->
-                        input.copyTo(out)
-                    }
-                } ?: return@withContext Result.failure(IllegalStateException("Failed to open output stream for Uri: $uri"))
-
-                contentValues.clear()
-                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, contentValues, null, null)
-
                 Result.success(uri)
-            } else {
-                // Legacy storage for Android 8.0 - 9.0 (API 26-28)
-                val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val targetDir = File(picturesDir, relativeSubPath.removePrefix("Pictures/")).apply {
-                    if (!exists()) mkdirs()
-                }
-                val destFile = File(targetDir, sanitizedFileName)
-                if (destFile.canonicalFile.parentFile != targetDir.canonicalFile) {
-                    return@withContext Result.failure(SecurityException("Invalid export destination path"))
-                }
-
-                FileInputStream(file).use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-
-                android.media.MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(destFile.absolutePath),
-                    arrayOf(mimeType),
-                    null
-                )
-
-                Result.success(Uri.fromFile(destFile))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+            is MediaExportOutcome.NeedsConsent -> Result.failure(
+                SecurityException("Storage write permission consent required to replace existing file")
+            )
+            MediaExportOutcome.ReadPermissionRequired -> Result.failure(
+                DuplicateFileRenameException(fileName)
+            )
+            is MediaExportOutcome.Failure -> Result.failure(IllegalStateException(outcome.message))
         }
     }
 
@@ -128,20 +473,70 @@ class MediaExporter @Inject constructor(
         images: List<Pair<String, String>>, // Pair<sourceFilePath, fileName>
         subFolder: String? = null
     ): Int = withContext(Dispatchers.IO) {
-        var successCount = 0
-        for ((sourcePath, fileName) in images) {
-            val result = exportImage(sourcePath, fileName, subFolder)
-            if (result.isSuccess) {
-                successCount++
-            }
+        val requests = images.map { (sourcePath, fileName) ->
+            ExportImageRequest(sourcePath, fileName, subFolder)
         }
-        successCount
+        when (val outcome = exportRequests(requests)) {
+            is MediaExportOutcome.Success -> outcome.exportedCount
+            else -> 0
+        }
     }
 
     companion object {
+        const val EXPORT_ROOT_FOLDER = "Pictures/MangaTranslator"
+
+        fun requiredExportPermission(sdkInt: Int = Build.VERSION.SDK_INT): String {
+            return when {
+                sdkInt >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_IMAGES
+                sdkInt >= Build.VERSION_CODES.Q -> Manifest.permission.READ_EXTERNAL_STORAGE
+                else -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }
+        }
+
+        fun hasReadPermissionForExport(
+            context: Context,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            val permission = requiredExportPermission(sdkInt)
+            return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        }
+
+        internal fun normalizeRelativePath(subFolder: String?): String {
+            val sanitizedSubFolder = if (!subFolder.isNullOrBlank()) sanitizeFolderName(subFolder) else ""
+            return if (sanitizedSubFolder.isNotEmpty()) {
+                "$EXPORT_ROOT_FOLDER/$sanitizedSubFolder"
+            } else {
+                EXPORT_ROOT_FOLDER
+            }
+        }
+
+        internal fun normalizePathKey(relativePath: String, displayName: String): Pair<String, String> {
+            return relativePath.trim().trimEnd('/').lowercase(Locale.ROOT) to
+                displayName.trim().lowercase(Locale.ROOT)
+        }
+
+        internal fun findMatchingRecords(
+            records: List<MediaStoreImageRecord>,
+            targetRelativePath: String,
+            targetFileName: String
+        ): List<MediaStoreImageRecord> {
+            val targetKey = normalizePathKey(targetRelativePath, targetFileName)
+            return records.filter { record ->
+                normalizePathKey(record.relativePath, record.displayName) == targetKey
+            }
+        }
+
+        private fun resolveMimeType(fileName: String): String {
+            return when {
+                fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
+                fileName.endsWith(".jpg", ignoreCase = true) || fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+                else -> "image/png"
+            }
+        }
+
         fun formatBatchPageFileName(pageIndex: Int): String {
             val oneBased = (pageIndex + 1).coerceAtLeast(1)
-            return String.format(java.util.Locale.US, "%03d", oneBased)
+            return String.format(Locale.US, "%03d", oneBased)
         }
 
         fun sanitizeFolderName(name: String): String {

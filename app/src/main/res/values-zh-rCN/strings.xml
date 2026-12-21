@@ -224,6 +224,8 @@
     <string name="gallery_save_success_single">已保存至 Pictures/MangaTranslator</string>
     <string name="gallery_save_success_multiple">已将 %1$d 张图片保存至 Pictures/MangaTranslator</string>
     <string name="gallery_save_failed">保存到存储失败</string>
+    <string name="gallery_save_replace_denied">替换现有图片的权限被拒绝</string>
+    <string name="gallery_save_read_permission_required">请在设置中允许照片访问权限，以覆盖 Pictures/MangaTranslator 中的现有文件</string>
     <string name="reader_save_chapter_prompt">保存整个章节 (%1$d 页)</string>
     <string name="reader_save_options_title">保存至相册</string>
 

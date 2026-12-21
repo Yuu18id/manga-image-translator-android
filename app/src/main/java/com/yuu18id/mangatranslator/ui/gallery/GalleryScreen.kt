@@ -71,6 +71,9 @@ fun GalleryScreen(
     val isSelectionMode by remember { derivedStateOf { selectedKeys.isNotEmpty() } }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val exportLaunchers = rememberMediaExportLaunchers(
+        onWriteConsentResult = viewModel::onWriteConsentResult
+    )
 
     LaunchedEffect(Unit) {
         viewModel.exportEvents.collect { event ->
@@ -82,6 +85,15 @@ fun GalleryScreen(
                         context.getString(R.string.gallery_save_success_multiple, event.count)
                     }
                     snackbarHostState.showSnackbar(msg)
+                }
+                is ExportEvent.NeedsWriteConsent -> {
+                    exportLaunchers.launchWriteConsent(event.intentSender)
+                }
+                ExportEvent.ConsentDenied -> {
+                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_replace_denied))
+                }
+                ExportEvent.ReadPermissionRequired -> {
+                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_read_permission_required))
                 }
                 is ExportEvent.Error -> {
                     snackbarHostState.showSnackbar(event.message)
@@ -222,8 +234,11 @@ fun GalleryScreen(
                         val isAnyExporting = exportingKeys.isNotEmpty()
                         IconButton(
                             onClick = {
-                                viewModel.saveSelectedItems(selectedKeys)
+                                val keysToSave = selectedKeys
                                 selectedKeys = emptySet()
+                                exportLaunchers.runWithReadPermission {
+                                    viewModel.saveSelectedItems(keysToSave)
+                                }
                             },
                             enabled = !isAnyExporting
                         ) {
@@ -391,7 +406,9 @@ fun GalleryScreen(
                                     onNavigateToTranslate("history:${item.item.id}")
                                 },
                                 onSave = {
-                                    viewModel.saveSingleItem(item.item)
+                                    exportLaunchers.runWithReadPermission {
+                                        viewModel.saveSingleItem(item.item)
+                                    }
                                 }
                             )
                         }
@@ -419,7 +436,9 @@ fun GalleryScreen(
                                     renameInputText = item.title
                                 },
                                 onSave = {
-                                    viewModel.saveAlbum(item)
+                                    exportLaunchers.runWithReadPermission {
+                                        viewModel.saveAlbum(item)
+                                    }
                                 }
                             )
                         }

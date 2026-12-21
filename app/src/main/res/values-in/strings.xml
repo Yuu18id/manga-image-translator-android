@@ -224,6 +224,8 @@
     <string name="gallery_save_success_single">Berhasil disimpan ke Pictures/MangaTranslator</string>
     <string name="gallery_save_success_multiple">Berhasil menyimpan %1$d gambar ke Pictures/MangaTranslator</string>
     <string name="gallery_save_failed">Gagal menyimpan gambar ke penyimpanan</string>
+    <string name="gallery_save_replace_denied">Izin ditolak untuk menimpa gambar yang sudah ada</string>
+    <string name="gallery_save_read_permission_required">Izinkan akses foto di Pengaturan untuk menimpa file yang sudah ada di Pictures/MangaTranslator</string>
     <string name="reader_save_chapter_prompt">Simpan Seluruh Chapter (%1$d Halaman)</string>
     <string name="reader_save_options_title">Simpan ke Perangkat</string>
 

@@ -1,8 +1,11 @@
 package com.yuu18id.mangatranslator.ui.gallery
 
+import android.content.IntentSender
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
+import com.yuu18id.mangatranslator.data.storage.MediaExportOutcome
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
@@ -22,8 +25,16 @@ import javax.inject.Inject
 
 sealed interface ExportEvent {
     data class Success(val count: Int) : ExportEvent
+    data class NeedsWriteConsent(val intentSender: IntentSender) : ExportEvent
+    data object ConsentDenied : ExportEvent
+    data object ReadPermissionRequired : ExportEvent
     data class Error(val message: String) : ExportEvent
 }
+
+private data class PendingGalleryExport(
+    val keys: Set<String>,
+    val requests: List<ExportImageRequest>
+)
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
@@ -36,6 +47,8 @@ class GalleryViewModel @Inject constructor(
 
     private val _exportingKeys = MutableStateFlow<Set<String>>(emptySet())
     val exportingKeys: StateFlow<Set<String>> = _exportingKeys.asStateFlow()
+
+    private var pendingConsentExport: PendingGalleryExport? = null
 
     val galleryItems: StateFlow<List<TranslationHistoryGroup>> = historyRepository.getRecentTranslations(300)
         .map { items ->
@@ -50,82 +63,89 @@ class GalleryViewModel @Inject constructor(
     fun saveSingleItem(item: TranslationHistoryItem) {
         val key = "single_${item.id}"
         if (_exportingKeys.value.contains(key)) return
-        _exportingKeys.value = _exportingKeys.value + key
-        viewModelScope.launch {
-            try {
-                val sourcePath = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
-                val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date(item.timestamp))
-                val fileName = "MangaTranslator_$dateStr"
-                val result = mediaExporter.exportImage(sourcePath, fileName)
-                if (result.isSuccess) {
-                    _exportEvents.emit(ExportEvent.Success(1))
-                } else {
-                    _exportEvents.emit(ExportEvent.Error(result.exceptionOrNull()?.message ?: "Failed to save image"))
-                }
-            } finally {
-                _exportingKeys.value = _exportingKeys.value - key
-            }
-        }
+        executeExportRequests(setOf(key), listOf(buildSingleExportRequest(item)))
     }
 
     fun saveAlbum(album: TranslationHistoryGroup.Album) {
         val key = album.key
         if (_exportingKeys.value.contains(key)) return
-        _exportingKeys.value = _exportingKeys.value + key
-        viewModelScope.launch {
-            try {
-                val pairs = buildAlbumExportPairs(album)
-                val count = mediaExporter.exportBatch(pairs, album.title)
-                if (count > 0) {
-                    _exportEvents.emit(ExportEvent.Success(count))
-                } else {
-                    _exportEvents.emit(ExportEvent.Error("Failed to save album images"))
-                }
-            } finally {
-                _exportingKeys.value = _exportingKeys.value - key
-            }
-        }
+        executeExportRequests(setOf(key), buildAlbumExportRequests(album))
     }
 
     fun saveSelectedItems(selectedKeys: Set<String>) {
         if (selectedKeys.isEmpty()) return
         if (_exportingKeys.value.any { it in selectedKeys }) return
-        _exportingKeys.value = _exportingKeys.value + selectedKeys
+        val currentItems = galleryItems.value.filter { it.key in selectedKeys }
+        val requests = currentItems.flatMap { uiItem ->
+            when (uiItem) {
+                is TranslationHistoryGroup.Single -> listOf(buildSingleExportRequest(uiItem.item))
+                is TranslationHistoryGroup.Album -> buildAlbumExportRequests(uiItem)
+            }
+        }
+        if (requests.isEmpty()) return
+        executeExportRequests(selectedKeys, requests)
+    }
+
+    fun onWriteConsentResult(granted: Boolean) {
+        val pending = pendingConsentExport ?: return
+        pendingConsentExport = null
+        if (!granted) {
+            viewModelScope.launch {
+                _exportEvents.emit(ExportEvent.ConsentDenied)
+            }
+            return
+        }
+        executeExportRequests(pending.keys, pending.requests)
+    }
+
+    private fun executeExportRequests(keys: Set<String>, requests: List<ExportImageRequest>) {
+        if (_exportingKeys.value.any { it in keys }) return
+        _exportingKeys.value = _exportingKeys.value + keys
         viewModelScope.launch {
             try {
-                val currentItems = galleryItems.value.filter { it.key in selectedKeys }
-                var totalSaved = 0
-                for (uiItem in currentItems) {
-                    when (uiItem) {
-                        is TranslationHistoryGroup.Single -> {
-                            val item = uiItem.item
-                            val sourcePath = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
-                            val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date(item.timestamp))
-                            val fileName = "MangaTranslator_$dateStr"
-                            val res = mediaExporter.exportImage(sourcePath, fileName)
-                            if (res.isSuccess) totalSaved++
-                        }
-                        is TranslationHistoryGroup.Album -> {
-                            val pairs = buildAlbumExportPairs(uiItem)
-                            totalSaved += mediaExporter.exportBatch(pairs, uiItem.title)
-                        }
+                when (val outcome = mediaExporter.exportRequests(requests)) {
+                    is MediaExportOutcome.Success -> {
+                        pendingConsentExport = null
+                        _exportEvents.emit(ExportEvent.Success(outcome.exportedCount))
+                    }
+                    is MediaExportOutcome.NeedsConsent -> {
+                        pendingConsentExport = PendingGalleryExport(keys, requests)
+                        _exportEvents.emit(ExportEvent.NeedsWriteConsent(outcome.intentSender))
+                    }
+                    MediaExportOutcome.ReadPermissionRequired -> {
+                        pendingConsentExport = null
+                        _exportEvents.emit(ExportEvent.ReadPermissionRequired)
+                    }
+                    is MediaExportOutcome.Failure -> {
+                        pendingConsentExport = null
+                        _exportEvents.emit(ExportEvent.Error(outcome.message))
                     }
                 }
-                if (totalSaved > 0) {
-                    _exportEvents.emit(ExportEvent.Success(totalSaved))
-                } else {
-                    _exportEvents.emit(ExportEvent.Error("Failed to save selected images"))
-                }
             } finally {
-                _exportingKeys.value = _exportingKeys.value - selectedKeys
+                _exportingKeys.value = _exportingKeys.value - keys
             }
         }
     }
 
-    private fun buildAlbumExportPairs(album: TranslationHistoryGroup.Album): List<Pair<String, String>> {
+    private fun buildSingleExportRequest(item: TranslationHistoryItem): ExportImageRequest {
+        val sourcePath = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
+        val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
+            .format(java.util.Date(item.timestamp))
+        return ExportImageRequest(
+            sourceFilePath = sourcePath,
+            fileName = "MangaTranslator_$dateStr",
+            subFolder = null
+        )
+    }
+
+    private fun buildAlbumExportRequests(album: TranslationHistoryGroup.Album): List<ExportImageRequest> {
         return album.pageItems.map { page ->
             val sourcePath = if (page.resultPath.isNotBlank()) page.resultPath else page.thumbnailPath
-            Pair(sourcePath, MediaExporter.formatBatchPageFileName(page.pageIndex))
+            ExportImageRequest(
+                sourceFilePath = sourcePath,
+                fileName = MediaExporter.formatBatchPageFileName(page.pageIndex),
+                subFolder = album.title
+            )
         }
     }
 
