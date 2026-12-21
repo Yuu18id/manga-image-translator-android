@@ -40,8 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -488,6 +490,182 @@ fun GalleryScreen(
     }
 }
 
+internal data class HistoryCardDisplayText(
+    val title: String,
+    val meta: String
+)
+
+internal val HistoryCardShape = RoundedCornerShape(12.dp)
+
+@Composable
+internal fun rememberHistoryCardDisplayText(
+    group: TranslationHistoryGroup
+): HistoryCardDisplayText {
+    val locale = LocalConfiguration.current.locales.let {
+        if (!it.isEmpty) it[0] else Locale.getDefault()
+    } ?: Locale.getDefault()
+    val dateString = remember(group.timestamp, locale) {
+        formatCompactHistoryDate(group.timestamp, locale)
+    }
+    val singleFallbackTitle = stringResource(R.string.gallery_single_page_title)
+    val title = remember(group, singleFallbackTitle) {
+        resolveGalleryCardTitle(group, singleFallbackTitle)
+    }
+    val meta = remember(group, dateString) {
+        resolveGalleryCardMeta(group, dateString)
+    }
+    return HistoryCardDisplayText(title = title, meta = meta)
+}
+
+@Composable
+internal fun historyCardColors(isSelected: Boolean = false): CardColors {
+    return CardDefaults.cardColors(
+        containerColor = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+        }
+    )
+}
+
+@Composable
+internal fun historyCardBorderStroke(isSelected: Boolean = false): BorderStroke {
+    return BorderStroke(
+        width = if (isSelected) 2.dp else 1.dp,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        }
+    )
+}
+
+@Composable
+internal fun HistoryCoverArtwork(
+    coverPath: String,
+    isAlbum: Boolean,
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
+    isSelectionMode: Boolean = false
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(0.75f)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        if (coverPath.isNotBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(File(coverPath))
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.gallery_no_image),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            )
+        }
+
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                SelectionIndicator(isSelected = isSelected)
+            }
+        } else if (isAlbum) {
+            HistoryAlbumBadge(
+                pageCount = pageCount,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HistoryAlbumBadge(
+    pageCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.58f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(11.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.gallery_album_badge, pageCount),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium
+                )
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HistoryCardSummaryText(
+    title: String,
+    meta: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = meta,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryHistoryCard(
@@ -502,36 +680,13 @@ private fun GalleryHistoryCard(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
-    val dateString = remember(group.timestamp, locale) {
-        formatCompactHistoryDate(group.timestamp, locale)
-    }
-    val singleFallbackTitle = stringResource(R.string.gallery_single_page_title)
-    val titleText = remember(group, singleFallbackTitle) {
-        resolveGalleryCardTitle(group, singleFallbackTitle)
-    }
-    val metaText = remember(group, dateString) {
-        resolveGalleryCardMeta(group, dateString)
-    }
+    val displayText = rememberHistoryCardDisplayText(group)
     var showCardMenu by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
-            }
-        ),
-        border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            }
-        ),
+        shape = HistoryCardShape,
+        colors = historyCardColors(isSelected = isSelected),
+        border = historyCardBorderStroke(isSelected = isSelected),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -541,79 +696,13 @@ private fun GalleryHistoryCard(
             )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Artwork Cover Area: clean & unobscured, max 1 subtle badge at top-end
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.75f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                if (group.coverPath.isNotBlank()) {
-                    AsyncImage(
-                        model = group.coverPath,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.gallery_no_image),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    )
-                }
-
-                if (isSelectionMode) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                    ) {
-                        SelectionIndicator(isSelected = isSelected)
-                    }
-                } else if (group is TranslationHistoryGroup.Album) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.58f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.92f),
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.gallery_album_badge, group.pageCount),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            HistoryCoverArtwork(
+                coverPath = group.coverPath,
+                isAlbum = group is TranslationHistoryGroup.Album,
+                pageCount = (group as? TranslationHistoryGroup.Album)?.pageCount ?: 0,
+                isSelected = isSelected,
+                isSelectionMode = isSelectionMode
+            )
 
             // Calm Metadata & Overflow Menu Footer Outside Artwork
             Row(
@@ -622,26 +711,11 @@ private fun GalleryHistoryCard(
                     .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                HistoryCardSummaryText(
+                    title = displayText.title,
+                    meta = displayText.meta,
+                    modifier = Modifier.weight(1f)
+                )
 
                 if (!isSelectionMode) {
                     if (isExporting) {

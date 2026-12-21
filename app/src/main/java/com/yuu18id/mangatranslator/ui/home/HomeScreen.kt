@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,40 +13,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
-import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.*
-
-private fun formatRecentDate(timestampMs: Long, locale: Locale): String {
-    val formatter = DateTimeFormatter.ofPattern("dd MMM", locale)
-    return Instant.ofEpochMilli(timestampMs)
-        .atZone(ZoneId.systemDefault())
-        .toLocalDate()
-        .format(formatter)
-}
+import com.yuu18id.mangatranslator.ui.gallery.HistoryCardShape
+import com.yuu18id.mangatranslator.ui.gallery.HistoryCardSummaryText
+import com.yuu18id.mangatranslator.ui.gallery.HistoryCoverArtwork
+import com.yuu18id.mangatranslator.ui.gallery.historyCardBorderStroke
+import com.yuu18id.mangatranslator.ui.gallery.historyCardColors
+import com.yuu18id.mangatranslator.ui.gallery.rememberHistoryCardDisplayText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -352,104 +336,31 @@ fun RecentHighlightCard(
     group: TranslationHistoryGroup,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
-    val dateText = remember(group.timestamp, locale) {
-        formatRecentDate(group.timestamp, locale)
-    }
-    val imagePath = group.coverPath
+    val displayText = rememberHistoryCardDisplayText(group)
 
     Card(
         modifier = Modifier
-            .width(126.dp)
+            .width(132.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(2.dp)
+        shape = HistoryCardShape,
+        colors = historyCardColors(),
+        border = historyCardBorderStroke(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HistoryCoverArtwork(
+                coverPath = group.coverPath,
+                isAlbum = group is TranslationHistoryGroup.Album,
+                pageCount = (group as? TranslationHistoryGroup.Album)?.pageCount ?: 0
+            )
+
+            HistoryCardSummaryText(
+                title = displayText.title,
+                meta = displayText.meta,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(154.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                if (imagePath.isNotBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(File(imagePath))
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                if (group is TranslationHistoryGroup.Album) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = stringResource(R.string.gallery_album_badge, group.pageCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
-                }
-
-                // Date badge
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.70f),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = dateText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp)
-            ) {
-                val labelText = when (group) {
-                    is TranslationHistoryGroup.Album -> group.title
-                    is TranslationHistoryGroup.Single -> "${group.targetLang.name} \u2022 ${group.item.translatorType.name}"
-                }
-                Text(
-                    text = labelText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
         }
     }
 }
