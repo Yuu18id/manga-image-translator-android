@@ -207,6 +207,8 @@
     <string name="gallery_album_type">Album Chapter</string>
     <string name="gallery_no_image">Tidak Ada Gambar</string>
     <string name="gallery_selected_badge">Terpilih</string>
+    <string name="gallery_single_page_title">Halaman Tunggal</string>
+    <string name="gallery_item_more_desc">Opsi item</string>
 
     <!-- Layar Reader -->
     <string name="reader_dialog_delete_title">Hapus Gambar\?</string>

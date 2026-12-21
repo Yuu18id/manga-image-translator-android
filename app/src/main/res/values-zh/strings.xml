@@ -207,6 +207,8 @@
     <string name="gallery_album_type">章节相册</string>
     <string name="gallery_no_image">无图片</string>
     <string name="gallery_selected_badge">已选择</string>
+    <string name="gallery_single_page_title">单页</string>
+    <string name="gallery_item_more_desc">项目选项</string>
 
     <!-- 阅读器屏幕 -->
     <string name="reader_dialog_delete_title">删除图片？</string>

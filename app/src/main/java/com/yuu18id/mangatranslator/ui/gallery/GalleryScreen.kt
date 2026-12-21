@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -48,12 +47,34 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private fun formatHistoryDate(timestampMs: Long, locale: Locale): String {
-    val formatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", locale)
-    return Instant.ofEpochMilli(timestampMs)
-        .atZone(ZoneId.systemDefault())
-        .toLocalDate()
-        .format(formatter)
+internal fun formatCompactHistoryDate(
+    timestampMs: Long,
+    locale: Locale,
+    nowMs: Long = System.currentTimeMillis(),
+    zoneId: ZoneId = ZoneId.systemDefault()
+): String {
+    val itemDate = Instant.ofEpochMilli(timestampMs).atZone(zoneId).toLocalDate()
+    val currentDate = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+    val pattern = if (itemDate.year == currentDate.year) "MMM d" else "MMM d, yyyy"
+    return itemDate.format(DateTimeFormatter.ofPattern(pattern, locale))
+}
+
+internal fun resolveGalleryCardTitle(
+    group: TranslationHistoryGroup,
+    fallbackSingleTitle: String
+): String {
+    return when (group) {
+        is TranslationHistoryGroup.Album -> group.title
+        is TranslationHistoryGroup.Single -> group.item.batchName?.takeIf { it.isNotBlank() } ?: fallbackSingleTitle
+    }
+}
+
+internal fun resolveGalleryCardMeta(
+    group: TranslationHistoryGroup,
+    dateText: String
+): String {
+    val sourceCode = group.sourceLang?.code ?: "AUTO"
+    return "$sourceCode \u2192 ${group.targetLang.code} \u00B7 $dateText"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,6 +130,7 @@ fun GalleryScreen(
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var albumToRename by remember { mutableStateOf<TranslationHistoryGroup.Album?>(null) }
+    var itemToDelete by remember { mutableStateOf<TranslationHistoryGroup?>(null) }
     var renameInputText by remember { mutableStateOf("") }
 
     // Intercept back button when in selection mode
@@ -200,6 +222,34 @@ fun GalleryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showBatchDeleteDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    // Single Item / Album Delete Dialog
+    val deleteTarget = itemToDelete
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { itemToDelete = null },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.gallery_dialog_delete_title, 1)) },
+            text = { Text(stringResource(R.string.gallery_dialog_delete_msg)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSelectedItems(deleteTarget.allIds)
+                        selectedKeys = selectedKeys - deleteTarget.key
+                        itemToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToDelete = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -373,8 +423,8 @@ fun GalleryScreen(
                     top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = innerPadding.calculateBottomPadding() + 16.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(
@@ -386,66 +436,52 @@ fun GalleryScreen(
                         derivedStateOf { exportingKeys.contains(item.key) }
                     }
 
-                    when (item) {
-                        is TranslationHistoryGroup.Single -> {
-                            GallerySingleCard(
-                                item = item,
-                                isSelected = isSelected,
-                                isSelectionMode = isSelectionMode,
-                                isExporting = isItemExporting,
-                                onClick = {
-                                    if (isSelectionMode) {
-                                        selectedKeys = if (isSelected) selectedKeys - item.key else selectedKeys + item.key
-                                    } else {
-                                        onNavigateToReader(item.item.id.toString())
-                                    }
-                                },
-                                onLongClick = {
-                                    if (!isSelectionMode) {
-                                        selectedKeys = setOf(item.key)
-                                    }
-                                },
-                                onReTranslate = {
-                                    onNavigateToTranslate("history:${item.item.id}")
-                                },
-                                onSave = {
-                                    exportLaunchers.runWithReadPermission {
-                                        viewModel.saveSingleItem(item.item)
-                                    }
-                                }
-                            )
-                        }
-                        is TranslationHistoryGroup.Album -> {
-                            GalleryAlbumCard(
-                                album = item,
-                                isSelected = isSelected,
-                                isSelectionMode = isSelectionMode,
-                                isExporting = isItemExporting,
-                                onClick = {
-                                    if (isSelectionMode) {
-                                        selectedKeys = if (isSelected) selectedKeys - item.key else selectedKeys + item.key
-                                    } else {
+                    GalleryHistoryCard(
+                        group = item,
+                        isSelected = isSelected,
+                        isSelectionMode = isSelectionMode,
+                        isExporting = isItemExporting,
+                        onClick = {
+                            if (isSelectionMode) {
+                                selectedKeys = if (isSelected) selectedKeys - item.key else selectedKeys + item.key
+                            } else {
+                                when (item) {
+                                    is TranslationHistoryGroup.Single -> onNavigateToReader(item.item.id.toString())
+                                    is TranslationHistoryGroup.Album -> {
                                         val idsArg = item.pageItems.map { it.id }.joinToString(",")
                                         onNavigateToReader(idsArg)
                                     }
-                                },
-                                onLongClick = {
-                                    if (!isSelectionMode) {
-                                        selectedKeys = setOf(item.key)
-                                    }
-                                },
-                                onRename = {
-                                    albumToRename = item
-                                    renameInputText = item.title
-                                },
-                                onSave = {
-                                    exportLaunchers.runWithReadPermission {
-                                        viewModel.saveAlbum(item)
-                                    }
                                 }
-                            )
+                            }
+                        },
+                        onLongClick = {
+                            if (!isSelectionMode) {
+                                selectedKeys = setOf(item.key)
+                            }
+                        },
+                        onSave = {
+                            exportLaunchers.runWithReadPermission {
+                                when (item) {
+                                    is TranslationHistoryGroup.Single -> viewModel.saveSingleItem(item.item)
+                                    is TranslationHistoryGroup.Album -> viewModel.saveAlbum(item)
+                                }
+                            }
+                        },
+                        onReTranslate = {
+                            if (item is TranslationHistoryGroup.Single) {
+                                onNavigateToTranslate("history:${item.item.id}")
+                            }
+                        },
+                        onRename = {
+                            if (item is TranslationHistoryGroup.Album) {
+                                albumToRename = item
+                                renameInputText = item.title
+                            }
+                        },
+                        onDelete = {
+                            itemToDelete = item
                         }
-                    }
+                    )
                 }
             }
         }
@@ -454,260 +490,124 @@ fun GalleryScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GallerySingleCard(
-    item: TranslationHistoryGroup.Single,
+private fun GalleryHistoryCard(
+    group: TranslationHistoryGroup,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     isExporting: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSave: () -> Unit,
     onReTranslate: () -> Unit,
-    onSave: () -> Unit = {}
+    onRename: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
-    val dateString = remember(item.timestamp, locale) {
-        formatHistoryDate(item.timestamp, locale)
+    val dateString = remember(group.timestamp, locale) {
+        formatCompactHistoryDate(group.timestamp, locale)
     }
+    val singleFallbackTitle = stringResource(R.string.gallery_single_page_title)
+    val titleText = remember(group, singleFallbackTitle) {
+        resolveGalleryCardTitle(group, singleFallbackTitle)
+    }
+    val metaText = remember(group, dateString) {
+        resolveGalleryCardMeta(group, dateString)
+    }
+    var showCardMenu by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        border = if (isSelected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
-        elevation = CardDefaults.cardElevation(if (isSelected) 6.dp else 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+            }
+        ),
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.72f)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (item.coverPath.isNotBlank()) {
-                AsyncImage(
-                    model = item.coverPath,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(stringResource(R.string.gallery_no_image), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // Top Overlay: Language Badge & Selection Checkmark
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                // Language Pill
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = "${item.sourceLang?.code ?: "AUTO"} → ${item.targetLang.code}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-
-                if (isSelectionMode) {
-                    SelectionIndicator(isSelected = isSelected)
-                }
-            }
-
-            // Bottom Bar: Actions & Date
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!isSelectionMode) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.65f),
-                            shape = CircleShape,
-                            modifier = Modifier.size(28.dp),
-                            onClick = onReTranslate
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Translate,
-                                    contentDescription = stringResource(R.string.gallery_retranslate_btn),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.65f),
-                            shape = CircleShape,
-                            modifier = Modifier.size(28.dp),
-                            onClick = { if (!isExporting) onSave() }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (isExporting) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = stringResource(R.string.action_save_to_gallery),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = dateString,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun GalleryAlbumCard(
-    album: TranslationHistoryGroup.Album,
-    isSelected: Boolean,
-    isSelectionMode: Boolean,
-    isExporting: Boolean = false,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onRename: () -> Unit = {},
-    onSave: () -> Unit = {}
-) {
-    val locale = LocalConfiguration.current.locales.let { if (!it.isEmpty) it[0] else Locale.getDefault() } ?: Locale.getDefault()
-    val dateString = remember(album.timestamp, locale) {
-        formatHistoryDate(album.timestamp, locale)
-    }
-
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        border = if (isSelected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(if (isSelected) 6.dp else 3.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.72f)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (album.coverPath.isNotBlank()) {
-                AsyncImage(
-                    model = album.coverPath,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(stringResource(R.string.gallery_no_image), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // Dark subtle scrim gradient at bottom for text contrast
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Artwork Cover Area: clean & unobscured, max 1 subtle badge at top-end
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.5f)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                        )
-                    )
-            )
-
-            // Top Overlay: Language Pill & Page Count Album Pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                    .aspectRatio(0.75f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                // Language Pill
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = "${album.sourceLang?.code ?: "AUTO"} → ${album.targetLang.code}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                if (group.coverPath.isNotBlank()) {
+                    AsyncImage(
+                        model = group.coverPath,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gallery_no_image),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                     )
                 }
 
                 if (isSelectionMode) {
-                    SelectionIndicator(isSelected = isSelected)
-                } else {
-                    // Album Multi-Page Badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        SelectionIndicator(isSelected = isSelected)
+                    }
+                } else if (group is TranslationHistoryGroup.Album) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(6.dp)
+                        color = Color.Black.copy(alpha = 0.58f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(12.dp)
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(11.dp)
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = stringResource(R.string.gallery_album_badge, album.pageCount),
+                                text = stringResource(R.string.gallery_album_badge, group.pageCount),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium
                                 )
                             )
                         }
@@ -715,89 +615,131 @@ fun GalleryAlbumCard(
                 }
             }
 
-            // Bottom Overlay: Album Title, Actions & Date
-            Column(
+            // Calm Metadata & Overflow Menu Footer Outside Artwork
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(8.dp)
+                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = album.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        ),
+                        text = titleText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (!isSelectionMode) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.65f),
-                                shape = CircleShape,
-                                modifier = Modifier.size(24.dp),
-                                onClick = { if (!isExporting) onSave() }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!isSelectionMode) {
+                    if (isExporting) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        Box {
+                            IconButton(
+                                onClick = { showCardMenu = true },
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    if (isExporting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color.White
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Download,
-                                            contentDescription = stringResource(R.string.gallery_save_album),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.gallery_item_more_desc),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.65f),
-                                shape = CircleShape,
-                                modifier = Modifier.size(24.dp),
-                                onClick = onRename
+                            DropdownMenu(
+                                expanded = showCardMenu,
+                                onDismissRequest = { showCardMenu = false }
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = stringResource(R.string.album_rename_edit),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (group is TranslationHistoryGroup.Album) {
+                                                    R.string.gallery_save_album
+                                                } else {
+                                                    R.string.action_save_to_gallery
+                                                }
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Download, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showCardMenu = false
+                                        onSave()
+                                    }
+                                )
+                                if (group is TranslationHistoryGroup.Album) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.gallery_menu_rename_album)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Edit, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showCardMenu = false
+                                            onRename()
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.gallery_retranslate_btn)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Default.Translate, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showCardMenu = false
+                                            onReTranslate()
+                                        }
                                     )
                                 }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.action_delete),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showCardMenu = false
+                                        onDelete()
+                                    }
+                                )
                             }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.gallery_album_type),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White.copy(alpha = 0.8f)
-                        )
-                    )
-                    Text(
-                        text = dateString,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color.White.copy(alpha = 0.8f)
-                        )
-                    )
+                } else {
+                    Spacer(modifier = Modifier.height(36.dp))
                 }
             }
         }

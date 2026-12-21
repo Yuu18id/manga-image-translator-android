@@ -207,6 +207,8 @@
     <string name="gallery_album_type">Chapter Album</string>
     <string name="gallery_no_image">No Image</string>
     <string name="gallery_selected_badge">Selected</string>
+    <string name="gallery_single_page_title">Single Page</string>
+    <string name="gallery_item_more_desc">Item options</string>
 
     <!-- Reader Screen -->
     <string name="reader_dialog_delete_title">Delete Image\?</string>

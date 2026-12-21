@@ -207,6 +207,8 @@
     <string name="gallery_album_type">チャプターアルバム</string>
     <string name="gallery_no_image">画像なし</string>
     <string name="gallery_selected_badge">選択中</string>
+    <string name="gallery_single_page_title">単一ページ</string>
+    <string name="gallery_item_more_desc">項目のオプション</string>
 
     <!-- Reader Screen -->
     <string name="reader_dialog_delete_title">画像を削除しますか\?</string>
