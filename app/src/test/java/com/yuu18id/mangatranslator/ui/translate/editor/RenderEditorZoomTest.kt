@@ -230,4 +230,80 @@ class RenderEditorZoomTest {
         assertTrue("Thick outline tile padding (${thickTile.padX}) must exceed standard (${standardTile.padX})", thickTile.padX > standardTile.padX)
         assertTrue(thickTile.padY > standardTile.padY)
     }
+
+    @Test
+    fun adjustZoomPanForViewportResize_preservesMagnificationAndFocalCenterAcrossChromeResize() {
+        val imageW = 1000f
+        val imageH = 1400f
+        val canvasW = 1080f
+        val tallChromeCanvasH = 1200f // Height-constrained: oldBaseScale = 1200/1400 = 0.8571
+        val compactChromeCanvasH = 1700f // Eyedropper mode: newBaseScale = 1080/1000 = 1.08
+
+        val startScale = 4.0f
+        val startOffset = Offset(-640f, -520f)
+        val oldBaseScale = kotlin.math.min(canvasW / imageW, tallChromeCanvasH / imageH)
+        val expectedDisplayScale = oldBaseScale * startScale
+
+        // Entering eyedropper mode (canvas expands vertically) keeps display magnification & focal offset intact
+        val (eyedropperScale, eyedropperOffset) = adjustZoomPanForViewportResize(
+            currentScale = startScale,
+            currentOffset = startOffset,
+            oldCanvasW = canvasW,
+            oldCanvasH = tallChromeCanvasH,
+            newCanvasW = canvasW,
+            newCanvasH = compactChromeCanvasH,
+            imageWidth = imageW,
+            imageHeight = imageH
+        )
+        val newBaseScale = kotlin.math.min(canvasW / imageW, compactChromeCanvasH / imageH)
+        assertEquals(expectedDisplayScale, newBaseScale * eyedropperScale, 0.01f)
+        assertEquals(startOffset.x, eyedropperOffset.x, 0.01f)
+        assertEquals(startOffset.y, eyedropperOffset.y, 0.01f)
+
+        // Exiting eyedropper mode (canvas shrinks back) restores exact initial scale and offset
+        val (restoredScale, restoredOffset) = adjustZoomPanForViewportResize(
+            currentScale = eyedropperScale,
+            currentOffset = eyedropperOffset,
+            oldCanvasW = canvasW,
+            oldCanvasH = compactChromeCanvasH,
+            newCanvasW = canvasW,
+            newCanvasH = tallChromeCanvasH,
+            imageWidth = imageW,
+            imageHeight = imageH
+        )
+        assertEquals(startScale, restoredScale, 0.01f)
+        assertEquals(startOffset.x, restoredOffset.x, 0.01f)
+        assertEquals(startOffset.y, restoredOffset.y, 0.01f)
+    }
+
+    @Test
+    fun adjustZoomPanForViewportResize_keepsUnzoomedFitAndClampsEdgePan() {
+        val (unzoomedScale, unzoomedOffset) = adjustZoomPanForViewportResize(
+            currentScale = 1.0f,
+            currentOffset = Offset(12f, -8f),
+            oldCanvasW = 1080f,
+            oldCanvasH = 1200f,
+            newCanvasW = 1080f,
+            newCanvasH = 1700f,
+            imageWidth = 1000f,
+            imageHeight = 1400f
+        )
+        assertEquals(1.0f, unzoomedScale, 0.001f)
+        assertEquals(Offset.Zero, unzoomedOffset)
+
+        // When panned to the bottom edge and viewport height expands, offset clamps cleanly to new edge
+        val (edgeScale, edgeOffset) = adjustZoomPanForViewportResize(
+            currentScale = 2.0f,
+            currentOffset = Offset(0f, -600f),
+            oldCanvasW = 1080f,
+            oldCanvasH = 1200f,
+            newCanvasW = 1080f,
+            newCanvasH = 1700f,
+            imageWidth = 1000f,
+            imageHeight = 1400f
+        )
+        val newBase = 1080f / 1000f
+        val expectedMaxY = (1400f * newBase * edgeScale - 1700f) / 2f
+        assertEquals(-expectedMaxY, edgeOffset.y, 0.05f)
+    }
 }

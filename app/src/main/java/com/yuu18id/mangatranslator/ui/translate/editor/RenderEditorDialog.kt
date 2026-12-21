@@ -913,6 +913,7 @@ fun RenderEditorDialog(
                                                         lastBlocksSnapshot = null
                                                         isAddBoxMode = false
                                                         isEyedropperActive = false
+                                                        eyedropperSampledColor = null
                                                         showColorPicker = false
                                                     }
                                                 )

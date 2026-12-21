@@ -786,6 +786,19 @@ fun RenderEditorCanvas(
         }
     }
 
+    DisposableEffect(isEyedropperActive) {
+        if (!isEyedropperActive) {
+            eyedropperScreenPos = null
+            eyedropperImgPt = null
+            sampledColorInt = null
+        }
+        onDispose {
+            eyedropperScreenPos = null
+            eyedropperImgPt = null
+            sampledColorInt = null
+        }
+    }
+
     val sampleSourceBitmap = remember(originalBitmap, inpaintedBitmap) {
         (originalBitmap ?: inpaintedBitmap).asAndroidBitmap()
     }
@@ -1049,7 +1062,39 @@ fun RenderEditorCanvas(
             .fillMaxSize()
             .clipToBounds()
             .background(Color(0xFF181818))
-            .onSizeChanged { viewportSize = it }
+            .onSizeChanged { newSize ->
+                val prevSize = viewportSize
+                if (prevSize != newSize) {
+                    if (prevSize.width > 0 && prevSize.height > 0 &&
+                        newSize.width > 0 && newSize.height > 0 &&
+                        imageWidth > 0f && imageHeight > 0f
+                    ) {
+                        val (adjustedScale, adjustedOffset) = adjustZoomPanForViewportResize(
+                            currentScale = scale,
+                            currentOffset = offset,
+                            oldCanvasW = prevSize.width.toFloat(),
+                            oldCanvasH = prevSize.height.toFloat(),
+                            newCanvasW = newSize.width.toFloat(),
+                            newCanvasH = newSize.height.toFloat(),
+                            imageWidth = imageWidth,
+                            imageHeight = imageHeight
+                        )
+                        scale = adjustedScale
+                        offset = adjustedOffset
+                        val newBaseScale = min(newSize.width / imageWidth, newSize.height / imageHeight)
+                        refreshSettledHighZoom(
+                            s = adjustedScale,
+                            off = adjustedOffset,
+                            canvasW = newSize.width.toFloat(),
+                            canvasH = newSize.height.toFloat(),
+                            baseScale = newBaseScale,
+                            fitWidth = imageWidth * newBaseScale,
+                            fitHeight = imageHeight * newBaseScale
+                        )
+                    }
+                    viewportSize = newSize
+                }
+            }
             .pointerInput(imageWidth, imageHeight, isEyedropperActive, isInpaintMode, isPaintStyleMode) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -1091,16 +1136,25 @@ fun RenderEditorCanvas(
                     }
 
                     if (currentIsEyedropperActive) {
+                        fun sampleEyedropperAt(screenPos: Offset, notifyCallback: Boolean): Int {
+                            val imgPt = screenToImage(screenPos, scale, offset)
+                            val px = imgPt.x.toInt().coerceIn(0, sampleSourceBitmap.width - 1)
+                            val py = imgPt.y.toInt().coerceIn(0, sampleSourceBitmap.height - 1)
+                            val col = sampleSourceBitmap.getPixel(px, py)
+                            eyedropperScreenPos = screenPos
+                            eyedropperImgPt = PointF(px.toFloat(), py.toFloat())
+                            sampledColorInt = col
+                            if (notifyCallback) {
+                                currentOnColorSampled?.invoke(col)
+                            }
+                            return col
+                        }
+
+                        val priorSampledColor = sampledColorInt
                         val startPos = firstDown.position
-                        val startImgPt = screenToImage(startPos, scale, offset)
-                        val px = startImgPt.x.toInt().coerceIn(0, sampleSourceBitmap.width - 1)
-                        val py = startImgPt.y.toInt().coerceIn(0, sampleSourceBitmap.height - 1)
-                        val col = sampleSourceBitmap.getPixel(px, py)
-                        eyedropperScreenPos = startPos
-                        eyedropperImgPt = PointF(px.toFloat(), py.toFloat())
-                        sampledColorInt = col
-                        currentOnColorSampled?.invoke(col)
+                        val initialColor = sampleEyedropperAt(startPos, notifyCallback = false)
                         var didPinchZoom = false
+                        var didDragSample = false
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -1122,21 +1176,23 @@ fun RenderEditorCanvas(
                                 )
                                 scale = newScale
                                 offset = newOffset
+                                // Hide loupe during 2-finger zoom/pan so it never freezes out-of-sync with the viewport.
+                                eyedropperScreenPos = null
+                                eyedropperImgPt = null
+                                if (!didDragSample) {
+                                    sampledColorInt = priorSampledColor
+                                }
                                 didPinchZoom = true
 
                                 event.changes.forEach { it.consume() }
-                            } else if (downPointers.size == 1) {
-                                val curPos = downPointers[0].position
-                                val curImgPt = screenToImage(curPos, scale, offset)
-                                val curPx = curImgPt.x.toInt().coerceIn(0, sampleSourceBitmap.width - 1)
-                                val curPy = curImgPt.y.toInt().coerceIn(0, sampleSourceBitmap.height - 1)
-                                val curCol = sampleSourceBitmap.getPixel(curPx, curPy)
-                                eyedropperScreenPos = curPos
-                                eyedropperImgPt = PointF(curPx.toFloat(), curPy.toFloat())
-                                sampledColorInt = curCol
-                                currentOnColorSampled?.invoke(curCol)
+                            } else if (downPointers.size == 1 && !didPinchZoom) {
+                                didDragSample = true
+                                sampleEyedropperAt(downPointers[0].position, notifyCallback = true)
                                 downPointers[0].consume()
                             }
+                        }
+                        if (!didPinchZoom && !didDragSample) {
+                            currentOnColorSampled?.invoke(initialColor)
                         }
                         if (didPinchZoom) {
                             refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
@@ -2265,4 +2321,52 @@ internal fun computePinchZoomPan(
     val scaleFactor = newScale / currentScale
     val unclamped = (currentOffset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
     return newScale to clampCanvasOffset(unclamped, newScale, canvasW, canvasH, fitWidth, fitHeight)
+}
+
+/**
+ * Keeps zoomed display magnification and viewport-center focal coordinates stable when
+ * editor chrome (`topBar` / `bottomBar` in `Scaffold`) resizes the canvas viewport.
+ */
+internal fun adjustZoomPanForViewportResize(
+    currentScale: Float,
+    currentOffset: Offset,
+    oldCanvasW: Float,
+    oldCanvasH: Float,
+    newCanvasW: Float,
+    newCanvasH: Float,
+    imageWidth: Float,
+    imageHeight: Float
+): Pair<Float, Offset> {
+    if (oldCanvasW <= 0f || oldCanvasH <= 0f ||
+        newCanvasW <= 0f || newCanvasH <= 0f ||
+        imageWidth <= 0f || imageHeight <= 0f
+    ) {
+        return currentScale to currentOffset
+    }
+    if (currentScale <= 1.001f) {
+        return 1.0f to Offset.Zero
+    }
+    val oldBaseScale = min(oldCanvasW / imageWidth, oldCanvasH / imageHeight)
+    val newBaseScale = min(newCanvasW / imageWidth, newCanvasH / imageHeight)
+    if (oldBaseScale <= 0f || newBaseScale <= 0f) {
+        return currentScale to currentOffset
+    }
+
+    val prevDisplayScale = oldBaseScale * currentScale
+    val maxScale = maxEditorZoomScale(newBaseScale)
+    val newScale = (prevDisplayScale / newBaseScale).coerceIn(1.0f, maxScale)
+    val newDisplayScale = newBaseScale * newScale
+    val offsetRatio = newDisplayScale / prevDisplayScale
+    val scaledOffset = Offset(currentOffset.x * offsetRatio, currentOffset.y * offsetRatio)
+    val newFitWidth = imageWidth * newBaseScale
+    val newFitHeight = imageHeight * newBaseScale
+    val clampedOffset = clampCanvasOffset(
+        off = scaledOffset,
+        scale = newScale,
+        viewW = newCanvasW,
+        viewH = newCanvasH,
+        fitW = newFitWidth,
+        fitH = newFitHeight
+    )
+    return newScale to clampedOffset
 }
