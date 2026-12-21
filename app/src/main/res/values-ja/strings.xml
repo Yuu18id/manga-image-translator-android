@@ -226,6 +226,7 @@
     <string name="gallery_save_failed">ストレージへの保存に失敗しました</string>
     <string name="gallery_save_replace_denied">既存の画像を上書きする権限が拒否されました</string>
     <string name="gallery_save_read_permission_required">Pictures/MangaTranslator 内の既存ファイルを上書きするには設定で写真へのアクセスを許可してください</string>
+    <string name="gallery_save_protected_overwrite_blocked">.nomedia フォルダ内にある別インストール作成の既存ファイルは上書きできません</string>
     <string name="reader_save_chapter_prompt">チャプター全体を保存 (%1$d ページ)</string>
     <string name="reader_save_options_title">端末に保存</string>
 

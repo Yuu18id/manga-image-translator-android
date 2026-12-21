@@ -38,6 +38,7 @@ sealed interface MediaExportOutcome {
     data class Success(val exportedCount: Int) : MediaExportOutcome
     data class NeedsConsent(val intentSender: IntentSender) : MediaExportOutcome
     data object ReadPermissionRequired : MediaExportOutcome
+    data object OverwriteBlockedByProtectedFile : MediaExportOutcome
     data class Failure(val message: String) : MediaExportOutcome
 }
 
@@ -54,10 +55,18 @@ class MediaExporter @Inject constructor(
         val displayName: String,
         val relativePath: String,
         val mimeType: String?,
-        val isPending: Boolean
+        val isPending: Boolean,
+        val mediaType: Int = MEDIA_TYPE_IMAGE_COMPAT
     ) {
         val uri: Uri
-            get() = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+            get() = ContentUris.withAppendedId(
+                if (mediaType == MEDIA_TYPE_IMAGE_COMPAT) {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Files.getContentUri(MEDIASTORE_EXTERNAL_VOLUME)
+                },
+                id
+            )
     }
 
     private data class ResolvedExportItem(
@@ -111,8 +120,9 @@ class MediaExporter @Inject constructor(
         val existingByKey = queryMangaTranslatorImages(resolver)
             .groupBy { normalizePathKey(it.relativePath, it.displayName) }
 
-        val unwritableUris = LinkedHashSet<Uri>()
+        val unwritableMediaUris = LinkedHashSet<Uri>()
         var firstRecoverableSender: IntentSender? = null
+        var blockedNonMediaFile = false
 
         for (item in items) {
             val matches = existingByKey[item.lookupKey].orEmpty()
@@ -123,17 +133,31 @@ class MediaExporter @Inject constructor(
                     continue
                 }
                 if (!canWriteExistingUri(resolver, record.uri)) {
-                    unwritableUris.add(record.uri)
-                    if (firstRecoverableSender == null && Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-                        firstRecoverableSender = extractRecoverableSender(resolver, record.uri)
+                    if (record.mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) {
+                        unwritableMediaUris.add(record.uri)
+                        if (firstRecoverableSender == null && Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                            firstRecoverableSender = extractRecoverableSender(resolver, record.uri)
+                        }
+                    } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                        val sender = extractRecoverableSender(resolver, record.uri)
+                        if (sender != null) {
+                            if (firstRecoverableSender == null) firstRecoverableSender = sender
+                            unwritableMediaUris.add(record.uri)
+                        } else {
+                            blockedNonMediaFile = true
+                        }
+                    } else {
+                        // MediaStore.createWriteRequest only supports MEDIA_TYPE_IMAGE/VIDEO/AUDIO rows,
+                        // not MEDIA_TYPE_NONE (e.g. external files inside a .nomedia directory).
+                        blockedNonMediaFile = true
                     }
                 }
             }
         }
 
-        if (unwritableUris.isNotEmpty()) {
+        if (unwritableMediaUris.isNotEmpty()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val consentIntent = MediaStore.createWriteRequest(resolver, unwritableUris.toList())
+                val consentIntent = MediaStore.createWriteRequest(resolver, unwritableMediaUris.toList())
                 return MediaExportOutcome.NeedsConsent(consentIntent.intentSender)
             } else if (firstRecoverableSender != null) {
                 return MediaExportOutcome.NeedsConsent(firstRecoverableSender)
@@ -200,7 +224,14 @@ class MediaExporter @Inject constructor(
         }
 
         return when {
-            blockedByReadPermission -> MediaExportOutcome.ReadPermissionRequired
+            blockedByReadPermission -> {
+                if (hasReadPermissionForExport(context)) {
+                    MediaExportOutcome.OverwriteBlockedByProtectedFile
+                } else {
+                    MediaExportOutcome.ReadPermissionRequired
+                }
+            }
+            blockedNonMediaFile && successCount == 0 -> MediaExportOutcome.OverwriteBlockedByProtectedFile
             successCount > 0 -> MediaExportOutcome.Success(successCount)
             else -> MediaExportOutcome.Failure(lastError ?: "Failed to save images to storage")
         }
@@ -208,44 +239,42 @@ class MediaExporter @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun queryMangaTranslatorImages(resolver: ContentResolver): List<MediaStoreImageRecord> {
+        // Query MediaStore.Files because .nomedia folders demote images from Images.Media to Files (media_type=0).
+        val filesUri = MediaStore.Files.getContentUri(MEDIASTORE_EXTERNAL_VOLUME)
         val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.RELATIVE_PATH,
-            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.RELATIVE_PATH,
+            MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
             MediaStore.MediaColumns.IS_PENDING
         )
-        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+        val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
         val selectionArgs = arrayOf("$EXPORT_ROOT_FOLDER%")
 
-        val cursor = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val queryArgs = Bundle().apply {
-                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
-                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
-                }
-                resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, queryArgs, null)
-            } else {
-                resolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    selectionArgs,
-                    null
-                )
-            }
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
+        val cursor = queryScopedCollection(resolver, filesUri, projection, selection, selectionArgs)
+            ?: queryScopedCollection(
+                resolver,
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    MediaStore.Images.Media.MIME_TYPE,
+                    MediaStore.MediaColumns.IS_PENDING
+                ),
+                selection,
+                selectionArgs
+            )
+            ?: return emptyList()
 
         val records = mutableListOf<MediaStoreImageRecord>()
         cursor.use { c ->
-            val idIdx = c.getColumnIndex(MediaStore.Images.Media._ID)
-            val nameIdx = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
-            val pathIdx = c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
-            val mimeIdx = c.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+            val idIdx = c.getColumnIndex(MediaStore.Files.FileColumns._ID)
+            val nameIdx = c.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            val pathIdx = c.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+            val mimeIdx = c.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+            val mediaTypeIdx = c.getColumnIndex(MediaStore.Files.FileColumns.MEDIA_TYPE)
             val pendingIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
             if (idIdx < 0 || nameIdx < 0 || pathIdx < 0) return emptyList()
 
@@ -254,11 +283,41 @@ class MediaExporter @Inject constructor(
                 val name = c.getString(nameIdx) ?: continue
                 val relPath = c.getString(pathIdx) ?: continue
                 val mime = if (mimeIdx >= 0) c.getString(mimeIdx) else null
+                val mediaType = if (mediaTypeIdx >= 0) {
+                    c.getInt(mediaTypeIdx)
+                } else {
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+                }
                 val isPending = pendingIdx >= 0 && c.getInt(pendingIdx) != 0
-                records.add(MediaStoreImageRecord(id, name, relPath, mime, isPending))
+                records.add(MediaStoreImageRecord(id, name, relPath, mime, isPending, mediaType))
             }
         }
         return records
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryScopedCollection(
+        resolver: ContentResolver,
+        collectionUri: Uri,
+        projection: Array<String>,
+        selection: String,
+        selectionArgs: Array<String>
+    ): android.database.Cursor? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bundleCursor = runCatching {
+                val queryArgs = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                }
+                resolver.query(collectionUri, projection, queryArgs, null)
+            }.getOrNull()
+            if (bundleCursor != null) return bundleCursor
+        }
+        return runCatching {
+            resolver.query(collectionUri, projection, selection, selectionArgs, null)
+        }.getOrNull()
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -465,6 +524,9 @@ class MediaExporter @Inject constructor(
             MediaExportOutcome.ReadPermissionRequired -> Result.failure(
                 DuplicateFileRenameException(fileName)
             )
+            MediaExportOutcome.OverwriteBlockedByProtectedFile -> Result.failure(
+                SecurityException("Existing file in protected folder cannot be overwritten: $fileName")
+            )
             is MediaExportOutcome.Failure -> Result.failure(IllegalStateException(outcome.message))
         }
     }
@@ -484,6 +546,8 @@ class MediaExporter @Inject constructor(
 
     companion object {
         const val EXPORT_ROOT_FOLDER = "Pictures/MangaTranslator"
+        private const val MEDIASTORE_EXTERNAL_VOLUME = "external"
+        private const val MEDIA_TYPE_IMAGE_COMPAT = 1
 
         fun requiredExportPermission(sdkInt: Int = Build.VERSION.SDK_INT): String {
             return when {

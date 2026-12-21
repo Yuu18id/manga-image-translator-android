@@ -95,6 +95,9 @@ fun ReaderScreen(
                 ReaderExportEvent.ReadPermissionRequired -> {
                     snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_read_permission_required))
                 }
+                ReaderExportEvent.OverwriteBlockedByProtectedFile -> {
+                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_protected_overwrite_blocked))
+                }
                 is ReaderExportEvent.Error -> {
                     snackbarHostState.showSnackbar(event.message)
                 }

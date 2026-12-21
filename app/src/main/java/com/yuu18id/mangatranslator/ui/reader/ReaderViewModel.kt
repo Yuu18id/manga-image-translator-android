@@ -31,6 +31,7 @@ sealed interface ReaderExportEvent {
     data class NeedsWriteConsent(val intentSender: IntentSender) : ReaderExportEvent
     data object ConsentDenied : ReaderExportEvent
     data object ReadPermissionRequired : ReaderExportEvent
+    data object OverwriteBlockedByProtectedFile : ReaderExportEvent
     data class Error(val message: String) : ReaderExportEvent
 }
 
@@ -204,6 +205,10 @@ class ReaderViewModel @Inject constructor(
                     MediaExportOutcome.ReadPermissionRequired -> {
                         pendingConsentRequests = null
                         _exportEvents.emit(ReaderExportEvent.ReadPermissionRequired)
+                    }
+                    MediaExportOutcome.OverwriteBlockedByProtectedFile -> {
+                        pendingConsentRequests = null
+                        _exportEvents.emit(ReaderExportEvent.OverwriteBlockedByProtectedFile)
                     }
                     is MediaExportOutcome.Failure -> {
                         pendingConsentRequests = null

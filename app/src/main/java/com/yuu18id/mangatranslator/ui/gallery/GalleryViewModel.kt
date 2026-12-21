@@ -28,6 +28,7 @@ sealed interface ExportEvent {
     data class NeedsWriteConsent(val intentSender: IntentSender) : ExportEvent
     data object ConsentDenied : ExportEvent
     data object ReadPermissionRequired : ExportEvent
+    data object OverwriteBlockedByProtectedFile : ExportEvent
     data class Error(val message: String) : ExportEvent
 }
 
@@ -115,6 +116,10 @@ class GalleryViewModel @Inject constructor(
                     MediaExportOutcome.ReadPermissionRequired -> {
                         pendingConsentExport = null
                         _exportEvents.emit(ExportEvent.ReadPermissionRequired)
+                    }
+                    MediaExportOutcome.OverwriteBlockedByProtectedFile -> {
+                        pendingConsentExport = null
+                        _exportEvents.emit(ExportEvent.OverwriteBlockedByProtectedFile)
                     }
                     is MediaExportOutcome.Failure -> {
                         pendingConsentExport = null

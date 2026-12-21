@@ -94,14 +94,16 @@ class MediaExporterTest {
                 displayName = "001.PNG",
                 relativePath = "Pictures/MangaTranslator/one piece/",
                 mimeType = "image/png",
-                isPending = false
+                isPending = false,
+                mediaType = 0
             ),
             MediaExporter.MediaStoreImageRecord(
                 id = 11L,
                 displayName = "001.png",
                 relativePath = "Pictures/MangaTranslator/One Piece",
                 mimeType = "image/png",
-                isPending = true
+                isPending = true,
+                mediaType = 1
             ),
             MediaExporter.MediaStoreImageRecord(
                 id = 12L,
