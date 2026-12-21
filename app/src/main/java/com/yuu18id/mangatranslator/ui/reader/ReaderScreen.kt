@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,6 +34,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,8 +54,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.ui.gallery.rememberMediaExportLaunchers
 import kotlinx.coroutines.launch
@@ -308,6 +314,7 @@ fun ReaderScreen(
 
                 ZoomableReaderPage(
                     imagePath = pageImagePath,
+                    isCurrentPage = isCurrentPage,
                     scale = if (isCurrentPage) scale else 1f,
                     offsetX = if (isCurrentPage) offsetX else 0f,
                     offsetY = if (isCurrentPage) offsetY else 0f,
@@ -398,6 +405,9 @@ fun ReaderScreen(
                         Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete), tint = Color.White)
                     }
                 },
+                windowInsets = WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                ),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Black.copy(alpha = 0.65f)
                 )
@@ -415,7 +425,15 @@ fun ReaderScreen(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (!showUi) Modifier.navigationBarsPadding() else Modifier)
+                    .windowInsetsPadding(
+                        if (!showUi) {
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                            )
+                        } else {
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                        }
+                    )
                     .padding(bottom = 8.dp)
             )
 
@@ -423,7 +441,9 @@ fun ReaderScreen(
                 visible = showUi && !uiState.isLoading && uiState.error == null && uiState.pages.isNotEmpty(),
                 enter = fadeIn() + scaleIn(initialScale = 0.85f),
                 exit = fadeOut() + scaleOut(targetScale = 0.85f),
-                modifier = Modifier.padding(end = 16.dp, bottom = 16.dp)
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(end = 16.dp, bottom = 16.dp)
             ) {
                 FloatingActionButton(
                     onClick = {
@@ -458,6 +478,9 @@ fun ReaderScreen(
                 exit = fadeOut() + slideOutVertically { it }
             ) {
                 BottomAppBar(
+                    windowInsets = WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                    ),
                     containerColor = Color.Black.copy(alpha = 0.65f),
                     contentColor = Color.White
                 ) {
@@ -491,11 +514,20 @@ fun ReaderScreen(
                         }
 
                         // Original Toggle Switch
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 4.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.reader_show_translated),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.White
+                                color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Switch(
@@ -512,7 +544,10 @@ fun ReaderScreen(
                             Text(
                                 text = stringResource(R.string.reader_show_original),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.White
+                                color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
 
@@ -559,6 +594,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun ZoomableReaderPage(
     imagePath: String,
+    isCurrentPage: Boolean,
     scale: Float,
     offsetX: Float,
     offsetY: Float,
@@ -566,25 +602,56 @@ private fun ZoomableReaderPage(
     onToggleUi: () -> Unit
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var imageIntrinsicSize by remember(imagePath) { mutableStateOf(Size.Zero) }
+    val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
     val latestScale by rememberUpdatedState(scale)
     val latestOffsetX by rememberUpdatedState(offsetX)
     val latestOffsetY by rememberUpdatedState(offsetY)
     val latestContainerSize by rememberUpdatedState(containerSize)
+    val latestImageSize by rememberUpdatedState(imageIntrinsicSize)
     val latestOnTransformChange by rememberUpdatedState(onTransformChange)
     val latestOnToggleUi by rememberUpdatedState(onToggleUi)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { containerSize = it }
+            .onSizeChanged { newSize ->
+                val prevSize = containerSize
+                if (prevSize != newSize) {
+                    if (prevSize.width > 0 && prevSize.height > 0 &&
+                        newSize.width > 0 && newSize.height > 0 &&
+                        latestIsCurrentPage && latestScale > 1.01f
+                    ) {
+                        val (adjScale, adjX, adjY) = adjustReaderTransformForResize(
+                            currentScale = latestScale,
+                            currentOffsetX = latestOffsetX,
+                            currentOffsetY = latestOffsetY,
+                            oldW = prevSize.width.toFloat(),
+                            oldH = prevSize.height.toFloat(),
+                            newW = newSize.width.toFloat(),
+                            newH = newSize.height.toFloat(),
+                            imageW = latestImageSize.width,
+                            imageH = latestImageSize.height
+                        )
+                        latestOnTransformChange(adjScale, adjX, adjY)
+                    }
+                    containerSize = newSize
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = {
-                        if (latestScale > 1.01f) {
-                            latestOnTransformChange(1f, 0f, 0f)
-                        } else {
-                            latestOnTransformChange(2.5f, 0f, 0f)
-                        }
+                    onDoubleTap = { tapOffset ->
+                        val cSize = latestContainerSize
+                        val iSize = latestImageSize
+                        val (nextScale, nextX, nextY) = computeReaderDoubleTapTransform(
+                            currentScale = latestScale,
+                            tapPosition = tapOffset,
+                            containerW = cSize.width.toFloat(),
+                            containerH = cSize.height.toFloat(),
+                            imageW = iSize.width,
+                            imageH = iSize.height
+                        )
+                        latestOnTransformChange(nextScale, nextX, nextY)
                     },
                     onTap = {
                         latestOnToggleUi()
@@ -610,17 +677,21 @@ private fun ZoomableReaderPage(
                             val currentScale = latestScale
                             val shouldHandle = pressedCount > 1 || isPinchActive || currentScale > 1.01f
                             if (shouldHandle) {
-                                val newScale = (currentScale * zoomChange).coerceIn(1f, 5f)
-                                if (newScale > 1.01f) {
-                                    val size = latestContainerSize
-                                    val maxX = ((size.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
-                                    val maxY = ((size.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
-                                    val newX = (latestOffsetX + panChange.x).coerceIn(-maxX, maxX)
-                                    val newY = (latestOffsetY + panChange.y).coerceIn(-maxY, maxY)
-                                    latestOnTransformChange(newScale, newX, newY)
-                                } else {
-                                    latestOnTransformChange(1f, 0f, 0f)
-                                }
+                                val cSize = latestContainerSize
+                                val iSize = latestImageSize
+                                val (nextScale, nextX, nextY) = computeReaderPinchTransform(
+                                    currentScale = currentScale,
+                                    currentOffsetX = latestOffsetX,
+                                    currentOffsetY = latestOffsetY,
+                                    zoomChange = zoomChange,
+                                    panChange = panChange,
+                                    centroid = event.calculateCentroid(useCurrent = false),
+                                    containerW = cSize.width.toFloat(),
+                                    containerH = cSize.height.toFloat(),
+                                    imageW = iSize.width,
+                                    imageH = iSize.height
+                                )
+                                latestOnTransformChange(nextScale, nextX, nextY)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }
@@ -633,6 +704,12 @@ private fun ZoomableReaderPage(
                 model = imagePath,
                 contentDescription = "Manga Page",
                 contentScale = ContentScale.Fit,
+                onSuccess = { success ->
+                    val s = success.painter.intrinsicSize
+                    if (s.width.isFinite() && s.height.isFinite() && s.width > 0f && s.height > 0f) {
+                        imageIntrinsicSize = s
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -650,4 +727,120 @@ private fun ZoomableReaderPage(
             )
         }
     }
+}
+
+internal fun computeReaderFitDimensions(
+    containerW: Float,
+    containerH: Float,
+    imageW: Float,
+    imageH: Float
+): Pair<Float, Float> {
+    if (containerW <= 0f || containerH <= 0f) return 0f to 0f
+    if (imageW <= 0f || imageH <= 0f) return containerW to containerH
+    val baseScale = min(containerW / imageW, containerH / imageH)
+    return (imageW * baseScale) to (imageH * baseScale)
+}
+
+internal fun clampReaderOffset(
+    offsetX: Float,
+    offsetY: Float,
+    scale: Float,
+    containerW: Float,
+    containerH: Float,
+    imageW: Float,
+    imageH: Float
+): Offset {
+    val (fitW, fitH) = computeReaderFitDimensions(containerW, containerH, imageW, imageH)
+    val maxX = max(0f, (fitW * scale - containerW) / 2f)
+    val maxY = max(0f, (fitH * scale - containerH) / 2f)
+    return Offset(
+        x = offsetX.coerceIn(-maxX, maxX),
+        y = offsetY.coerceIn(-maxY, maxY)
+    )
+}
+
+internal fun computeReaderPinchTransform(
+    currentScale: Float,
+    currentOffsetX: Float,
+    currentOffsetY: Float,
+    zoomChange: Float,
+    panChange: Offset,
+    centroid: Offset,
+    containerW: Float,
+    containerH: Float,
+    imageW: Float,
+    imageH: Float,
+    maxScale: Float = 5f
+): Triple<Float, Float, Float> {
+    val safeScale = currentScale.coerceAtLeast(1f)
+    val newScale = (safeScale * zoomChange).coerceIn(1f, maxScale)
+    if (newScale <= 1.01f) {
+        return Triple(1f, 0f, 0f)
+    }
+    val centerX = containerW / 2f
+    val centerY = containerH / 2f
+    val scaleFactor = newScale / safeScale
+    val unclampedX = (currentOffsetX - (centroid.x - centerX)) * scaleFactor + (centroid.x - centerX) + panChange.x
+    val unclampedY = (currentOffsetY - (centroid.y - centerY)) * scaleFactor + (centroid.y - centerY) + panChange.y
+    val clamped = clampReaderOffset(unclampedX, unclampedY, newScale, containerW, containerH, imageW, imageH)
+    return Triple(newScale, clamped.x, clamped.y)
+}
+
+internal fun computeReaderDoubleTapTransform(
+    currentScale: Float,
+    tapPosition: Offset,
+    containerW: Float,
+    containerH: Float,
+    imageW: Float,
+    imageH: Float,
+    targetZoomScale: Float = 2.5f
+): Triple<Float, Float, Float> {
+    if (currentScale > 1.01f) {
+        return Triple(1f, 0f, 0f)
+    }
+    val unclampedX = -(tapPosition.x - containerW / 2f) * (targetZoomScale - 1f)
+    val unclampedY = -(tapPosition.y - containerH / 2f) * (targetZoomScale - 1f)
+    val clamped = clampReaderOffset(unclampedX, unclampedY, targetZoomScale, containerW, containerH, imageW, imageH)
+    return Triple(targetZoomScale, clamped.x, clamped.y)
+}
+
+internal fun adjustReaderTransformForResize(
+    currentScale: Float,
+    currentOffsetX: Float,
+    currentOffsetY: Float,
+    oldW: Float,
+    oldH: Float,
+    newW: Float,
+    newH: Float,
+    imageW: Float,
+    imageH: Float,
+    maxScale: Float = 5f
+): Triple<Float, Float, Float> {
+    if (oldW <= 0f || oldH <= 0f || newW <= 0f || newH <= 0f) {
+        return Triple(currentScale, currentOffsetX, currentOffsetY)
+    }
+    if (currentScale <= 1.01f) {
+        return Triple(1f, 0f, 0f)
+    }
+    val (oldFitW, _) = computeReaderFitDimensions(oldW, oldH, imageW, imageH)
+    val (newFitW, _) = computeReaderFitDimensions(newW, newH, imageW, imageH)
+    if (oldFitW <= 0f || newFitW <= 0f) {
+        return Triple(currentScale, currentOffsetX, currentOffsetY)
+    }
+    val prevRenderedW = oldFitW * currentScale
+    val newScale = (prevRenderedW / newFitW).coerceIn(1f, maxScale)
+    if (newScale <= 1.01f) {
+        return Triple(1f, 0f, 0f)
+    }
+    val ratio = (newFitW * newScale) / prevRenderedW
+    val clamped = clampReaderOffset(
+        offsetX = currentOffsetX * ratio,
+        offsetY = currentOffsetY * ratio,
+        scale = newScale,
+        containerW = newW,
+        containerH = newH,
+        imageW = imageW,
+        imageH = imageH
+    )
+    return Triple(newScale, clamped.x, clamped.y)
 }

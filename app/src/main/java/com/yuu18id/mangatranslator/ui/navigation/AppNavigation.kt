@@ -4,9 +4,17 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Translate
@@ -15,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -27,7 +36,10 @@ import com.yuu18id.mangatranslator.ui.gallery.GalleryScreen
 import com.yuu18id.mangatranslator.ui.home.HomeScreen
 import com.yuu18id.mangatranslator.ui.reader.ReaderScreen
 import com.yuu18id.mangatranslator.ui.settings.SettingsScreen
+import com.yuu18id.mangatranslator.ui.theme.TopLevelNavChrome
+import com.yuu18id.mangatranslator.ui.theme.resolveTopLevelNavChrome
 import com.yuu18id.mangatranslator.ui.translate.TranslateScreen
+import kotlin.math.roundToInt
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
@@ -112,83 +124,119 @@ fun AppNavigation(
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (isTopLevelDestination) {
-                NavigationBar {
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Translate, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
-                        label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
-                        selected = currentRoute == Screen.Home.route,
-                        onClick = {
-                            if (currentRoute != Screen.Home.route) {
-                                val popped = navController.popBackStack(
-                                    route = Screen.Home.route,
-                                    inclusive = false,
-                                    saveState = false
-                                )
-                                if (!popped) {
-                                    navController.navigate(Screen.Home.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            inclusive = false
-                                        }
-                                        launchSingleTop = true
-                                    }
-                                }
-                            }
-                        }
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
-                        label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
-                        selected = currentRoute == Screen.Gallery.route,
-                        onClick = {
-                            if (currentRoute != Screen.Gallery.route) {
-                                navController.navigate(Screen.Gallery.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = false
-                                    }
-                                    launchSingleTop = true
-                                }
-                            }
-                        }
-                    )
+    val navigateToHome: () -> Unit = {
+        if (currentRoute != Screen.Home.route) {
+            val popped = navController.popBackStack(
+                route = Screen.Home.route,
+                inclusive = false,
+                saveState = false
+            )
+            if (!popped) {
+                navController.navigate(Screen.Home.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = false
+                    }
+                    launchSingleTop = true
                 }
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-            enterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(280)
-                ) + fadeIn(animationSpec = tween(280))
-            },
-            exitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(280)
-                ) + fadeOut(animationSpec = tween(280))
-            },
-            popEnterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(280)
-                ) + fadeIn(animationSpec = tween(280))
-            },
-            popExitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(280)
-                ) + fadeOut(animationSpec = tween(280))
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-        ) {
+    }
+
+    val navigateToGallery: () -> Unit = {
+        if (currentRoute != Screen.Gallery.route) {
+            navController.navigate(Screen.Gallery.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = false
+                }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val navChrome = resolveTopLevelNavChrome(
+            widthDp = maxWidth.value.roundToInt(),
+            heightDp = maxHeight.value.roundToInt()
+        )
+
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (isTopLevelDestination && navChrome == TopLevelNavChrome.BOTTOM_BAR) {
+                    NavigationBar {
+                        NavigationBarItem(
+                            icon = { Icon(Icons.Default.Translate, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
+                            label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
+                            selected = currentRoute == Screen.Home.route,
+                            onClick = navigateToHome
+                        )
+                        NavigationBarItem(
+                            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
+                            label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
+                            selected = currentRoute == Screen.Gallery.route,
+                            onClick = navigateToGallery
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isTopLevelDestination && navChrome == TopLevelNavChrome.NAVIGATION_RAIL) {
+                    NavigationRail(
+                        windowInsets = WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Vertical + WindowInsetsSides.Start
+                        ),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        NavigationRailItem(
+                            icon = { Icon(Icons.Default.Translate, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
+                            label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
+                            selected = currentRoute == Screen.Home.route,
+                            onClick = navigateToHome
+                        )
+                        NavigationRailItem(
+                            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
+                            label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
+                            selected = currentRoute == Screen.Gallery.route,
+                            onClick = navigateToGallery
+                        )
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    enterTransition = {
+                        slideIntoContainer(
+                            AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(280)
+                        ) + fadeIn(animationSpec = tween(280))
+                    },
+                    exitTransition = {
+                        slideOutOfContainer(
+                            AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(280)
+                        ) + fadeOut(animationSpec = tween(280))
+                    },
+                    popEnterTransition = {
+                        slideIntoContainer(
+                            AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(280)
+                        ) + fadeIn(animationSpec = tween(280))
+                    },
+                    popExitTransition = {
+                        slideOutOfContainer(
+                            AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(280)
+                        ) + fadeOut(animationSpec = tween(280))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(bottom = innerPadding.calculateBottomPadding())
+                ) {
             composable(Screen.Home.route) {
                 HomeScreen(
                     onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
@@ -268,6 +316,8 @@ fun AppNavigation(
                 SettingsScreen(
                     onNavigateBack = { navController.popBackStack() }
                 )
+            }
+        }
             }
         }
     }

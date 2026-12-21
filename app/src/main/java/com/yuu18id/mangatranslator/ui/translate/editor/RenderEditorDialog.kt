@@ -69,6 +69,9 @@ import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
+import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
+import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -396,125 +399,20 @@ fun RenderEditorDialog(
         isEditingTextContent = false
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Scaffold(
-            topBar = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = stringResource(
-                                    if (isInpaintMode) R.string.typeset_action_inpaint_mode
-                                    else R.string.typeset_title
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(
-                                enabled = !isApplyingInpaint,
-                                onClick = { handleBackNavigation() }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.action_back)
-                                )
-                            }
-                        },
-                        actions = {
-                            if (originalBitmap != null) {
-                                IconButton(
-                                    onClick = { showOriginalImage = !showOriginalImage }
-                                ) {
-                                    Icon(
-                                        imageVector = if (showOriginalImage) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        contentDescription = if (showOriginalImage) stringResource(R.string.typeset_show_translated) else stringResource(R.string.typeset_show_original),
-                                        tint = if (showOriginalImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+        val paneMode = resolveWorkspacePaneMode(
+            widthDp = maxWidth.value.roundToInt(),
+            heightDp = maxHeight.value.roundToInt()
+        )
+        val stackedBottomMaxHeight = (maxHeight * 0.48f).coerceAtLeast(180.dp)
+        val sidePanelWidth = (maxWidth * 0.40f).coerceIn(270.dp, 360.dp)
 
-                            if (!isInpaintMode) {
-                                IconButton(
-                                    enabled = hasBlockChanges,
-                                    onClick = { showResetBlocksDialog = true }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = stringResource(R.string.action_reset)
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    )
-
-                    AnimatedVisibility(
-                        visible = !isInpaintMode && !isEyedropperActive && paintSourceBlock == null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        EditorToolStrip(
-                            isAddBoxMode = isAddBoxMode,
-                            canEnterInpaintMode = canEnterInpaintMode,
-                            hasSelection = selectedBlock != null,
-                            enabled = !isApplyingInpaint,
-                            onToggleAddBox = {
-                                val next = !isAddBoxMode
-                                isAddBoxMode = next
-                                if (next) {
-                                    isInpaintMode = false
-                                    selectedBlockId = null
-                                    isEyedropperActive = false
-                                    eyedropperSampledColor = null
-                                    showColorPicker = false
-                                    paintSourceBlockId = null
-                                }
-                            },
-                            onEnterInpaint = {
-                                isInpaintMode = true
-                                inpaintErrorMessage = null
-                                selectedBlockId = null
-                                isAddBoxMode = false
-                                isEyedropperActive = false
-                                eyedropperSampledColor = null
-                                showColorPicker = false
-                                paintSourceBlockId = null
-                                if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
-                                    inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
-                                }
-                            },
-                            onOpenPresets = { showPresetsSheet = true },
-                            onDeleteSelected = {
-                                val deletedId = selectedBlockId
-                                blocks = blocks.filter { it.id != deletedId }
-                                if (paintSourceBlockId == deletedId) {
-                                    paintSourceBlockId = null
-                                    paintAppliedCount = 0
-                                    paintUndoStack.clear()
-                                    lastPaintedBlockId = null
-                                }
-                                selectedBlockId = null
-                                pendingNewBlockId = null
-                                isAddBoxMode = false
-                            }
-                        )
-                    }
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (isEyedropperActive) {
+        val editorControlPanel: @Composable () -> Unit = {
+            if (isEyedropperActive) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1146,150 +1044,181 @@ fun RenderEditorDialog(
 
                                         TypesetInspectorTab.STYLE -> {
                                             // Style Row A: Text Color + Eyedropper, Background Fill & Outline Toggle + Color
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = MaterialTheme.colorScheme.surface,
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                    modifier = Modifier.weight(1.10f)
-                                                ) {
-                                                    val effectiveColorInt = selectedBlock.getEffectiveTextColor()
-                                                    val isCustomColor = selectedBlock.customTextColor != null
+                                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                                val wrapStyleRowA = maxWidth < 310.dp
 
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .heightIn(min = 36.dp)
-                                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                val textColorPill: @Composable (Modifier) -> Unit = { pillMod ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                        modifier = pillMod
                                                     ) {
+                                                        val effectiveColorInt = selectedBlock.getEffectiveTextColor()
+                                                        val isCustomColor = selectedBlock.customTextColor != null
+
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 36.dp)
+                                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.Center,
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .clickable {
+                                                                        colorEditTarget = ColorEditTarget.TEXT
+                                                                        showColorPicker = true
+                                                                    }
+                                                                    .padding(horizontal = 5.dp, vertical = 6.dp)
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(14.dp)
+                                                                        .background(Color(effectiveColorInt), CircleShape)
+                                                                        .border(
+                                                                            width = 1.dp,
+                                                                            color = MaterialTheme.colorScheme.outline,
+                                                                            shape = CircleShape
+                                                                        )
+                                                                )
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = stringResource(R.string.typeset_color_text_short),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+
+                                                            VerticalDivider(
+                                                                modifier = Modifier.height(18.dp),
+                                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                            )
+
+                                                            IconButton(
+                                                                onClick = {
+                                                                    eyedropperTarget = ColorEditTarget.TEXT
+                                                                    eyedropperSampledColor = null
+                                                                    isEyedropperActive = true
+                                                                    showColorPicker = false
+                                                                },
+                                                                modifier = Modifier.size(30.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Colorize,
+                                                                    contentDescription = stringResource(R.string.typeset_color_pick_from_image),
+                                                                    tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                val bgFillPill: @Composable (Modifier) -> Unit = { pillMod ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                        modifier = pillMod
+                                                    ) {
+                                                        val bgColorInt = selectedBlock.customBgColor
                                                         Row(
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.Center,
                                                             modifier = Modifier
-                                                                .weight(1f)
-                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 36.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
                                                                 .clickable {
-                                                                    colorEditTarget = ColorEditTarget.TEXT
+                                                                    colorEditTarget = ColorEditTarget.BACKGROUND
                                                                     showColorPicker = true
                                                                 }
                                                                 .padding(horizontal = 5.dp, vertical = 6.dp)
                                                         ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(14.dp)
-                                                                    .background(Color(effectiveColorInt), CircleShape)
-                                                                    .border(
-                                                                        width = 1.dp,
-                                                                        color = MaterialTheme.colorScheme.outline,
-                                                                        shape = CircleShape
-                                                                    )
-                                                            )
+                                                            if (bgColorInt != null) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(14.dp)
+                                                                        .background(Color(bgColorInt), CircleShape)
+                                                                        .border(
+                                                                            width = 1.dp,
+                                                                            color = MaterialTheme.colorScheme.outline,
+                                                                            shape = CircleShape
+                                                                        )
+                                                                )
+                                                            } else {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.FormatColorReset,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
                                                             Spacer(modifier = Modifier.width(4.dp))
                                                             Text(
-                                                                text = stringResource(R.string.typeset_color_text_short),
+                                                                text = stringResource(R.string.typeset_bg_fill_short),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 maxLines = 1,
                                                                 softWrap = false,
                                                                 overflow = TextOverflow.Ellipsis,
-                                                                color = if (isCustomColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-
-                                                        VerticalDivider(
-                                                            modifier = Modifier.height(18.dp),
-                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                                        )
-
-                                                        IconButton(
-                                                            onClick = {
-                                                                eyedropperTarget = ColorEditTarget.TEXT
-                                                                eyedropperSampledColor = null
-                                                                isEyedropperActive = true
-                                                                showColorPicker = false
-                                                            },
-                                                            modifier = Modifier.size(30.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Colorize,
-                                                                contentDescription = stringResource(R.string.typeset_color_pick_from_image),
-                                                                tint = if (isEyedropperActive && eyedropperTarget == ColorEditTarget.TEXT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(16.dp)
+                                                                color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
                                                         }
                                                     }
                                                 }
 
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = MaterialTheme.colorScheme.surface,
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                    modifier = Modifier.weight(0.74f)
-                                                ) {
-                                                    val bgColorInt = selectedBlock.customBgColor
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.Center,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .heightIn(min = 36.dp)
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .clickable {
-                                                                colorEditTarget = ColorEditTarget.BACKGROUND
-                                                                showColorPicker = true
-                                                            }
-                                                            .padding(horizontal = 5.dp, vertical = 6.dp)
+                                                val outlinePill: @Composable (Modifier) -> Unit = { pillMod ->
+                                                    OutlineTogglePill(
+                                                        isEnabled = selectedBlock.isOutlineEnabled,
+                                                        effectiveOutlineColor = selectedBlock.getEffectiveStrokeColor(),
+                                                        hasCustomColor = selectedBlock.customOutlineColor != null,
+                                                        onToggle = {
+                                                            applySelectedEdit { copy(isOutlineEnabled = !selectedBlock.isOutlineEnabled) }
+                                                        },
+                                                        onPickColor = {
+                                                            colorEditTarget = ColorEditTarget.OUTLINE
+                                                            showColorPicker = true
+                                                        },
+                                                        modifier = pillMod
+                                                    )
+                                                }
+
+                                                if (wrapStyleRowA) {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
-                                                        if (bgColorInt != null) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(14.dp)
-                                                                    .background(Color(bgColorInt), CircleShape)
-                                                                    .border(
-                                                                        width = 1.dp,
-                                                                        color = MaterialTheme.colorScheme.outline,
-                                                                        shape = CircleShape
-                                                                    )
-                                                            )
-                                                        } else {
-                                                            Icon(
-                                                                imageVector = Icons.Default.FormatColorReset,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(15.dp)
-                                                            )
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            textColorPill(Modifier.weight(1.15f))
+                                                            bgFillPill(Modifier.weight(0.85f))
                                                         }
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text(
-                                                            text = stringResource(R.string.typeset_bg_fill_short),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            color = if (bgColorInt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
+                                                        outlinePill(Modifier.fillMaxWidth())
+                                                    }
+                                                } else {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        textColorPill(Modifier.weight(1.10f))
+                                                        bgFillPill(Modifier.weight(0.74f))
+                                                        outlinePill(Modifier.weight(1.16f))
                                                     }
                                                 }
-
-                                                OutlineTogglePill(
-                                                    isEnabled = selectedBlock.isOutlineEnabled,
-                                                    effectiveOutlineColor = selectedBlock.getEffectiveStrokeColor(),
-                                                    hasCustomColor = selectedBlock.customOutlineColor != null,
-                                                    onToggle = {
-                                                        applySelectedEdit { copy(isOutlineEnabled = !selectedBlock.isOutlineEnabled) }
-                                                    },
-                                                    onPickColor = {
-                                                        colorEditTarget = ColorEditTarget.OUTLINE
-                                                        showColorPicker = true
-                                                    },
-                                                    modifier = Modifier.weight(1.16f)
-                                                )
                                             }
 
                                             // Style Row B: Outline Size Slider
@@ -1443,20 +1372,153 @@ fun RenderEditorDialog(
                             Text(
                                 text = stringResource(R.string.typeset_save_apply, blocks.size),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
         }
+
+        Scaffold(
+            topBar = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = stringResource(
+                                    if (isInpaintMode) R.string.typeset_action_inpaint_mode
+                                    else R.string.typeset_title
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                enabled = !isApplyingInpaint,
+                                onClick = { handleBackNavigation() }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back)
+                                )
+                            }
+                        },
+                        actions = {
+                            if (originalBitmap != null) {
+                                IconButton(
+                                    onClick = { showOriginalImage = !showOriginalImage }
+                                ) {
+                                    Icon(
+                                        imageVector = if (showOriginalImage) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (showOriginalImage) stringResource(R.string.typeset_show_translated) else stringResource(R.string.typeset_show_original),
+                                        tint = if (showOriginalImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (!isInpaintMode) {
+                                IconButton(
+                                    enabled = hasBlockChanges,
+                                    onClick = { showResetBlocksDialog = true }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.action_reset)
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+
+                    AnimatedVisibility(
+                        visible = !isInpaintMode && !isEyedropperActive && paintSourceBlock == null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        EditorToolStrip(
+                            isAddBoxMode = isAddBoxMode,
+                            canEnterInpaintMode = canEnterInpaintMode,
+                            hasSelection = selectedBlock != null,
+                            enabled = !isApplyingInpaint,
+                            onToggleAddBox = {
+                                val next = !isAddBoxMode
+                                isAddBoxMode = next
+                                if (next) {
+                                    isInpaintMode = false
+                                    selectedBlockId = null
+                                    isEyedropperActive = false
+                                    eyedropperSampledColor = null
+                                    showColorPicker = false
+                                    paintSourceBlockId = null
+                                }
+                            },
+                            onEnterInpaint = {
+                                isInpaintMode = true
+                                inpaintErrorMessage = null
+                                selectedBlockId = null
+                                isAddBoxMode = false
+                                isEyedropperActive = false
+                                eyedropperSampledColor = null
+                                showColorPicker = false
+                                paintSourceBlockId = null
+                                if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
+                                    inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
+                                }
+                            },
+                            onOpenPresets = { showPresetsSheet = true },
+                            onDeleteSelected = {
+                                val deletedId = selectedBlockId
+                                blocks = blocks.filter { it.id != deletedId }
+                                if (paintSourceBlockId == deletedId) {
+                                    paintSourceBlockId = null
+                                    paintAppliedCount = 0
+                                    paintUndoStack.clear()
+                                    lastPaintedBlockId = null
+                                }
+                                selectedBlockId = null
+                                pendingNewBlockId = null
+                                isAddBoxMode = false
+                            }
+                        )
+                    }
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (paneMode == WorkspacePaneMode.STACKED) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = stackedBottomMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        editorControlPanel()
+                    }
+                }
+            }
         ) { paddingValues ->
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
+                    .consumeWindowInsets(paddingValues)
             ) {
-                RenderEditorCanvas(
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    RenderEditorCanvas(
                     inpaintedBitmap = workingInpaintedUi,
                     originalBitmap = originalBitmap,
                     showOriginal = showOriginalImage,
@@ -1562,6 +1624,32 @@ fun RenderEditorDialog(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        }
+                    }
+                }
+                }
+
+                if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Surface(
+                        modifier = Modifier
+                            .width(sidePanelWidth)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.End
+                                )
+                            )
+                            .imePadding(),
+                        tonalElevation = 4.dp,
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            editorControlPanel()
                         }
                     }
                 }
@@ -2384,7 +2472,7 @@ internal fun FontFamilyDropdown(
             onDismissRequest = { expanded = false },
             modifier = Modifier
                 .widthIn(min = 210.dp)
-                .heightIn(max = 360.dp)
+                .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.50f, minDp = 160, maxDp = 360))
         ) {
             CustomFontFamily.entries.forEach { family ->
                 val isSelected = selectedImportedFontId == null && family == selectedFontFamily
@@ -3034,70 +3122,28 @@ private fun InpaintModeBottomPanel(
             }
 
             // Row 1: Operation mode (AI Clean / Restore), Brush/Eraser toggle, and Text Overlay cycle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val isClean = operation == InpaintOperation.AI_CLEAN
-                        Surface(
-                            onClick = { if (canUseAiClean && !isApplying) onSelectOperation(InpaintOperation.AI_CLEAN) },
-                            enabled = canUseAiClean && !isApplying,
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isClean) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoFixHigh,
-                                    contentDescription = null,
-                                    tint = when {
-                                        !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                        isClean -> MaterialTheme.colorScheme.onErrorContainer
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.typeset_inpaint_tool_clean),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isClean) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = when {
-                                        !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                        isClean -> MaterialTheme.colorScheme.onErrorContainer
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                        }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackInpaintRow1 = maxWidth < 340.dp
 
-                        if (canUseRestore) {
-                            val isRestore = operation == InpaintOperation.RESTORE_ORIGINAL
+                val operationSwitcher: @Composable (Modifier) -> Unit = { switcherMod ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = switcherMod
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val isClean = operation == InpaintOperation.AI_CLEAN
                             Surface(
-                                onClick = { if (!isApplying) onSelectOperation(InpaintOperation.RESTORE_ORIGINAL) },
-                                enabled = !isApplying,
+                                onClick = { if (canUseAiClean && !isApplying) onSelectOperation(InpaintOperation.AI_CLEAN) },
+                                enabled = canUseAiClean && !isApplying,
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isRestore) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                color = if (isClean) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Row(
@@ -3106,96 +3152,173 @@ private fun InpaintModeBottomPanel(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Restore,
+                                        imageVector = Icons.Default.AutoFixHigh,
                                         contentDescription = null,
-                                        tint = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = when {
+                                            !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            isClean -> MaterialTheme.colorScheme.onErrorContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = stringResource(R.string.typeset_inpaint_tool_restore),
+                                        text = stringResource(R.string.typeset_inpaint_tool_clean),
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (isRestore) FontWeight.Bold else FontWeight.Medium,
+                                        fontWeight = if (isClean) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
-                                        color = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = when {
+                                            !canUseAiClean -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            isClean -> MaterialTheme.colorScheme.onErrorContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
+                                }
+                            }
+
+                            if (canUseRestore) {
+                                val isRestore = operation == InpaintOperation.RESTORE_ORIGINAL
+                                Surface(
+                                    onClick = { if (!isApplying) onSelectOperation(InpaintOperation.RESTORE_ORIGINAL) },
+                                    enabled = !isApplying,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isRestore) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Restore,
+                                            contentDescription = null,
+                                            tint = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.typeset_inpaint_tool_restore),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isRestore) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = if (isRestore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Brush / Mask Eraser toggle pill
-                Surface(
-                    onClick = { if (!isApplying) onToggleEraser(!isEraser) },
-                    enabled = !isApplying,
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isEraser) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val eraserTogglePill: @Composable (Modifier) -> Unit = { pillMod ->
+                    Surface(
+                        onClick = { if (!isApplying) onToggleEraser(!isEraser) },
+                        enabled = !isApplying,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isEraser) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = pillMod
                     ) {
-                        Icon(
-                            imageVector = if (isEraser) Icons.Default.AutoFixOff else Icons.Default.Brush,
-                            contentDescription = stringResource(R.string.typeset_inpaint_tool_eraser),
-                            tint = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = stringResource(if (isEraser) R.string.typeset_inpaint_tool_eraser else R.string.typeset_inpaint_tool_brush),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isEraser) Icons.Default.AutoFixOff else Icons.Default.Brush,
+                                contentDescription = stringResource(R.string.typeset_inpaint_tool_eraser),
+                                tint = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(if (isEraser) R.string.typeset_inpaint_tool_eraser else R.string.typeset_inpaint_tool_brush),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
-                // Translated Text Visibility Cycle (Dim -> Hide -> Show)
-                Surface(
-                    onClick = onCycleTextOverlay,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val overlayCyclePill: @Composable (Modifier) -> Unit = { pillMod ->
+                    Surface(
+                        onClick = onCycleTextOverlay,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = pillMod
                     ) {
-                        Icon(
-                            imageVector = when (textOverlayMode) {
-                                InpaintTextOverlayMode.HIDDEN -> Icons.Default.LayersClear
-                                InpaintTextOverlayMode.DIMMED -> Icons.Default.Opacity
-                                InpaintTextOverlayMode.FULL -> Icons.Default.TextFields
-                            },
-                            contentDescription = stringResource(R.string.typeset_inpaint_text_overlay),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = stringResource(
-                                when (textOverlayMode) {
-                                    InpaintTextOverlayMode.DIMMED -> R.string.typeset_inpaint_text_dim
-                                    InpaintTextOverlayMode.HIDDEN -> R.string.typeset_inpaint_text_hide
-                                    InpaintTextOverlayMode.FULL -> R.string.typeset_inpaint_text_show
-                                }
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = when (textOverlayMode) {
+                                    InpaintTextOverlayMode.HIDDEN -> Icons.Default.LayersClear
+                                    InpaintTextOverlayMode.DIMMED -> Icons.Default.Opacity
+                                    InpaintTextOverlayMode.FULL -> Icons.Default.TextFields
+                                },
+                                contentDescription = stringResource(R.string.typeset_inpaint_text_overlay),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(
+                                    when (textOverlayMode) {
+                                        InpaintTextOverlayMode.DIMMED -> R.string.typeset_inpaint_text_dim
+                                        InpaintTextOverlayMode.HIDDEN -> R.string.typeset_inpaint_text_hide
+                                        InpaintTextOverlayMode.FULL -> R.string.typeset_inpaint_text_show
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (stackInpaintRow1) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        operationSwitcher(Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            eraserTogglePill(Modifier.weight(1f))
+                            overlayCyclePill(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        operationSwitcher(Modifier.weight(1f))
+                        eraserTogglePill(Modifier)
+                        overlayCyclePill(Modifier)
                     }
                 }
             }
@@ -3248,93 +3371,122 @@ private fun InpaintModeBottomPanel(
             }
 
             // Row 3: Undo, Redo, Clear, Done & Primary Apply CTA
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = onUndo,
-                        enabled = canUndo,
-                        modifier = Modifier.size(36.dp)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val wrapActionRow = maxWidth < 330.dp
+
+                val historyToolsRow: @Composable () -> Unit = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = stringResource(R.string.typeset_inpaint_undo)
-                        )
-                    }
-                    IconButton(
-                        onClick = onRedo,
-                        enabled = canRedo,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = stringResource(R.string.typeset_inpaint_redo)
-                        )
-                    }
-                    TextButton(
-                        onClick = onClearStaged,
-                        enabled = hasAnyStagedStrokes && !isApplying,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.typeset_inpaint_clear),
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = canUndo,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = stringResource(R.string.typeset_inpaint_undo)
+                            )
+                        }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = canRedo,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = stringResource(R.string.typeset_inpaint_redo)
+                            )
+                        }
+                        TextButton(
+                            onClick = onClearStaged,
+                            enabled = hasAnyStagedStrokes && !isApplying,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.typeset_inpaint_clear),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDoneMode,
-                        enabled = !isApplying,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                val applyActionsRow: @Composable (Boolean) -> Unit = { fillWidth ->
+                    Row(
+                        modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.typeset_inpaint_done),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-
-                    val canApply = hasStagedPaintStrokes && !isApplying &&
-                        (operation != InpaintOperation.AI_CLEAN || canUseAiClean)
-                    Button(
-                        onClick = onApply,
-                        enabled = canApply,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        if (isApplying) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                        OutlinedButton(
+                            onClick = onDoneMode,
+                            enabled = !isApplying,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = if (fillWidth) Modifier.weight(1f) else Modifier
+                        ) {
+                            Text(
+                                text = stringResource(R.string.typeset_inpaint_done),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(
-                                if (operation == InpaintOperation.AI_CLEAN) R.string.typeset_inpaint_apply_clean
-                                else R.string.typeset_inpaint_apply_restore
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+
+                        val canApply = hasStagedPaintStrokes && !isApplying &&
+                            (operation != InpaintOperation.AI_CLEAN || canUseAiClean)
+                        Button(
+                            onClick = onApply,
+                            enabled = canApply,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = if (fillWidth) Modifier.weight(1.3f) else Modifier
+                        ) {
+                            if (isApplying) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (operation == InpaintOperation.AI_CLEAN) R.string.typeset_inpaint_apply_clean
+                                    else R.string.typeset_inpaint_apply_restore
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (wrapActionRow) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        historyToolsRow()
+                        applyActionsRow(true)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        historyToolsRow()
+                        applyActionsRow(false)
                     }
                 }
             }
@@ -3364,36 +3516,43 @@ private fun EditorToolStrip(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                EditorToolPill(
-                    icon = if (isAddBoxMode) Icons.Default.Check else Icons.Default.AddBox,
-                    label = stringResource(R.string.typeset_tool_add_box_short),
-                    selected = isAddBoxMode,
-                    enabled = enabled,
-                    onClick = onToggleAddBox
-                )
-
-                if (canEnterInpaintMode) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     EditorToolPill(
-                        icon = Icons.Default.Brush,
-                        label = stringResource(R.string.typeset_tool_inpaint_short),
+                        icon = if (isAddBoxMode) Icons.Default.Check else Icons.Default.AddBox,
+                        label = stringResource(R.string.typeset_tool_add_box_short),
+                        selected = isAddBoxMode,
+                        enabled = enabled,
+                        onClick = onToggleAddBox
+                    )
+
+                    if (canEnterInpaintMode) {
+                        EditorToolPill(
+                            icon = Icons.Default.Brush,
+                            label = stringResource(R.string.typeset_tool_inpaint_short),
+                            selected = false,
+                            enabled = enabled,
+                            onClick = onEnterInpaint
+                        )
+                    }
+
+                    EditorToolPill(
+                        icon = Icons.Default.Style,
+                        label = stringResource(R.string.typeset_tool_presets_short),
                         selected = false,
                         enabled = enabled,
-                        onClick = onEnterInpaint
+                        onClick = onOpenPresets
                     )
                 }
 
-                EditorToolPill(
-                    icon = Icons.Default.Style,
-                    label = stringResource(R.string.typeset_tool_presets_short),
-                    selected = false,
-                    enabled = enabled,
-                    onClick = onOpenPresets
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 AnimatedVisibility(
                     visible = hasSelection,

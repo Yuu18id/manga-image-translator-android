@@ -43,11 +43,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
+import com.yuu18id.mangatranslator.ui.theme.resolveCenteredHorizontalPaddingDp
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal fun formatCompactHistoryDate(
     timestampMs: Long,
@@ -268,7 +270,9 @@ fun GalleryScreen(
                         Text(
                             text = stringResource(R.string.gallery_selected_count, selectedKeys.size),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
@@ -329,7 +333,9 @@ fun GalleryScreen(
                         Text(
                             text = stringResource(R.string.gallery_title),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
@@ -417,18 +423,25 @@ fun GalleryScreen(
                 }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 16.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val horizontalPad = resolveCenteredHorizontalPaddingDp(
+                    containerWidthDp = maxWidth.value.roundToInt(),
+                    maxContentWidthDp = 1200,
+                    minEdgePaddingDp = 12
+                ).dp
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 152.dp),
+                    contentPadding = PaddingValues(
+                        start = horizontalPad,
+                        end = horizontalPad,
+                        top = innerPadding.calculateTopPadding() + 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 16.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 items(
                     items = items,
                     key = { it.key }
@@ -485,6 +498,7 @@ fun GalleryScreen(
                         }
                     )
                 }
+            }
             }
         }
     }

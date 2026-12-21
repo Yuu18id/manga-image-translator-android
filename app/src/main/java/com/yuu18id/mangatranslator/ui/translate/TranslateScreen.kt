@@ -8,8 +8,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -39,6 +41,10 @@ import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
+import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +119,14 @@ fun TranslateScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val paneMode = resolveWorkspacePaneMode(
+            widthDp = maxWidth.value.roundToInt(),
+            heightDp = maxHeight.value.roundToInt()
+        )
+        val isShortStacked = paneMode == WorkspacePaneMode.STACKED && maxHeight < 620.dp
+        val stackedControlsMaxHeight = (maxHeight * 0.52f).coerceAtLeast(180.dp)
+
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -177,26 +190,7 @@ fun TranslateScreen(
                 )
             }
         ) { paddingValues ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // 1. Interactive Preview Area with Toggle Original & Zoom
-                TranslateImageViewer(
-                    originalImage = uiState.originalImage,
-                    translatedImage = uiState.translatedImage,
-                    showOriginal = uiState.showOriginal,
-                    onToggleOriginal = viewModel::toggleShowOriginal,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-
-                // 2. Language & Engine Selection Bar (Clean Symmetrical Card + Review Detection Toggle when starting fresh)
+            val controlsContent: @Composable () -> Unit = {
                 LanguageEngineSelectorBar(
                     targetLang = uiState.targetLang,
                     translatorType = uiState.translatorType,
@@ -208,7 +202,6 @@ fun TranslateScreen(
                     onToggleReviewMode = viewModel::toggleReviewMode
                 )
 
-                // 3. Progress Card or Single In-App Error Banner
                 if (progressState.isTranslating) {
                     TranslationProgressCard(
                         stage = progressState.currentStage,
@@ -223,7 +216,6 @@ fun TranslateScreen(
                     )
                 }
 
-                // 4. Primary Action Controls
                 TranslateActionButtons(
                     isTranslating = progressState.isTranslating,
                     isReviewModeEnabled = uiState.isReviewModeEnabled,
@@ -235,6 +227,73 @@ fun TranslateScreen(
                     onFastRetranslate = { viewModel.retranslateTextOnly() },
                     onOpenRenderEditor = viewModel::openRenderEditor
                 )
+            }
+
+            if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TranslateImageViewer(
+                        originalImage = uiState.originalImage,
+                        translatedImage = uiState.translatedImage,
+                        showOriginal = uiState.showOriginal,
+                        onToggleOriginal = viewModel::toggleShowOriginal,
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .fillMaxHeight()
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        controlsContent()
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TranslateImageViewer(
+                        originalImage = uiState.originalImage,
+                        translatedImage = uiState.translatedImage,
+                        showOriginal = uiState.showOriginal,
+                        onToggleOriginal = viewModel::toggleShowOriginal,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isShortStacked) {
+                                    Modifier
+                                        .heightIn(max = stackedControlsMaxHeight)
+                                        .verticalScroll(rememberScrollState())
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        controlsContent()
+                    }
+                }
             }
         }
 
@@ -407,84 +466,109 @@ fun LanguageEngineSelectorBar(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                // Target Language Picker Pill
-                Surface(
-                    onClick = { if (!isTranslating) showTargetLangSheet = true },
-                    enabled = !isTranslating,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                val stackPills = maxWidth < 270.dp
+
+                val targetLangPill: @Composable (Modifier) -> Unit = { pillModifier ->
+                    Surface(
+                        onClick = { if (!isTranslating) showTargetLangSheet = true },
+                        enabled = !isTranslating,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = pillModifier
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.translate_target_lang),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = targetLang.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.translate_target_lang),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = targetLang.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 
-                // Engine Picker Pill
-                Surface(
-                    onClick = { if (!isTranslating) showEngineSheet = true },
-                    enabled = !isTranslating,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                val enginePill: @Composable (Modifier) -> Unit = { pillModifier ->
+                    Surface(
+                        onClick = { if (!isTranslating) showEngineSheet = true },
+                        enabled = !isTranslating,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = pillModifier
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.translate_engine),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = translatorType.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.translate_engine),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = translatorType.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+                }
+
+                if (stackPills) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        targetLangPill(Modifier.fillMaxWidth())
+                        enginePill(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        targetLangPill(Modifier.weight(1f))
+                        enginePill(Modifier.weight(1f))
                     }
                 }
             }
@@ -512,7 +596,10 @@ fun LanguageEngineSelectorBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     ) {
                         Icon(
                             imageVector = if (isReviewModeEnabled) Icons.Default.HighlightAlt else Icons.Default.CropFree,
@@ -524,7 +611,9 @@ fun LanguageEngineSelectorBar(
                             text = stringResource(R.string.translate_review_mode),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (isReviewModeEnabled) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isReviewModeEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            color = if (isReviewModeEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Switch(
@@ -592,8 +681,10 @@ fun LanguageSelectionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
@@ -615,7 +706,7 @@ fun LanguageSelectionSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 350.dp),
+                    .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.45f, minDp = 120, maxDp = 360)),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(filteredLanguages) { lang ->
@@ -920,61 +1011,76 @@ fun TranslateActionButtons(
             }
         } else {
             // Post-translation Action Bar: Re-translate Text (Primary) & Edit Text & Bubbles (Secondary)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Primary: Re-translate Text with current engine/language
-                Button(
-                    onClick = {
-                        if (canFastRetranslate) {
-                            onFastRetranslate()
-                        } else {
-                            onTranslate()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1.2f)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Autorenew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.translate_retranslate_text),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackActionButtons = maxWidth < 290.dp
+
+                val retranslateButton: @Composable (Modifier) -> Unit = { btnMod ->
+                    Button(
+                        onClick = {
+                            if (canFastRetranslate) {
+                                onFastRetranslate()
+                            } else {
+                                onTranslate()
+                            }
+                        },
+                        modifier = btnMod.height(50.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Autorenew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.translate_retranslate_text),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                // Secondary: Edit Text & Bubbles (Balloons, font size, styling, alignment)
-                FilledTonalButton(
-                    onClick = onOpenRenderEditor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EditNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.translate_edit_typeset),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                val editTypesetButton: @Composable (Modifier) -> Unit = { btnMod ->
+                    FilledTonalButton(
+                        onClick = onOpenRenderEditor,
+                        modifier = btnMod.height(50.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EditNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.translate_edit_typeset),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (stackActionButtons) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        retranslateButton(Modifier.fillMaxWidth())
+                        editTypesetButton(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        retranslateButton(Modifier.weight(1.2f))
+                        editTypesetButton(Modifier.weight(1f))
+                    }
                 }
             }
         }

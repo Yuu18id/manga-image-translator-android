@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,6 +173,7 @@ fun DynamicModelSelector(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -233,10 +235,12 @@ fun DynamicModelSelector(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                val listMaxHeight = adaptiveSheetListMaxHeight(fraction = 0.46f, minDp = 110, maxDp = 400)
+                val listMinHeight = 110.dp.coerceAtMost(listMaxHeight)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 400.dp)
+                        .heightIn(min = listMinHeight, max = listMaxHeight)
                 ) {
                     if (availableModels.isEmpty()) {
                         Column(

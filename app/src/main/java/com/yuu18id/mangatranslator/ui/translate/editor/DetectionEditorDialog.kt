@@ -5,8 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -22,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -44,11 +48,149 @@ fun DetectionEditorDialog(
     var isAddBoxMode by remember { mutableStateOf(false) }
     var nextBoxId by remember(initialDetections) { mutableIntStateOf(initialDetections.size + 1) }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val paneMode = resolveWorkspacePaneMode(
+            widthDp = maxWidth.value.roundToInt(),
+            heightDp = maxHeight.value.roundToInt()
+        )
+        val stackedBottomMaxHeight = (maxHeight * 0.46f).coerceAtLeast(140.dp)
+        val sidePanelWidth = (maxWidth * 0.36f).coerceIn(250.dp, 330.dp)
+
+        val detectionControlsContent: @Composable () -> Unit = {
+            AnimatedVisibility(
+                visible = selectedBoxId != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .background(Color(0xFFFFC107), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "#$selectedBoxId",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.Black
+                            )
+                        }
+                        val selectedBox = boxes.find { it.id == selectedBoxId }
+                        val displayAngle = selectedBox?.effectiveAngleDegrees() ?: 0f
+                        Text(
+                            text = stringResource(R.string.editor_selected_bubble),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (selectedBox != null && abs(displayAngle) >= 0.5f) {
+                            Surface(
+                                onClick = {
+                                    val reset = selectedBox.resetRotation(
+                                        boundW = imageBitmap.width.toFloat(),
+                                        boundH = imageBitmap.height.toFloat()
+                                    )
+                                    boxes = boxes.map { if (it.id == reset.id) reset else it }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${displayAngle.roundToInt()}°",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.RotateLeft,
+                                        contentDescription = stringResource(R.string.editor_reset_rotation),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            boxes = boxes.filter { it.id != selectedBoxId }
+                            selectedBoxId = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.action_delete),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.editor_delete_sfx),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    val quads = boxes.map { it.toQuadrilateral() }
+                    onConfirmDetections(quads)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(Icons.Default.Translate, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.editor_continue_translate, boxes.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -56,7 +198,9 @@ fun DetectionEditorDialog(
                         Text(
                             text = stringResource(R.string.editor_review_title),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
@@ -98,173 +242,87 @@ fun DetectionEditorDialog(
                 )
             },
             bottomBar = {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                    tonalElevation = 8.dp,
-                    shadowElevation = 12.dp,
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Column(
+                if (paneMode == WorkspacePaneMode.STACKED) {
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .navigationBarsPadding(),
+                        tonalElevation = 8.dp,
+                        shadowElevation = 12.dp,
+                        color = MaterialTheme.colorScheme.surface
                     ) {
-                        // Selected Box Info & Action
-                        AnimatedVisibility(
-                            visible = selectedBoxId != null,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .background(Color(0xFFFFC107), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "#$selectedBoxId",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.Black
-                                        )
-                                    }
-                                    val selectedBox = boxes.find { it.id == selectedBoxId }
-                                    val displayAngle = selectedBox?.effectiveAngleDegrees() ?: 0f
-                                    Text(
-                                        text = stringResource(R.string.editor_selected_bubble),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (selectedBox != null && abs(displayAngle) >= 0.5f) {
-                                        Surface(
-                                            onClick = {
-                                                val reset = selectedBox.resetRotation(
-                                                    boundW = imageBitmap.width.toFloat(),
-                                                    boundH = imageBitmap.height.toFloat()
-                                                )
-                                                boxes = boxes.map { if (it.id == reset.id) reset else it }
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${displayAngle.roundToInt()}°",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Default.RotateLeft,
-                                                    contentDescription = stringResource(R.string.editor_reset_rotation),
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                OutlinedButton(
-                                    onClick = {
-                                        boxes = boxes.filter { it.id != selectedBoxId }
-                                        selectedBoxId = null
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.editor_delete_sfx), style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-
-                        // Primary Action Button: Proceed to Translate
-                        Button(
-                            onClick = {
-                                val quads = boxes.map { it.toQuadrilateral() }
-                                onConfirmDetections(quads)
-                            },
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
+                                .heightIn(max = stackedBottomMaxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Translate, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.editor_continue_translate, boxes.size),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            detectionControlsContent()
                         }
                     }
                 }
             }
         ) { paddingValues ->
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
+                    .consumeWindowInsets(paddingValues)
             ) {
-                // Interactive Canvas
-                DetectionEditorCanvas(
-                    imageBitmap = imageBitmap,
-                    boxes = boxes,
-                    selectedBoxId = selectedBoxId,
-                    isAddBoxMode = isAddBoxMode,
-                    onSelectBox = { id ->
-                        selectedBoxId = id
-                        if (id != null) isAddBoxMode = false
-                    },
-                    onUpdateBox = { updated ->
-                        boxes = boxes.map { if (it.id == updated.id) updated else it }
-                    },
-                    onAddNewBox = { rect ->
-                        val newBox = EditableBox.fromRect(nextBoxId++, rect)
-                        boxes = boxes + newBox
-                        selectedBoxId = newBox.id
-                        isAddBoxMode = false
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    // Interactive Canvas
+                    DetectionEditorCanvas(
+                        imageBitmap = imageBitmap,
+                        boxes = boxes,
+                        selectedBoxId = selectedBoxId,
+                        isAddBoxMode = isAddBoxMode,
+                        onSelectBox = { id ->
+                            selectedBoxId = id
+                            if (id != null) isAddBoxMode = false
+                        },
+                        onUpdateBox = { updated ->
+                            boxes = boxes.map { if (it.id == updated.id) updated else it }
+                        },
+                        onAddNewBox = { rect ->
+                            val newBox = EditableBox.fromRect(nextBoxId++, rect)
+                            boxes = boxes + newBox
+                            selectedBoxId = newBox.id
+                            isAddBoxMode = false
+                        }
+                    )
+                }
+
+                if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Surface(
+                        modifier = Modifier
+                            .width(sidePanelWidth)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.End
+                                )
+                            ),
+                        tonalElevation = 6.dp,
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            detectionControlsContent()
+                        }
                     }
-                )
+                }
             }
         }
     }
