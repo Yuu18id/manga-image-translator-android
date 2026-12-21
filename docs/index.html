@@ -26,14 +26,14 @@
 
   <script>document.documentElement.classList.add("has-js");</script>
 
-  <script type="application/ld+json">
+  <script type="application/ld+json" id="softwareSchema">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Manga Translator Android",
     "operatingSystem": "Android 8.0+",
     "applicationCategory": "UtilitiesApplication",
-    "softwareVersion": "1.2.2",
+    "softwareVersion": "1.2.3",
     "license": "https://www.gnu.org/licenses/gpl-3.0.html",
     "url": "https://github.com/Yuu18id/manga-image-translator-android",
     "downloadUrl": "https://github.com/Yuu18id/manga-image-translator-android/releases/latest",
@@ -735,10 +735,10 @@
           Detects speech bubbles, runs offline CJKE OCR, erases original text with AOT-GAN inpainting, and renders new dialogue directly on your phone. Pair the local vision pipeline with cloud LLMs, machine translation, or local Ollama.
         </p>
         <div class="hero-actions">
-          <a class="btn-download" href="https://github.com/Yuu18id/manga-image-translator-android/releases/latest">Download APK (v1.2.2)</a>
+          <a class="btn-download" id="downloadBtn" href="https://github.com/Yuu18id/manga-image-translator-android/releases/latest">Download Latest APK</a>
           <a class="btn-secondary" href="https://github.com/Yuu18id/manga-image-translator-android">Source on GitHub</a>
         </div>
-        <p class="release-note">Requires Android 8.0 or newer, released under GNU GPL v3.0.</p>
+        <p class="release-note" id="releaseNote">Requires Android 8.0 or newer, released under GNU GPL v3.0.</p>
       </div>
 
       <div class="compare-wrap">
@@ -992,6 +992,138 @@
         screenImg.alt = tab.dataset.alt;
         screenCaption.textContent = tab.dataset.caption;
       }
+
+      var REPO_URL_PREFIX = "https://github.com/Yuu18id/manga-image-translator-android/";
+      var LATEST_API_URL = "https://api.github.com/repos/Yuu18id/manga-image-translator-android/releases/latest";
+      var RELEASE_CACHE_KEY = "mta_latest_release_v1";
+      var RELEASE_CACHE_TTL_MS = 10 * 60 * 1000;
+
+      function isSafeRepoUrl(url) {
+        return typeof url === "string" && url.indexOf(REPO_URL_PREFIX) === 0;
+      }
+
+      function formatReleaseMeta(release) {
+        if (!release || typeof release.tag_name !== "string") return null;
+        var rawTag = release.tag_name.trim();
+        if (!rawTag) return null;
+        var versionLabel = /^v/i.test(rawTag) ? rawTag : "v" + rawTag;
+        var assets = Array.isArray(release.assets) ? release.assets : [];
+        var apkAsset = null;
+        for (var i = 0; i < assets.length; i++) {
+          var asset = assets[i];
+          if (
+            asset &&
+            typeof asset.name === "string" &&
+            /\.apk$/i.test(asset.name) &&
+            isSafeRepoUrl(asset.browser_download_url)
+          ) {
+            apkAsset = asset;
+            break;
+          }
+        }
+        var downloadUrl = apkAsset
+          ? apkAsset.browser_download_url
+          : (isSafeRepoUrl(release.html_url) ? release.html_url : REPO_URL_PREFIX + "releases/latest");
+        var releaseUrl = isSafeRepoUrl(release.html_url)
+          ? release.html_url
+          : REPO_URL_PREFIX + "releases/latest";
+        var sizeMb = apkAsset && typeof apkAsset.size === "number" && apkAsset.size > 0
+          ? (apkAsset.size / (1024 * 1024)).toFixed(1) + " MB"
+          : null;
+        return {
+          versionLabel: versionLabel,
+          versionNumber: rawTag.replace(/^v/i, ""),
+          downloadUrl: downloadUrl,
+          releaseUrl: releaseUrl,
+          sizeMb: sizeMb
+        };
+      }
+
+      function applyReleaseMeta(meta) {
+        if (!meta) return;
+        var downloadBtn = document.getElementById("downloadBtn");
+        if (downloadBtn) {
+          downloadBtn.href = meta.downloadUrl;
+          downloadBtn.textContent = "Download APK (" + meta.versionLabel + ")";
+        }
+
+        var releaseNote = document.getElementById("releaseNote");
+        if (releaseNote) {
+          var parts = [meta.versionLabel];
+          if (meta.sizeMb) parts.push(meta.sizeMb);
+          parts.push("Android 8.0+");
+          parts.push("GNU GPL v3.0");
+          releaseNote.textContent = parts.join(" \u00B7 ") + " \u00B7 ";
+          var notesLink = document.createElement("a");
+          notesLink.href = meta.releaseUrl;
+          notesLink.textContent = "Release notes";
+          releaseNote.appendChild(notesLink);
+        }
+
+        var schemaEl = document.getElementById("softwareSchema");
+        if (schemaEl) {
+          try {
+            var schemaData = JSON.parse(schemaEl.textContent);
+            schemaData.softwareVersion = meta.versionNumber;
+            schemaData.downloadUrl = meta.downloadUrl;
+            schemaEl.textContent = JSON.stringify(schemaData);
+          } catch (_) {}
+        }
+      }
+
+      function readCachedRelease() {
+        try {
+          var raw = window.sessionStorage.getItem(RELEASE_CACHE_KEY);
+          if (!raw) return null;
+          var parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed.ts !== "number" || Date.now() - parsed.ts > RELEASE_CACHE_TTL_MS) {
+            return null;
+          }
+          return parsed.meta || null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function writeCachedRelease(meta) {
+        try {
+          window.sessionStorage.setItem(
+            RELEASE_CACHE_KEY,
+            JSON.stringify({ ts: Date.now(), meta: meta })
+          );
+        } catch (_) {}
+      }
+
+      (function syncLatestRelease() {
+        var cached = readCachedRelease();
+        if (
+          cached &&
+          typeof cached.versionLabel === "string" &&
+          typeof cached.versionNumber === "string" &&
+          isSafeRepoUrl(cached.downloadUrl) &&
+          isSafeRepoUrl(cached.releaseUrl)
+        ) {
+          applyReleaseMeta(cached);
+          return;
+        }
+        if (typeof window.fetch !== "function") return;
+        window.fetch(LATEST_API_URL, {
+          headers: { Accept: "application/vnd.github+json" }
+        })
+          .then(function (res) {
+            if (!res.ok) throw new Error("GitHub API status " + res.status);
+            return res.json();
+          })
+          .then(function (data) {
+            var meta = formatReleaseMeta(data);
+            if (!meta) return;
+            writeCachedRelease(meta);
+            applyReleaseMeta(meta);
+          })
+          .catch(function () {
+            // Keep static fallback link/label on offline or rate-limited responses.
+          });
+      })();
 
       tabs.forEach(function (tab, index) {
         tab.addEventListener("click", function () {
