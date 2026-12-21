@@ -22,6 +22,32 @@ enum class StyleApplyScope {
     HORIZONTAL_ONLY
 }
 
+enum class RenderEditorBackOutcome {
+    IGNORE_BUSY,
+    EXIT_INPAINT_MODE,
+    EXIT_PAINT_STYLE_MODE,
+    EXIT_EYEDROPPER_MODE,
+    CONFIRM_DISCARD,
+    DISMISS_CLEAN
+}
+
+fun resolveRenderEditorBackOutcome(
+    isApplyingInpaint: Boolean,
+    isInpaintMode: Boolean,
+    isPaintStyleActive: Boolean,
+    isEyedropperActive: Boolean,
+    hasUnsavedChanges: Boolean
+): RenderEditorBackOutcome {
+    return when {
+        isApplyingInpaint -> RenderEditorBackOutcome.IGNORE_BUSY
+        isInpaintMode -> RenderEditorBackOutcome.EXIT_INPAINT_MODE
+        isPaintStyleActive -> RenderEditorBackOutcome.EXIT_PAINT_STYLE_MODE
+        isEyedropperActive -> RenderEditorBackOutcome.EXIT_EYEDROPPER_MODE
+        hasUnsavedChanges -> RenderEditorBackOutcome.CONFIRM_DISCARD
+        else -> RenderEditorBackOutcome.DISMISS_CLEAN
+    }
+}
+
 data class StyleApplyOptions(
     val outlineSize: Boolean = true,
     val outlineEnabled: Boolean = false,

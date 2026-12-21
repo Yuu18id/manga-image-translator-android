@@ -280,6 +280,10 @@ fun RenderEditorDialog(
     val paintSourceBlock = paintSourceBlockId?.let { id -> blocks.find { it.id == id } }
     val hapticFeedback = LocalHapticFeedback.current
 
+    val currentBaselineBlocks by rememberUpdatedState(baselineBlocks)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnConfirmBlocks by rememberUpdatedState(onConfirmBlocks)
+
     val hasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
     val hasPendingInpaintStrokes = stagedMaskStrokes.any { !it.isEraser }
     val hasAnyUnsavedChanges = hasBlockChanges || hasInpaintChanges || hasPendingInpaintStrokes
@@ -289,31 +293,47 @@ fun RenderEditorDialog(
             val tb = it.toTextBlock()
             tb.copy(translatedText = TextPostProcessor.processText(tb.translatedText, tb.text))
         }
-        val modifiedInpaintBitmap = if (hasInpaintChanges) workingInpaintedBitmap else null
+        val liveHasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
+        val modifiedInpaintBitmap = if (liveHasInpaintChanges) workingInpaintedBitmap else null
         deliveredFinalBitmap = modifiedInpaintBitmap
-        onConfirmBlocks(updatedTextBlocks, modifiedInpaintBitmap)
+        currentOnConfirmBlocks(updatedTextBlocks, modifiedInpaintBitmap)
     }
 
     fun handleBackNavigation() {
-        when {
-            isApplyingInpaint -> {}
-            isInpaintMode -> isInpaintMode = false
-            paintSourceBlock != null -> {
+        val liveHasBlockChanges = EditableRenderBlock.hasVisualChanges(blocks, currentBaselineBlocks)
+        val liveHasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
+        val liveHasPendingInpaintStrokes = stagedMaskStrokes.any { !it.isEraser }
+        val liveHasAnyUnsavedChanges =
+            liveHasBlockChanges || liveHasInpaintChanges || liveHasPendingInpaintStrokes
+        val livePaintSourceActive = paintSourceBlockId?.let { id -> blocks.any { it.id == id } } == true
+
+        when (
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = isApplyingInpaint,
+                isInpaintMode = isInpaintMode,
+                isPaintStyleActive = livePaintSourceActive,
+                isEyedropperActive = isEyedropperActive,
+                hasUnsavedChanges = liveHasAnyUnsavedChanges
+            )
+        ) {
+            RenderEditorBackOutcome.IGNORE_BUSY -> {}
+            RenderEditorBackOutcome.EXIT_INPAINT_MODE -> isInpaintMode = false
+            RenderEditorBackOutcome.EXIT_PAINT_STYLE_MODE -> {
                 paintSourceBlockId = null
                 paintAppliedCount = 0
                 paintUndoStack.clear()
                 lastPaintedBlockId = null
             }
-            isEyedropperActive -> {
+            RenderEditorBackOutcome.EXIT_EYEDROPPER_MODE -> {
                 isEyedropperActive = false
                 eyedropperSampledColor = null
             }
-            hasAnyUnsavedChanges -> showDiscardConfirmDialog = true
-            else -> onDismiss()
+            RenderEditorBackOutcome.CONFIRM_DISCARD -> showDiscardConfirmDialog = true
+            RenderEditorBackOutcome.DISMISS_CLEAN -> currentOnDismiss()
         }
     }
 
-    BackHandler(onBack = ::handleBackNavigation)
+    BackHandler { handleBackNavigation() }
 
     val context = LocalContext.current
     val fontManager = remember(context) {
@@ -401,7 +421,7 @@ fun RenderEditorDialog(
                         navigationIcon = {
                             IconButton(
                                 enabled = !isApplyingInpaint,
-                                onClick = ::handleBackNavigation
+                                onClick = { handleBackNavigation() }
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1411,7 +1431,7 @@ fun RenderEditorDialog(
 
                         // Primary Confirmation Action Button
                         Button(
-                            onClick = ::saveAndClose,
+                            onClick = { saveAndClose() },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),

@@ -934,4 +934,68 @@ class RenderEditorStateTest {
             )
         )
     }
+
+    @Test
+    fun resolveRenderEditorBackOutcome_prioritizesBusyAndSubModesBeforeDiscardConfirm() {
+        assertEquals(
+            RenderEditorBackOutcome.IGNORE_BUSY,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = true,
+                isInpaintMode = true,
+                isPaintStyleActive = true,
+                isEyedropperActive = true,
+                hasUnsavedChanges = true
+            )
+        )
+        assertEquals(
+            RenderEditorBackOutcome.EXIT_INPAINT_MODE,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = false,
+                isInpaintMode = true,
+                isPaintStyleActive = true,
+                isEyedropperActive = true,
+                hasUnsavedChanges = true
+            )
+        )
+        assertEquals(
+            RenderEditorBackOutcome.EXIT_PAINT_STYLE_MODE,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = false,
+                isInpaintMode = false,
+                isPaintStyleActive = true,
+                isEyedropperActive = true,
+                hasUnsavedChanges = true
+            )
+        )
+        assertEquals(
+            RenderEditorBackOutcome.EXIT_EYEDROPPER_MODE,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = false,
+                isInpaintMode = false,
+                isPaintStyleActive = false,
+                isEyedropperActive = true,
+                hasUnsavedChanges = true
+            )
+        )
+        assertEquals(
+            RenderEditorBackOutcome.CONFIRM_DISCARD,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = false,
+                isInpaintMode = false,
+                isPaintStyleActive = false,
+                isEyedropperActive = false,
+                hasUnsavedChanges = true
+            )
+        )
+        assertEquals(
+            RenderEditorBackOutcome.DISMISS_CLEAN,
+            resolveRenderEditorBackOutcome(
+                isApplyingInpaint = false,
+                isInpaintMode = false,
+                isPaintStyleActive = false,
+                isEyedropperActive = false,
+                hasUnsavedChanges = false
+            )
+        )
+    }
 }
