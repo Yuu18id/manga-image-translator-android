@@ -230,7 +230,10 @@ fun BatchScreen(
                     FloatingActionButton(
                         onClick = openUploadSourceChooser,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                        )
                     ) {
                         if (uiState.isScanningFolder) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
@@ -637,7 +640,15 @@ private fun BatchBottomActionBar(
         shadowElevation = 6.dp,
         color = MaterialTheme.colorScheme.surface
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                    )
+                )
+        ) {
             val containerWidthDp = maxWidth.value.roundToInt()
             val isUltraNarrowBar = maxWidth < 340.dp
             val barHorizontalPad = resolveCenteredHorizontalPaddingDp(
@@ -649,7 +660,6 @@ private fun BatchBottomActionBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = barHorizontalPad, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically

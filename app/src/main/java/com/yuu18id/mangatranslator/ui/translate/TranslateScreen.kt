@@ -767,8 +767,10 @@ fun EngineSelectionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
@@ -778,7 +780,13 @@ fun EngineSelectionSheet(
             )
 
             val displayEngines = remember(engines) { engines.filter { it != TranslatorType.NONE && it != TranslatorType.YOUDAO && it != TranslatorType.BAIDU } }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.55f, minDp = 140, maxDp = 420))
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 displayEngines.forEach { engine ->
                     val isSelected = engine == selectedEngine
                     Surface(

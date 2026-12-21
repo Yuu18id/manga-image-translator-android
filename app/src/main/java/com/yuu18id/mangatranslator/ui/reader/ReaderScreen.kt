@@ -154,7 +154,6 @@ fun ReaderScreen(
                     window.statusBarColor = prevStatusColor
                     @Suppress("DEPRECATION")
                     window.navigationBarColor = prevNavColor
-                    WindowCompat.setDecorFitsSystemWindows(window, true)
                 }
             }
         }

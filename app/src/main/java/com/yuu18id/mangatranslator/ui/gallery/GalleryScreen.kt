@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -423,9 +424,14 @@ fun GalleryScreen(
                 }
             }
         } else {
+            val layoutDirection = LocalLayoutDirection.current
+            val insetStart = innerPadding.calculateStartPadding(layoutDirection)
+            val insetEnd = innerPadding.calculateEndPadding(layoutDirection)
+
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val availableWidthDp = (maxWidth - insetStart - insetEnd).value.roundToInt()
                 val horizontalPad = resolveCenteredHorizontalPaddingDp(
-                    containerWidthDp = maxWidth.value.roundToInt(),
+                    containerWidthDp = availableWidthDp,
                     maxContentWidthDp = 1200,
                     minEdgePaddingDp = 12
                 ).dp
@@ -433,8 +439,8 @@ fun GalleryScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 152.dp),
                     contentPadding = PaddingValues(
-                        start = horizontalPad,
-                        end = horizontalPad,
+                        start = insetStart + horizontalPad,
+                        end = insetEnd + horizontalPad,
                         top = innerPadding.calculateTopPadding() + 8.dp,
                         bottom = innerPadding.calculateBottomPadding() + 16.dp
                     ),

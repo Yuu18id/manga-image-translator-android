@@ -414,9 +414,7 @@ fun RenderEditorDialog(
         val editorControlPanel: @Composable () -> Unit = {
             if (isEyedropperActive) {
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
+                        modifier = Modifier.fillMaxWidth(),
                         tonalElevation = 8.dp,
                         shadowElevation = 12.dp,
                         color = MaterialTheme.colorScheme.surface
@@ -424,6 +422,11 @@ fun RenderEditorDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                    )
+                                )
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -681,9 +684,7 @@ fun RenderEditorDialog(
                     )
                 } else {
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
+                        modifier = Modifier.fillMaxWidth(),
                         tonalElevation = 6.dp,
                         shadowElevation = 10.dp,
                         color = MaterialTheme.colorScheme.surface
@@ -691,6 +692,11 @@ fun RenderEditorDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                    )
+                                )
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -3098,9 +3104,7 @@ private fun InpaintModeBottomPanel(
     onDoneMode: () -> Unit
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
+        modifier = Modifier.fillMaxWidth(),
         tonalElevation = 8.dp,
         shadowElevation = 12.dp,
         color = MaterialTheme.colorScheme.surface
@@ -3108,6 +3112,11 @@ private fun InpaintModeBottomPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                    )
+                )
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -3515,6 +3524,9 @@ private fun EditorToolStrip(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

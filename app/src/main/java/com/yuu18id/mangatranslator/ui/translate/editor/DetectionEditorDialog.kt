@@ -244,9 +244,7 @@ fun DetectionEditorDialog(
             bottomBar = {
                 if (paneMode == WorkspacePaneMode.STACKED) {
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
+                        modifier = Modifier.fillMaxWidth(),
                         tonalElevation = 8.dp,
                         shadowElevation = 12.dp,
                         color = MaterialTheme.colorScheme.surface
@@ -254,6 +252,11 @@ fun DetectionEditorDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                    )
+                                )
                                 .heightIn(max = stackedBottomMaxHeight)
                                 .verticalScroll(rememberScrollState())
                                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
