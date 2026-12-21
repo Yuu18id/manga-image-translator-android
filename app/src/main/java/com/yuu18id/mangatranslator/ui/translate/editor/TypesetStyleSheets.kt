@@ -166,6 +166,7 @@ internal fun StylePreviewBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StylePaintBottomPanel(
     sourceBlock: EditableRenderBlock,
@@ -266,13 +267,26 @@ internal fun StylePaintBottomPanel(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
+                StyleAttrChip(
+                    label = stringResource(R.string.typeset_opt_font_style),
+                    selected = options.fontAndStyle,
+                    onClick = { onOptionsChange(options.copy(fontAndStyle = !options.fontAndStyle)) }
+                )
+                StyleAttrChip(
+                    label = stringResource(R.string.typeset_opt_colors),
+                    selected = options.colors,
+                    onClick = { onOptionsChange(options.copy(colors = !options.colors)) }
+                )
+                StyleAttrChip(
+                    label = stringResource(R.string.typeset_opt_outline_toggle),
+                    selected = options.outlineEnabled,
+                    onClick = { onOptionsChange(options.copy(outlineEnabled = !options.outlineEnabled)) }
+                )
                 StyleAttrChip(
                     label = stringResource(R.string.typeset_opt_outline_size),
                     selected = options.outlineSize,
@@ -289,29 +303,14 @@ internal fun StylePaintBottomPanel(
                     onClick = { onOptionsChange(options.copy(letterSpacing = !options.letterSpacing)) }
                 )
                 StyleAttrChip(
-                    label = stringResource(R.string.typeset_opt_hyphen_wrap),
-                    selected = options.hyphenWrap,
-                    onClick = { onOptionsChange(options.copy(hyphenWrap = !options.hyphenWrap)) }
-                )
-                StyleAttrChip(
-                    label = stringResource(R.string.typeset_opt_outline_toggle),
-                    selected = options.outlineEnabled,
-                    onClick = { onOptionsChange(options.copy(outlineEnabled = !options.outlineEnabled)) }
-                )
-                StyleAttrChip(
-                    label = stringResource(R.string.typeset_opt_font_style),
-                    selected = options.fontAndStyle,
-                    onClick = { onOptionsChange(options.copy(fontAndStyle = !options.fontAndStyle)) }
-                )
-                StyleAttrChip(
                     label = stringResource(R.string.typeset_opt_alignment),
                     selected = options.alignment,
                     onClick = { onOptionsChange(options.copy(alignment = !options.alignment)) }
                 )
                 StyleAttrChip(
-                    label = stringResource(R.string.typeset_opt_colors),
-                    selected = options.colors,
-                    onClick = { onOptionsChange(options.copy(colors = !options.colors)) }
+                    label = stringResource(R.string.typeset_opt_hyphen_wrap),
+                    selected = options.hyphenWrap,
+                    onClick = { onOptionsChange(options.copy(hyphenWrap = !options.hyphenWrap)) }
                 )
             }
         }

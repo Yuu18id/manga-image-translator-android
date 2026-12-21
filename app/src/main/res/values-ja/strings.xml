@@ -68,6 +68,13 @@
     <string name="translate_retry_checkpoint_hint">スキャン保存済み。設定変更や再試行ができます。</string>
     <string name="translate_rescan">再スキャン</string>
     <string name="translate_full_rescan">完全再スキャン</string>
+    <string name="translate_full_rescan_menu">完全再スキャン…</string>
+    <string name="translate_full_rescan_dialog_title">完全再スキャンを実行しますか？</string>
+    <string name="translate_full_rescan_dialog_msg">検出・OCR・翻訳・インペインティング・描画を最初からやり直します。現在の編集内容は破棄され、APIクォータを消費する可能性があります。</string>
+    <string name="translate_full_rescan_dialog_tip">ヒント：言語や翻訳エンジンのみ変更したい場合は、下の「再翻訳」をご利用ください。</string>
+    <string name="translate_full_rescan_confirm_btn">再スキャン</string>
+    <string name="typeset_reset_dialog_title">編集内容をリセットしますか？</string>
+    <string name="typeset_reset_dialog_msg">このエディタで未保存のテキスト・位置・スタイル変更がすべて元に戻ります。</string>
     <string name="translate_initializing">準備中...</string>
     <string name="translate_complete">翻訳が完了しました</string>
     <string name="translate_cancelled">キャンセルされました</string>

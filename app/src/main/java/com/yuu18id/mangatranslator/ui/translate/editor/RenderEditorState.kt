@@ -35,6 +35,24 @@ data class StyleApplyOptions(
     fun hasAnySelected(): Boolean =
         outlineSize || outlineEnabled || lineSpacing || letterSpacing ||
             hyphenWrap || fontAndStyle || alignment || colors
+
+    companion object {
+        /**
+         * Defaults for interactive Paint Style mode: copies the full visual style
+         * (including colors, font/style, alignment, outline, spacing, and hyphen wrap)
+         * so a single tap visibly clones the source bubble's appearance.
+         */
+        fun forPaintMode(): StyleApplyOptions = StyleApplyOptions(
+            outlineSize = true,
+            outlineEnabled = true,
+            lineSpacing = true,
+            letterSpacing = true,
+            hyphenWrap = true,
+            fontAndStyle = true,
+            alignment = true,
+            colors = true
+        )
+    }
 }
 
 data class EditableRenderBlock(
@@ -357,6 +375,48 @@ data class EditableRenderBlock(
     }
 
     companion object {
+        /**
+         * Returns true when any block was added, removed, reordered, moved, resized, rotated,
+         * edited, or restyled relative to [baseline]. Compares scalar fields explicitly so
+         * JVM/Android `RectF` and `IntArray` reference equality never causes false positives.
+         */
+        fun hasVisualChanges(
+            current: List<EditableRenderBlock>,
+            baseline: List<EditableRenderBlock>
+        ): Boolean {
+            if (current.size != baseline.size) return true
+            for (i in current.indices) {
+                val a = current[i]
+                val b = baseline[i]
+                if (a.id != b.id ||
+                    a.originalText != b.originalText ||
+                    a.translatedText != b.translatedText ||
+                    abs(a.bounds.left - b.bounds.left) > 0.01f ||
+                    abs(a.bounds.top - b.bounds.top) > 0.01f ||
+                    abs(a.bounds.right - b.bounds.right) > 0.01f ||
+                    abs(a.bounds.bottom - b.bounds.bottom) > 0.01f ||
+                    a.customFontSize != b.customFontSize ||
+                    a.customAlignment != b.customAlignment ||
+                    a.customFontStyle != b.customFontStyle ||
+                    a.customFontFamily != b.customFontFamily ||
+                    a.customImportedFontId != b.customImportedFontId ||
+                    a.customTextColor != b.customTextColor ||
+                    a.customBgColor != b.customBgColor ||
+                    a.isOutlineEnabled != b.isOutlineEnabled ||
+                    a.customOutlineColor != b.customOutlineColor ||
+                    a.customOutlineWidthRatio != b.customOutlineWidthRatio ||
+                    a.customLineSpacingMultiplier != b.customLineSpacingMultiplier ||
+                    a.customLetterSpacing != b.customLetterSpacing ||
+                    a.customHyphenWrap != b.customHyphenWrap ||
+                    a.isVertical != b.isVertical ||
+                    abs(a.angle - b.angle) > 0.01f
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
         fun matchesApplyScope(
             target: EditableRenderBlock,
             source: EditableRenderBlock,

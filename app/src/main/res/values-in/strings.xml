@@ -68,6 +68,13 @@
     <string name="translate_retry_checkpoint_hint">Scan tersimpan. Ganti provider atau coba lagi.</string>
     <string name="translate_rescan">Scan Ulang</string>
     <string name="translate_full_rescan">Pindai Ulang Penuh</string>
+    <string name="translate_full_rescan_menu">Pindai ulang penuh…</string>
+    <string name="translate_full_rescan_dialog_title">Jalankan pindai ulang penuh?</string>
+    <string name="translate_full_rescan_dialog_msg">Deteksi, OCR, terjemahan, inpainting, dan rendering akan dijalankan ulang dari awal. Perubahan typeset dan inpaint di sesi ini akan hilang, dan kuota API mungkin terpakai.</string>
+    <string name="translate_full_rescan_dialog_tip">Tips: Jika hanya ingin mengganti bahasa atau engine translator, gunakan tombol Terjemahkan Ulang di bawah.</string>
+    <string name="translate_full_rescan_confirm_btn">Pindai Ulang</string>
+    <string name="typeset_reset_dialog_title">Reset perubahan editor?</string>
+    <string name="typeset_reset_dialog_msg">Semua perubahan teks, posisi, dan gaya yang belum disimpan di editor ini akan dikembalikan.</string>
     <string name="translate_initializing">Menyiapkan model AI...</string>
     <string name="translate_complete">Terjemahan selesai</string>
     <string name="translate_cancelled">Dibatalkan</string>

@@ -50,6 +50,58 @@ fun TranslateScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
     var lastLoadedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showFullRescanDialog by remember { mutableStateOf(false) }
+
+    if (showFullRescanDialog) {
+        AlertDialog(
+            onDismissRequest = { showFullRescanDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.DocumentScanner,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.translate_full_rescan_dialog_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.translate_full_rescan_dialog_msg),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (uiState.canFastRetranslate) {
+                        Text(
+                            text = stringResource(R.string.translate_full_rescan_dialog_tip),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFullRescanDialog = false
+                        viewModel.startTranslation()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(R.string.translate_full_rescan_confirm_btn))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFullRescanDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 
     LaunchedEffect(imageUri) {
         if (!imageUri.isNullOrBlank()) {
@@ -90,11 +142,32 @@ fun TranslateScreen(
                         if (!progressState.isTranslating &&
                             (uiState.translatedImage != null || uiState.canFastRetranslate)
                         ) {
-                            IconButton(onClick = viewModel::startTranslation) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = stringResource(R.string.translate_full_rescan)
-                                )
+                            Box {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = stringResource(R.string.translate_full_rescan)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.translate_full_rescan_menu)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.DocumentScanner,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showFullRescanDialog = true
+                                        }
+                                    )
+                                }
                             }
                         }
                     },

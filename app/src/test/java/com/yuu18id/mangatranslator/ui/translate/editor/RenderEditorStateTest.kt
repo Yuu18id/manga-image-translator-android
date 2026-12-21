@@ -783,6 +783,77 @@ class RenderEditorStateTest {
     }
 
     @Test
+    fun forPaintMode_enablesAllStyleAttributesIncludingColorsAndPreservesTextGeometry() {
+        val opts = StyleApplyOptions.forPaintMode()
+        assertTrue(opts.outlineSize)
+        assertTrue(opts.outlineEnabled)
+        assertTrue(opts.lineSpacing)
+        assertTrue(opts.letterSpacing)
+        assertTrue(opts.hyphenWrap)
+        assertTrue(opts.fontAndStyle)
+        assertTrue(opts.alignment)
+        assertTrue(opts.colors)
+
+        val source = EditableRenderBlock(
+            id = 1,
+            originalText = "元",
+            translatedText = "SRC",
+            bounds = RectF(0f, 0f, 100f, 50f),
+            customFontSize = 30f,
+            customAlignment = TextAlignment.LEFT,
+            customFontStyle = CustomFontStyle.BOLD,
+            customFontFamily = CustomFontFamily.MANGO,
+            customTextColor = Color.RED,
+            customBgColor = Color.YELLOW,
+            isOutlineEnabled = false,
+            customOutlineColor = Color.BLUE,
+            customOutlineWidthRatio = 0.48f,
+            customLineSpacingMultiplier = 1.35f,
+            customLetterSpacing = 0.07f,
+            customHyphenWrap = true,
+            isVertical = false,
+            angle = 10f
+        )
+        val target = EditableRenderBlock(
+            id = 2,
+            originalText = "先",
+            translatedText = "KEEP",
+            bounds = RectF(20f, 30f, 180f, 120f),
+            customFontSize = 18f,
+            customTextColor = Color.BLACK,
+            customBgColor = Color.WHITE,
+            isOutlineEnabled = true,
+            isVertical = true,
+            angle = -8f
+        )
+
+        val painted = target.applyStyleFrom(source, opts)
+        assertEquals("KEEP", painted.translatedText)
+        assertEquals("先", painted.originalText)
+        assertEquals(18f, painted.customFontSize)
+        assertEquals(20f, painted.bounds.left, 0.001f)
+        assertEquals(30f, painted.bounds.top, 0.001f)
+        assertEquals(180f, painted.bounds.right, 0.001f)
+        assertEquals(120f, painted.bounds.bottom, 0.001f)
+        assertEquals(-8f, painted.angle, 0.001f)
+        assertTrue(painted.isVertical)
+
+        assertEquals(CustomFontFamily.MANGO, painted.customFontFamily)
+        assertEquals(CustomFontStyle.BOLD, painted.customFontStyle)
+        assertEquals(TextAlignment.LEFT, painted.customAlignment)
+        assertEquals(Color.RED, painted.customTextColor)
+        assertEquals(Color.YELLOW, painted.customBgColor)
+        assertEquals(Color.BLUE, painted.customOutlineColor)
+        assertFalse(painted.isOutlineEnabled)
+        assertEquals(0.48f, painted.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.35f, painted.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.07f, painted.customLetterSpacing!!, 0.001f)
+        assertEquals(true, painted.customHyphenWrap)
+        // Re-applying to an already painted block is a no-op
+        assertEquals(painted, painted.applyStyleFrom(source, opts))
+    }
+
+    @Test
     fun stylePresetHelpers_replaceInPlaceDetectModifiedBuiltInsAndRestoreSafely() {
         val defaults = TypesetStylePreset.builtInDefaults()
         assertFalse(TypesetStylePreset.hasModifiedOrMissingBuiltIn(defaults))
@@ -813,5 +884,54 @@ class RenderEditorStateTest {
         val restored = TypesetStylePreset.restoreBuiltInDefaults(missingOne)
         assertEquals(defaults + custom, restored)
         assertFalse(TypesetStylePreset.hasModifiedOrMissingBuiltIn(restored))
+    }
+
+    @Test
+    fun hasVisualChanges_comparesScalarFieldsIgnoringRectAndArrayInstances() {
+        val base = listOf(
+            EditableRenderBlock(
+                id = 1,
+                originalText = "あ",
+                translatedText = "Hello",
+                bounds = RectF(10f, 20f, 110f, 70f),
+                fgColor = intArrayOf(0, 0, 0),
+                bgColor = intArrayOf(255, 255, 255)
+            )
+        )
+        // Fresh RectF/IntArray instances with identical coordinates/values -> NOT dirty
+        val cloned = listOf(
+            base.single().copy(
+                bounds = RectF(10f, 20f, 110f, 70f),
+                fgColor = intArrayOf(0, 0, 0),
+                bgColor = intArrayOf(255, 255, 255)
+            )
+        )
+        assertFalse(EditableRenderBlock.hasVisualChanges(cloned, base))
+
+        assertTrue(EditableRenderBlock.hasVisualChanges(emptyList(), base))
+        assertTrue(
+            EditableRenderBlock.hasVisualChanges(
+                listOf(base.single().copy(translatedText = "Hi")),
+                base
+            )
+        )
+        assertTrue(
+            EditableRenderBlock.hasVisualChanges(
+                listOf(base.single().copy(bounds = RectF(12f, 20f, 110f, 70f))),
+                base
+            )
+        )
+        assertTrue(
+            EditableRenderBlock.hasVisualChanges(
+                listOf(base.single().copy(customOutlineWidthRatio = 0.40f)),
+                base
+            )
+        )
+        assertTrue(
+            EditableRenderBlock.hasVisualChanges(
+                listOf(base.single().copy(angle = 5f)),
+                base
+            )
+        )
     }
 }

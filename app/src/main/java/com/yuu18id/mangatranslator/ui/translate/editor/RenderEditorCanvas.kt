@@ -5,6 +5,8 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -690,6 +692,9 @@ fun RenderEditorCanvas(
     activeLiveEditBlockId: Int? = null,
     defaultRenderConfig: RenderConfig = RenderConfig(),
     isPaintStyleMode: Boolean = false,
+    paintSourceBlockId: Int? = null,
+    lastPaintedBlockId: Int? = null,
+    lastPaintedEventToken: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -751,6 +756,15 @@ fun RenderEditorCanvas(
     val currentLiveEditBlockId by rememberUpdatedState(activeLiveEditBlockId)
     val currentDefaultRenderConfig by rememberUpdatedState(defaultRenderConfig)
     val currentIsPaintStyleMode by rememberUpdatedState(isPaintStyleMode)
+    val currentPaintSourceBlockId by rememberUpdatedState(paintSourceBlockId)
+    val paintFlashAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(lastPaintedEventToken) {
+        if (lastPaintedEventToken > 0 && lastPaintedBlockId != null) {
+            paintFlashAlpha.snapTo(1f)
+            paintFlashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 420))
+        }
+    }
 
     var eyedropperScreenPos by remember { mutableStateOf<Offset?>(null) }
     var eyedropperImgPt by remember { mutableStateOf<PointF?>(null) }
@@ -969,6 +983,28 @@ fun RenderEditorCanvas(
     var cachedGuideDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
     var lastNewBoxDashScale by remember { mutableFloatStateOf(-1f) }
     var cachedNewBoxDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
+    val paintSourceBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = android.graphics.Color.rgb(0, 188, 212)
+        }
+    }
+    val paintSourceFillPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = android.graphics.Color.argb(30, 0, 188, 212)
+        }
+    }
+    val paintFlashFillPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+    }
+    val paintFlashBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+    }
     var lastLoupeColor by remember { mutableIntStateOf(0) }
     var lastLoupeHexLabel by remember { mutableStateOf("#000000") }
     var lastAnglePillValue by remember { mutableIntStateOf(Int.MIN_VALUE) }
@@ -1188,6 +1224,7 @@ fun RenderEditorCanvas(
                         val startPos = firstDown.position
                         var movedPastSlop = false
                         var didPinchZoom = false
+                        var didPanViewport = false
                         var lastPanPos = startPos
                         val touchSlopPx = viewConfiguration.touchSlop
 
@@ -1216,10 +1253,10 @@ fun RenderEditorCanvas(
                                 event.changes.forEach { it.consume() }
                             } else if (downPointers.size == 1) {
                                 val change = downPointers[0]
-                                if ((change.position - startPos).getDistance() > touchSlopPx) {
+                                if (scale > 1.01f && (change.position - startPos).getDistance() > touchSlopPx) {
                                     movedPastSlop = true
                                 }
-                                if (movedPastSlop && scale > 1.0f) {
+                                if (movedPastSlop && scale > 1.01f) {
                                     val delta = change.position - lastPanPos
                                     val maxOffX = max(0f, (fitWidth * scale - canvasW) / 2f)
                                     val maxOffY = max(0f, (fitHeight * scale - canvasH) / 2f)
@@ -1227,20 +1264,21 @@ fun RenderEditorCanvas(
                                         x = (offset.x + delta.x).coerceIn(-maxOffX, maxOffX),
                                         y = (offset.y + delta.y).coerceIn(-maxOffY, maxOffY)
                                     )
+                                    didPanViewport = true
                                 }
                                 lastPanPos = change.position
                                 change.consume()
                             }
                         }
 
-                        if (didPinchZoom) {
+                        if (didPinchZoom || didPanViewport) {
                             refreshSettledHighZoom(scale, offset, canvasW, canvasH, baseScale, fitWidth, fitHeight)
                         } else if (!movedPastSlop) {
                             val tapImgPt = screenToImageUnclamped(startPos, scale, offset)
                             val hitBlock = currentBlocks.asReversed().firstOrNull {
                                 it.containsPoint(tapImgPt.x, tapImgPt.y)
                             }
-                            if (hitBlock != null) {
+                            if (hitBlock != null && hitBlock.id != currentPaintSourceBlockId) {
                                 currentOnSelectBlock(hitBlock.id)
                             }
                         }
@@ -1795,11 +1833,30 @@ fun RenderEditorCanvas(
 
             val hideBlocksForInpaint = currentIsInpaintMode &&
                 currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
-            val selectedBlock = if (selectedBlockId != null &&
+            val selectedBlock = if (!currentIsPaintStyleMode &&
+                selectedBlockId != null &&
                 (!currentShowOriginal || currentIsEyedropperActive) &&
                 !hideBlocksForInpaint
             ) {
                 blocks.find { it.id == selectedBlockId }
+            } else {
+                null
+            }
+            val paintSourceOverlayBlock = if (currentIsPaintStyleMode &&
+                currentPaintSourceBlockId != null &&
+                !currentShowOriginal
+            ) {
+                blocks.find { it.id == currentPaintSourceBlockId }
+            } else {
+                null
+            }
+            val currentFlashAlpha = paintFlashAlpha.value
+            val paintedFlashBlock = if (currentIsPaintStyleMode &&
+                lastPaintedBlockId != null &&
+                currentFlashAlpha > 0.01f &&
+                !currentShowOriginal
+            ) {
+                blocks.find { it.id == lastPaintedBlockId }
             } else {
                 null
             }
@@ -1809,7 +1866,13 @@ fun RenderEditorCanvas(
             val showLoupe = currentIsEyedropperActive &&
                 eyedropperScreenPos != null && eyedropperImgPt != null && sampledColorInt != null
 
-            if (selectedBlock == null && !showNewBoxPreview && !showBrushCursor && !showLoupe) {
+            if (selectedBlock == null &&
+                paintSourceOverlayBlock == null &&
+                paintedFlashBlock == null &&
+                !showNewBoxPreview &&
+                !showBrushCursor &&
+                !showLoupe
+            ) {
                 return@Canvas
             }
 
@@ -1908,6 +1971,54 @@ fun RenderEditorCanvas(
                     nativeCanvas.drawPath(rotateArrowPath, rotateTipArrowPaint)
 
                     if (abs(selectedBlock.angle) > 0.01f) {
+                        nativeCanvas.restore()
+                    }
+                }
+
+                // 3b. Paint Style source indicator (dashed cyan outline, no resize/rotate handles)
+                if (paintSourceOverlayBlock != null &&
+                    paintSourceOverlayBlock.bounds.width() > 0f &&
+                    paintSourceOverlayBlock.bounds.height() > 0f
+                ) {
+                    val sb = paintSourceOverlayBlock.bounds
+                    if (abs(paintSourceOverlayBlock.angle) > 0.01f) {
+                        nativeCanvas.save()
+                        nativeCanvas.rotate(paintSourceOverlayBlock.angle, sb.centerX(), sb.centerY())
+                    }
+                    paintSourceBorderPaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
+                    if (abs(lastNewBoxDashScale - currentDisplayScale) > 0.001f || cachedNewBoxDashEffect == null) {
+                        lastNewBoxDashScale = currentDisplayScale
+                        cachedNewBoxDashEffect = android.graphics.DashPathEffect(
+                            floatArrayOf(15f / currentDisplayScale, 10f / currentDisplayScale),
+                            0f
+                        )
+                    }
+                    paintSourceBorderPaint.pathEffect = cachedNewBoxDashEffect
+                    nativeCanvas.drawRect(sb.left, sb.top, sb.right, sb.bottom, paintSourceFillPaint)
+                    nativeCanvas.drawRect(sb.left, sb.top, sb.right, sb.bottom, paintSourceBorderPaint)
+                    if (abs(paintSourceOverlayBlock.angle) > 0.01f) {
+                        nativeCanvas.restore()
+                    }
+                }
+
+                // 3c. Paint Style target flash highlight fading out smoothly after apply
+                if (paintedFlashBlock != null &&
+                    paintedFlashBlock.bounds.width() > 0f &&
+                    paintedFlashBlock.bounds.height() > 0f
+                ) {
+                    val pb = paintedFlashBlock.bounds
+                    if (abs(paintedFlashBlock.angle) > 0.01f) {
+                        nativeCanvas.save()
+                        nativeCanvas.rotate(paintedFlashBlock.angle, pb.centerX(), pb.centerY())
+                    }
+                    val fillA = (currentFlashAlpha * 95f).toInt().coerceIn(0, 255)
+                    val borderA = (currentFlashAlpha * 240f).toInt().coerceIn(0, 255)
+                    paintFlashFillPaint.color = android.graphics.Color.argb(fillA, 76, 175, 80)
+                    paintFlashBorderPaint.color = android.graphics.Color.argb(borderA, 76, 175, 80)
+                    paintFlashBorderPaint.strokeWidth = 3.dp.toPx() / currentDisplayScale
+                    nativeCanvas.drawRect(pb.left, pb.top, pb.right, pb.bottom, paintFlashFillPaint)
+                    nativeCanvas.drawRect(pb.left, pb.top, pb.right, pb.bottom, paintFlashBorderPaint)
+                    if (abs(paintedFlashBlock.angle) > 0.01f) {
                         nativeCanvas.restore()
                     }
                 }

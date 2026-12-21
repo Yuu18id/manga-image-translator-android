@@ -32,14 +32,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -149,15 +150,18 @@ fun RenderEditorDialog(
             EditableRenderBlock.fromTextBlock(idx + 1, clean)
         }
     }
-    var blocks by remember(initialBlocks) { mutableStateOf(mapInitialBlocks()) }
+    val baselineBlocks = remember(initialBlocks) { mapInitialBlocks() }
+    var blocks by remember(initialBlocks) { mutableStateOf(baselineBlocks) }
+    val hasBlockChanges = remember(blocks, baselineBlocks) {
+        EditableRenderBlock.hasVisualChanges(blocks, baselineBlocks)
+    }
+    var showResetBlocksDialog by remember { mutableStateOf(false) }
     var nextBlockId by remember(initialBlocks) { mutableIntStateOf(initialBlocks.size + 1) }
     var selectedBlockId by remember { mutableStateOf<Int?>(null) }
     var isAddBoxMode by remember { mutableStateOf(false) }
     var pendingNewBlockId by remember { mutableStateOf<Int?>(null) }
     var isEditingTextContent by remember { mutableStateOf(false) }
     var textEditingDraft by remember { mutableStateOf("") }
-    var textEditingAlignment by remember { mutableStateOf(TextAlignment.CENTER) }
-    var textEditingOutlineEnabled by remember { mutableStateOf(true) }
     var showColorPicker by remember { mutableStateOf(false) }
     var colorEditTarget by remember { mutableStateOf(ColorEditTarget.TEXT) }
     var isEyedropperActive by remember { mutableStateOf(false) }
@@ -266,10 +270,14 @@ fun RenderEditorDialog(
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var editingPreset by remember { mutableStateOf<TypesetStylePreset?>(null) }
     var paintSourceBlockId by remember { mutableStateOf<Int?>(null) }
-    var paintOptions by remember { mutableStateOf(StyleApplyOptions()) }
+    var paintOptions by remember { mutableStateOf(StyleApplyOptions.forPaintMode()) }
     var paintAppliedCount by remember { mutableIntStateOf(0) }
+    val paintUndoStack = remember { mutableStateListOf<List<EditableRenderBlock>>() }
+    var lastPaintedBlockId by remember { mutableStateOf<Int?>(null) }
+    var lastPaintedEventToken by remember { mutableIntStateOf(0) }
     var lastBlocksSnapshot by remember { mutableStateOf<List<EditableRenderBlock>?>(null) }
     val paintSourceBlock = paintSourceBlockId?.let { id -> blocks.find { it.id == id } }
+    val hapticFeedback = LocalHapticFeedback.current
 
     BackHandler {
         when {
@@ -278,6 +286,8 @@ fun RenderEditorDialog(
             paintSourceBlock != null -> {
                 paintSourceBlockId = null
                 paintAppliedCount = 0
+                paintUndoStack.clear()
+                lastPaintedBlockId = null
             }
             isEyedropperActive -> {
                 isEyedropperActive = false
@@ -402,16 +412,8 @@ fun RenderEditorDialog(
 
                             if (!isInpaintMode) {
                                 IconButton(
-                                    onClick = {
-                                        blocks = mapInitialBlocks()
-                                        nextBlockId = initialBlocks.size + 1
-                                        selectedBlockId = null
-                                        pendingNewBlockId = null
-                                        isAddBoxMode = false
-                                        paintSourceBlockId = null
-                                        paintAppliedCount = 0
-                                        lastBlocksSnapshot = null
-                                    }
+                                    enabled = hasBlockChanges,
+                                    onClick = { showResetBlocksDialog = true }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
@@ -467,6 +469,8 @@ fun RenderEditorDialog(
                                 if (paintSourceBlockId == deletedId) {
                                     paintSourceBlockId = null
                                     paintAppliedCount = 0
+                                    paintUndoStack.clear()
+                                    lastPaintedBlockId = null
                                 }
                                 selectedBlockId = null
                                 pendingNewBlockId = null
@@ -726,21 +730,23 @@ fun RenderEditorDialog(
                         sourceBlock = paintSourceBlock,
                         options = paintOptions,
                         appliedCount = paintAppliedCount,
-                        canUndo = lastBlocksSnapshot != null,
+                        canUndo = paintUndoStack.isNotEmpty(),
                         fontManager = fontManager,
                         defaultRenderConfig = defaultRenderConfig,
                         onOptionsChange = { paintOptions = it },
                         onUndo = {
-                            val snapshot = lastBlocksSnapshot
-                            if (snapshot != null) {
+                            if (paintUndoStack.isNotEmpty()) {
+                                val snapshot = paintUndoStack.removeAt(paintUndoStack.lastIndex)
                                 blocks = snapshot
-                                lastBlocksSnapshot = null
                                 paintAppliedCount = (paintAppliedCount - 1).coerceAtLeast(0)
+                                lastPaintedBlockId = null
                             }
                         },
                         onDone = {
                             paintSourceBlockId = null
                             paintAppliedCount = 0
+                            paintUndoStack.clear()
+                            lastPaintedBlockId = null
                         }
                     )
                 } else {
@@ -870,6 +876,8 @@ fun RenderEditorDialog(
                                                         showStyleActionsMenu = false
                                                         paintSourceBlockId = selectedBlock.id
                                                         paintAppliedCount = 0
+                                                        paintUndoStack.clear()
+                                                        lastPaintedBlockId = null
                                                         lastBlocksSnapshot = null
                                                         isAddBoxMode = false
                                                         isEyedropperActive = false
@@ -960,8 +968,6 @@ fun RenderEditorDialog(
                                         FilledTonalButton(
                                             onClick = {
                                                 textEditingDraft = selectedBlock.translatedText
-                                                textEditingAlignment = selectedBlock.customAlignment ?: TextAlignment.CENTER
-                                                textEditingOutlineEnabled = selectedBlock.isOutlineEnabled
                                                 isEditingTextContent = true
                                             },
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -1434,15 +1440,28 @@ fun RenderEditorDialog(
                     selectedBlockId = selectedBlockId,
                     defaultRenderConfig = defaultRenderConfig,
                     isPaintStyleMode = paintSourceBlock != null,
+                    paintSourceBlockId = paintSourceBlock?.id,
+                    lastPaintedBlockId = lastPaintedBlockId,
+                    lastPaintedEventToken = lastPaintedEventToken,
                     onSelectBlock = { id ->
                         val source = paintSourceBlock
                         if (source != null) {
                             if (id != null && id != source.id && paintOptions.hasAnySelected()) {
-                                lastBlocksSnapshot = blocks
-                                blocks = blocks.map { b ->
-                                    if (b.id == id) b.applyStyleFrom(source, paintOptions) else b
+                                val target = blocks.find { it.id == id }
+                                if (target != null) {
+                                    val painted = target.applyStyleFrom(source, paintOptions)
+                                    if (painted != target) {
+                                        if (paintUndoStack.size >= 20) {
+                                            paintUndoStack.removeAt(0)
+                                        }
+                                        paintUndoStack.add(blocks)
+                                        blocks = blocks.map { b -> if (b.id == id) painted else b }
+                                        paintAppliedCount++
+                                        lastPaintedBlockId = id
+                                        lastPaintedEventToken++
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
-                                paintAppliedCount++
                             }
                         } else {
                             selectedBlockId = id
@@ -1470,8 +1489,6 @@ fun RenderEditorDialog(
                         isAddBoxMode = false
                         pendingNewBlockId = newBlock.id
                         textEditingDraft = ""
-                        textEditingAlignment = TextAlignment.CENTER
-                        textEditingOutlineEnabled = newBlock.isOutlineEnabled
                         isEditingTextContent = true
                     },
                     isEyedropperActive = isEyedropperActive,
@@ -1527,6 +1544,53 @@ fun RenderEditorDialog(
             }
         }
 
+        if (showResetBlocksDialog) {
+            AlertDialog(
+                onDismissRequest = { showResetBlocksDialog = false },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                title = {
+                    Text(
+                        text = stringResource(R.string.typeset_reset_dialog_title),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(stringResource(R.string.typeset_reset_dialog_msg))
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            blocks = baselineBlocks
+                            nextBlockId = initialBlocks.size + 1
+                            selectedBlockId = null
+                            pendingNewBlockId = null
+                            isAddBoxMode = false
+                            paintSourceBlockId = null
+                            paintAppliedCount = 0
+                            paintUndoStack.clear()
+                            lastPaintedBlockId = null
+                            lastBlocksSnapshot = null
+                            showResetBlocksDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text(stringResource(R.string.action_reset))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetBlocksDialog = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
+
         // Dialog for editing translated text content
         if (isEditingTextContent && selectedBlock != null) {
             AlertDialog(
@@ -1574,47 +1638,6 @@ fun RenderEditorDialog(
                             label = { Text(stringResource(R.string.typeset_translated_label)) },
                             shape = RoundedCornerShape(14.dp)
                         )
-
-                        // Alignment Selector Row inside Edit Text Dialog
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.typeset_alignment_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            TextAlignmentTogglePill(
-                                alignment = textEditingAlignment,
-                                onAlignmentChanged = { textEditingAlignment = it },
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                cornerRadius = 10.dp
-                            )
-                        }
-
-                        // Outline Toggle Row inside Edit Text Dialog
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.typeset_outline_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Switch(
-                                checked = textEditingOutlineEnabled,
-                                onCheckedChange = { textEditingOutlineEnabled = it },
-                                modifier = Modifier.scale(0.85f)
-                            )
-                        }
                     }
                 },
                 confirmButton = {
@@ -1624,11 +1647,7 @@ fun RenderEditorDialog(
                             if (cleanText.isBlank() && pendingNewBlockId == selectedBlock.id) {
                                 closeTextEditDialog(discardPendingNew = true)
                             } else {
-                                val updated = selectedBlock.copy(
-                                    translatedText = cleanText,
-                                    customAlignment = textEditingAlignment,
-                                    isOutlineEnabled = textEditingOutlineEnabled
-                                )
+                                val updated = selectedBlock.copy(translatedText = cleanText)
                                 blocks = blocks.map { if (it.id == updated.id) updated else it }
                                 closeTextEditDialog(discardPendingNew = false)
                             }

@@ -68,6 +68,13 @@
     <string name="translate_retry_checkpoint_hint">已保存扫描结果，可直接更换引擎或重试。</string>
     <string name="translate_rescan">重新扫描</string>
     <string name="translate_full_rescan">完全重新扫描</string>
+    <string name="translate_full_rescan_menu">完全重新扫描…</string>
+    <string name="translate_full_rescan_dialog_title">运行完全重新扫描？</string>
+    <string name="translate_full_rescan_dialog_msg">将从头重新执行检测、OCR、翻译、修复与渲染。当前会话中的排版与修复修改将被丢弃，并可能消耗 API 配额。</string>
+    <string name="translate_full_rescan_dialog_tip">提示：如果只想更改语言或翻译引擎，请使用底部的“重新翻译”按钮。</string>
+    <string name="translate_full_rescan_confirm_btn">重新扫描</string>
+    <string name="typeset_reset_dialog_title">重置编辑器修改？</string>
+    <string name="typeset_reset_dialog_msg">此编辑器中所有未保存的文本、位置和样式修改都将被还原。</string>
     <string name="translate_initializing">正在初始化 AI 模型...</string>
     <string name="translate_complete">翻译完成</string>
     <string name="translate_cancelled">已取消</string>

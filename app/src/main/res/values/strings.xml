@@ -68,6 +68,13 @@
     <string name="translate_retry_checkpoint_hint">Scan saved. Switch provider or retry.</string>
     <string name="translate_rescan">Rescan</string>
     <string name="translate_full_rescan">Full Rescan</string>
+    <string name="translate_full_rescan_menu">Full rescan…</string>
+    <string name="translate_full_rescan_dialog_title">Run full rescan?</string>
+    <string name="translate_full_rescan_dialog_msg">Detection, OCR, translation, inpainting, and rendering will run again from scratch. Current typeset and inpaint edits in this session will be discarded, and API quota may be used.</string>
+    <string name="translate_full_rescan_dialog_tip">Tip: If you only want to change language or translator engine, use Re-Translate at the bottom instead.</string>
+    <string name="translate_full_rescan_confirm_btn">Full Rescan</string>
+    <string name="typeset_reset_dialog_title">Reset editor changes?</string>
+    <string name="typeset_reset_dialog_msg">All unsaved text, position, and style changes in this editor will be reverted.</string>
     <string name="translate_initializing">Initializing AI models...</string>
     <string name="translate_complete">Translation complete</string>
     <string name="translate_cancelled">Cancelled</string>
