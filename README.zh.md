@@ -102,7 +102,7 @@
 * **批量翻译与断点重译：** 通过 Android SAF 选择文件夹并用前台通知追踪进度（`BatchTranslationService`）；OCR 结果与去字底图作为检查点持久化保存，网络失败重试或切换翻译引擎时无需重新跑本地视觉模型。
 * **多翻译引擎与现代密钥管理：** 支持 Gemini、OpenAI、Claude、Groq、DeepSeek、GLM、OpenRouter、DeepL（Free/Pro）、Naver Papago、Google Translate（`gtx`）、`None` 以及 Ollama / LM Studio / vLLM 自定义 OpenAI 兼容接口（含 SSRF/重定向校验、SHA-256 密钥状态验证及 `ModalBottomSheet` 可搜索模型选择器）。
 * **安全的自定义 LLM 提示词：** 用户可自定义 `{target_lang}` 的翻译风格与语气指令，而 `<|number|>` 结构化输出协议由底层强校验保护。
-* **界面语言：** 支持英语、印度尼西亚语、日语及简体中文。
+* **界面语言：** 支持英语、印度尼西亚语、日语、韩语、简体中文、繁体中文、法语及西班牙语。
 
 ---
 

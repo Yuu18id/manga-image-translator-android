@@ -102,7 +102,7 @@ CJKE 원문 언어(**일본 만화(Manga), 한국 웹툰/만화(Manhwa), 중국 
 * **배치 처리 & 체크포인트 복구:** Android SAF 폴더 스캔 및 포그라운드 진행 알림(`BatchTranslationService`)을 지원하며, 번역 API 오류가 나도 OCR 및 인페인팅 배경이 체크포인트로 보존되어 엔진만 바꿔 재번역할 수 있습니다.
 * **지원 번역기 & API 키 UX:** Gemini, OpenAI, Claude, Groq, DeepSeek, GLM, OpenRouter, DeepL(Free/Pro), Naver Papago, Google Translate(`gtx`), `None`, Ollama / OpenAI 호환 커스텀 엔드포인트를 지원하며 SHA-256 키 검증 상태와 `ModalBottomSheet` 모델 선택기를 제공합니다.
 * **커스텀 LLM 시스템 프롬프트:** `<|number|>` 구조 파싱은 코드로 안전하게 고정한 채 `{target_lang}` 문체·말투 지시만 자유롭게 수정할 수 있습니다.
-* **앱 UI 언어:** 영어, 인도네시아어, 일본어, 중국어 간체를 지원합니다.
+* **앱 UI 언어:** 영어, 인도네시아어, 일본어, 한국어, 중국어(간체·번체), 프랑스어, 스페인어를 지원합니다.
 
 ---
 

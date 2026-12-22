@@ -1,0 +1,428 @@
+<resources>
+    <string name="app_name">Manga Translator</string>
+
+    <!-- Navigation -->
+    <string name="nav_gallery">圖庫</string>
+    <string name="nav_translate">翻譯</string>
+    <string name="nav_settings">設定</string>
+
+    <!-- Common Actions -->
+    <string name="action_back">返回</string>
+    <string name="action_close">關閉</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_delete">刪除</string>
+    <string name="action_clear_all">全部清除</string>
+    <string name="action_retry">重試</string>
+    <string name="action_share">分享</string>
+    <string name="action_select_all">全選</string>
+    <string name="action_apply">套用</string>
+    <string name="action_save">儲存</string>
+    <string name="action_typeset">排版</string>
+    <string name="action_remove">移除</string>
+    <string name="action_move_up">上移</string>
+    <string name="action_move_down">下移</string>
+    <string name="action_reset">重設</string>
+    <string name="action_collapse">收合</string>
+    <string name="action_expand">展開</string>
+
+    <!-- Home Screen -->
+    <string name="home_single_title">單頁翻譯</string>
+    <string name="home_single_subtitle">翻譯 1 頁漫畫</string>
+    <string name="home_batch_title">章節批次翻譯</string>
+    <string name="home_batch_subtitle">翻譯資料夾或整話章節</string>
+    <string name="home_batch_in_progress">翻譯中 %1$d/%2$d</string>
+    <string name="home_recent_title">最近翻譯</string>
+    <string name="home_empty_title">尚無翻譯紀錄</string>
+    <string name="home_empty_subtitle">選擇漫畫圖片即可開始自動 AI 翻譯。</string>
+    <string name="home_select_image">選擇漫畫圖片</string>
+
+    <!-- Translate Screen -->
+    <string name="translate_title">漫畫翻譯</string>
+    <string name="translate_edit_title">編輯與重新翻譯</string>
+    <string name="translate_no_image">尚未選擇圖片</string>
+    <string name="translate_target_lang">目標語言</string>
+    <string name="translate_engine">翻譯引擎</string>
+    <string name="translate_review_mode">檢視文字區域</string>
+    <string name="translate_select_target">選擇目標語言</string>
+    <string name="translate_search_language">搜尋語言…</string>
+    <string name="translate_select_engine">選擇翻譯引擎</string>
+    <string name="translate_engine_requires_key">需於設定中輸入 API 金鑰</string>
+    <string name="translate_engine_free">免費 / 內建</string>
+    <string name="translate_toggle_original">原圖</string>
+    <string name="translate_toggle_translated">譯圖</string>
+    <string name="translate_action_btn">翻譯</string>
+    <string name="translate_action_review_btn">檢視並翻譯</string>
+    <string name="translate_edit_typeset">編輯文字與氣泡</string>
+    <string name="translate_retranslate_text">重新翻譯</string>
+    <string name="translate_retry_translation">重試翻譯</string>
+    <string name="translate_retry_checkpoint_hint">掃描已儲存。請切換翻譯服務或重試。</string>
+    <string name="translate_full_rescan">完整重新掃描</string>
+    <string name="translate_full_rescan_menu">完整重新掃描…</string>
+    <string name="translate_full_rescan_dialog_title">執行完整重新掃描？</string>
+    <string name="translate_full_rescan_dialog_msg">偵測、OCR、翻譯、背景修補及文字渲染將全部重新執行。目前工作階段的排版與修補編輯將會被捨棄，且可能消耗 API 配額。</string>
+    <string name="translate_full_rescan_dialog_tip">提示：若僅需變更語言或翻譯引擎，請改用底部的「重新翻譯」。</string>
+    <string name="translate_full_rescan_confirm_btn">完整重新掃描</string>
+    <string name="typeset_reset_dialog_title">重設編輯器變更？</string>
+    <string name="typeset_reset_dialog_msg">此編輯器中所有尚未儲存的文字、位置與樣式變更都將還原。</string>
+    <string name="typeset_unsaved_dialog_title">離開前要儲存變更嗎？</string>
+    <string name="typeset_unsaved_dialog_msg">此頁面有尚未儲存的編輯。要立即儲存，還是捨棄並返回？</string>
+    <string name="typeset_unsaved_pending_strokes_note">注意：尚未套用的修補筆刷筆跡若未先套用，將會一併捨棄。</string>
+    <string name="typeset_discard_changes_btn">捨棄</string>
+    <string name="translate_cancelled">已取消</string>
+    <string name="translate_stage_detection">正在偵測文字氣泡…</string>
+    <string name="translate_stage_ocr">正在辨識文字 (OCR)…</string>
+    <string name="translate_stage_translation">正在翻譯文字…</string>
+    <string name="translate_stage_inpainting">正在清除原文…</string>
+    <string name="translate_stage_rendering">正在渲染譯文…</string>
+
+    <!-- Detection Review Editor -->
+    <string name="editor_review_title">檢視文字氣泡</string>
+    <string name="editor_selected_bubble">已選取氣泡</string>
+    <string name="editor_delete_sfx">刪除 / 忽略音效字</string>
+    <plurals name="editor_continue_translate">
+        <item quantity="other">繼續翻譯 (%1$d 個氣泡)</item>
+    </plurals>
+    <string name="editor_action_add_box">新增文字框</string>
+    <string name="editor_action_reset">重設初始值</string>
+    <string name="editor_reset_rotation">重設旋轉</string>
+
+    <!-- Render Typeset Editor -->
+    <string name="typeset_title">自訂漫畫文字</string>
+    <string name="typeset_empty_bubble">(空白氣泡)</string>
+    <string name="typeset_edit_text_btn">編輯文字</string>
+    <string name="typeset_decrease_font">縮小字體</string>
+    <string name="typeset_increase_font">放大字體</string>
+    <string name="typeset_align_left">靠左對齊</string>
+    <string name="typeset_align_center">置中對齊</string>
+    <string name="typeset_align_right">靠右對齊</string>
+    <string name="typeset_align_justify">左右對齊</string>
+    <string name="typeset_style_bold">粗體</string>
+    <string name="typeset_style_italic">斜體</string>
+    <string name="typeset_case_uppercase">全部大寫</string>
+    <string name="typeset_case_lowercase">全部小寫</string>
+    <string name="typeset_font_select">選擇字型</string>
+    <string name="typeset_color_picker_title">文字顏色</string>
+    <string name="typeset_color_auto">預設 (黑色)</string>
+    <string name="typeset_color_preset">預設色彩</string>
+    <string name="typeset_color_custom">自訂顏色 (RGB / Hex)</string>
+    <string name="typeset_color_pick_from_image">從圖片取色</string>
+    <string name="typeset_show_original">顯示原圖</string>
+    <string name="typeset_show_translated">顯示譯圖</string>
+    <string name="typeset_alignment_label">文字對齊</string>
+    <string name="typeset_eyedropper_hint">輕觸並拖曳以從圖片中取色</string>
+    <string name="typeset_eyedropper_apply">套用所選顏色</string>
+    <string name="typeset_color_hex">Hex 色碼</string>
+    <string name="typeset_color_reset_default">恢復預設值</string>
+    <string name="typeset_color_black">黑色</string>
+    <string name="typeset_color_white">白色</string>
+    <string name="typeset_color_red">紅色</string>
+    <string name="typeset_color_crimson">深紅</string>
+    <string name="typeset_color_blue">藍色</string>
+    <string name="typeset_color_navy">深藍</string>
+    <string name="typeset_color_yellow">黃色 / 金色</string>
+    <string name="typeset_color_green">綠色</string>
+    <string name="typeset_color_orange">橘色</string>
+    <string name="typeset_color_purple">紫色</string>
+    <string name="typeset_color_cyan">青色</string>
+    <string name="typeset_color_magenta">洋紅 / 粉紅</string>
+    <string name="typeset_hint_idle">輕觸氣泡即可移動、縮放、使用上方控點旋轉或編輯文字。</string>
+    <plurals name="typeset_save_apply">
+        <item quantity="other">儲存變更 (%1$d 個氣泡)</item>
+    </plurals>
+    <string name="typeset_dialog_edit_title">編輯氣泡文字 #%1$d</string>
+    <string name="typeset_ocr_label">原始文字 (OCR)：</string>
+    <string name="typeset_translated_label">翻譯後文字</string>
+    <string name="typeset_tool_add_box_short">新增框</string>
+    <string name="typeset_tool_inpaint_short">修補</string>
+    <string name="typeset_hint_add">在頁面拖曳或輕觸即可放置新的文字框。</string>
+    <string name="typeset_color_text_short">文字</string>
+    <string name="typeset_bg_fill_short">底色</string>
+    <string name="typeset_bg_picker_title">背景填色</string>
+    <string name="typeset_bg_transparent">無 (透明)</string>
+    <string name="typeset_outline_short">外框</string>
+    <string name="typeset_outline_label">文字外框</string>
+    <string name="typeset_outline_enable">啟用文字外框</string>
+    <string name="typeset_outline_disable">停用文字外框</string>
+    <string name="typeset_outline_picker_title">外框顏色</string>
+    <string name="typeset_outline_color_auto">自動 (高對比)</string>
+    <string name="typeset_outline_color_select">選擇外框顏色</string>
+    <string name="typeset_tab_text">文字</string>
+    <string name="typeset_tab_style">樣式</string>
+    <string name="typeset_tab_spacing">間距</string>
+    <string name="typeset_tab_effects">效果</string>
+    <string name="typeset_sfx_flow_label">文字排列流向</string>
+    <string name="typeset_flow_normal">標準</string>
+    <string name="typeset_flow_arch">弧形</string>
+    <string name="typeset_flow_wave">波浪</string>
+    <string name="typeset_flow_cascade">階梯</string>
+    <string name="typeset_jitter_label">錯落 / 抖動</string>
+    <string name="typeset_jitter_off">關閉</string>
+    <string name="typeset_jitter_reroll">重新隨機抖動</string>
+    <string name="typeset_hyphen_wrap_short">斷字 -</string>
+    <string name="typeset_hyphen_wrap_desc">使用連字號換行拆開長單字</string>
+    <string name="typeset_hyphen_wrap_vertical_hint">僅適用橫排氣泡</string>
+    <string name="typeset_outline_size_label">外框粗細</string>
+    <string name="typeset_line_spacing_label">行距</string>
+    <string name="typeset_letter_spacing_label">字距</string>
+    <string name="typeset_vertical_line_spacing_label">列距</string>
+    <string name="typeset_vertical_letter_spacing_label">直排字距</string>
+    <string name="typeset_spacing_auto">自動</string>
+    <string name="typeset_reset_default_value">重設為預設值</string>
+    <string name="typeset_action_inpaint_mode">畫面修補微調</string>
+    <string name="typeset_inpaint_applying">正在套用修補…</string>
+    <string name="typeset_inpaint_tool_clean">清除</string>
+    <string name="typeset_inpaint_tool_restore">還原</string>
+    <string name="typeset_inpaint_tool_brush">筆刷</string>
+    <string name="typeset_inpaint_tool_eraser">橡皮擦</string>
+    <string name="typeset_inpaint_text_overlay">文字顯示</string>
+    <string name="typeset_inpaint_text_dim">淡化</string>
+    <string name="typeset_inpaint_text_hide">隱藏</string>
+    <string name="typeset_inpaint_text_show">文字</string>
+    <string name="typeset_inpaint_undo">復原</string>
+    <string name="typeset_inpaint_redo">重做</string>
+    <string name="typeset_inpaint_clear">清除</string>
+    <string name="typeset_inpaint_done">完成</string>
+    <string name="typeset_inpaint_apply_clean">清除區域</string>
+    <string name="typeset_inpaint_apply_restore">還原區域</string>
+
+    <!-- Gallery & Reader Screen -->
+    <string name="gallery_title">圖庫</string>
+    <plurals name="gallery_selected_count">
+        <item quantity="other">已選取 %1$d 項</item>
+    </plurals>
+    <string name="gallery_menu_clear_all">清除所有紀錄</string>
+    <string name="gallery_empty_title">尚無翻譯紀錄</string>
+    <string name="gallery_empty_subtitle">您翻譯過的漫畫頁面將會自動顯示在這裡。</string>
+    <string name="gallery_dialog_clear_title">清除所有紀錄？</string>
+    <string name="gallery_dialog_clear_msg">所有已翻譯的圖片將會從裝置儲存空間永久刪除。</string>
+    <plurals name="gallery_dialog_delete_title">
+        <item quantity="other">刪除 %1$d 個項目？</item>
+    </plurals>
+    <string name="gallery_dialog_delete_msg">所選項目將從歷史紀錄與儲存空間中永久刪除。</string>
+    <string name="gallery_retranslate_btn">重新翻譯</string>
+    <plurals name="gallery_album_badge">
+        <item quantity="other">%1$d 頁</item>
+    </plurals>
+    <string name="gallery_no_image">無圖片</string>
+    <string name="gallery_selected_badge">已選取</string>
+    <string name="gallery_single_page_title">單頁</string>
+    <string name="gallery_item_more_desc">項目選項</string>
+    <string name="reader_dialog_delete_title">刪除圖片？</string>
+    <string name="reader_dialog_delete_msg">確定要從歷史紀錄和儲存空間中刪除此翻譯嗎？</string>
+    <string name="reader_show_original">原圖</string>
+    <string name="reader_show_translated">譯圖</string>
+    <string name="reader_page_indicator">第 %1$d / %2$d 頁</string>
+    <string name="reader_prev_page">上一頁</string>
+    <string name="reader_next_page">下一頁</string>
+    <string name="action_save_to_gallery">儲存至裝置</string>
+    <string name="gallery_save_selected">儲存至裝置</string>
+    <string name="gallery_save_album">將相簿儲存至裝置</string>
+    <string name="gallery_save_page">儲存目前頁面</string>
+    <string name="gallery_save_success_single">已儲存至 Pictures/MangaTranslator</string>
+    <plurals name="gallery_save_success_multiple">
+        <item quantity="other">已將 %1$d 張圖片儲存至 Pictures/MangaTranslator</item>
+    </plurals>
+    <string name="gallery_save_replace_denied">沒有覆寫現有圖片的權限</string>
+    <string name="gallery_save_read_permission_required">請在設定中允許相片存取權限，才能取代 Pictures/MangaTranslator 中的現有檔案</string>
+    <string name="gallery_save_protected_overwrite_blocked">無法覆寫 .nomedia 資料夾內由本應用程式此次安裝以外建立的現有檔案</string>
+    <plurals name="reader_save_chapter_prompt">
+        <item quantity="other">儲存整話章節 (%1$d 頁)</item>
+    </plurals>
+    <string name="reader_save_options_title">儲存至裝置</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">設定</string>
+    <string name="settings_language_engine">語言與引擎</string>
+    <string name="settings_default_target_lang">預設目標語言</string>
+    <string name="settings_default_translator">預設翻譯引擎</string>
+    <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (多語言 CJK+EN, INT8)</string>
+    <string name="settings_api_keys">API 金鑰</string>
+    <string name="settings_api_keys_subtitle">設定各翻譯服務的 API 金鑰。金鑰將安全地儲存在本地應用程式儲存空間。</string>
+    <string name="settings_key_unencrypted_warning">此裝置不支援 Android KeyStore 加密；已儲存的金鑰將使用未加密的本地備援空間保存。</string>
+    <string name="settings_key_active">啟用中</string>
+    <string name="settings_key_none">尚未設定金鑰</string>
+    <string name="settings_get_key">取得金鑰</string>
+    <string name="settings_paste_key_hint">在此貼上您的 API 金鑰…</string>
+    <string name="settings_clear_key">清除金鑰</string>
+    <string name="settings_active_model_label">目前模型</string>
+    <string name="settings_select_model_title">選擇 %1$s 模型</string>
+    <string name="settings_custom_base_url">端點基底網址 (Base URL)</string>
+    <string name="settings_custom_base_url_hint">例如：http://localhost:11434/v1</string>
+    <string name="settings_hide_key">隱藏金鑰</string>
+    <string name="settings_show_key">顯示金鑰</string>
+    <string name="settings_verify_btn">驗證</string>
+    <string name="settings_verifying_status">驗證中…</string>
+    <string name="settings_key_verified">已驗證</string>
+    <string name="settings_key_unverified">已儲存 (未驗證)</string>
+    <string name="settings_key_saved">憑證已儲存</string>
+    <string name="settings_verify_prompt">輕觸「驗證」以檢查金鑰</string>
+    <string name="settings_custom_endpoint_unverified">輕觸「驗證」以載入模型</string>
+    <plurals name="settings_model_count_chip">
+        <item quantity="other">%1$d 個模型</item>
+    </plurals>
+    <string name="settings_model_tap_to_choose">輕觸以選擇模型</string>
+    <string name="settings_model_verify_to_load">請先驗證金鑰以載入可用模型</string>
+    <string name="settings_search_models_hint">搜尋模型…</string>
+    <string name="settings_no_models_loaded">尚未載入任何模型。請先驗證 API 金鑰或端點以取得可用模型。</string>
+    <string name="settings_use_custom_model_id">使用自訂模型 ID：\"%1$s\"</string>
+    <string name="settings_no_models_matching">找不到符合 \"%1$s\" 的模型</string>
+    <string name="settings_papago_hint">格式：clientId:clientSecret</string>
+    <string name="settings_papago_format_error">請使用 clientId:clientSecret 格式</string>
+    <string name="settings_prompt_section_title">LLM 系統提示詞</string>
+    <string name="settings_prompt_switch_label">自訂系統提示詞</string>
+    <string name="settings_prompt_switch_inactive_desc">已停用 (目前使用內建預設提示詞)</string>
+    <string name="settings_prompt_switch_active_desc">已啟用 (使用下方自訂提示詞)</string>
+    <string name="settings_prompt_input_label">自訂系統提示詞</string>
+    <string name="settings_prompt_input_placeholder">例如：請以自然流暢的對話語氣翻譯為 {target_lang}…</string>
+    <string name="settings_prompt_load_template">重設為預設範本</string>
+    <string name="settings_prompt_placeholder_hint">提示：可使用 {target_lang} 作為動態變數，自動帶入所選目標語言。</string>
+    <string name="settings_fonts_title">字型與排版</string>
+    <string name="settings_fonts_default_label">預設對話字型</string>
+    <string name="settings_fonts_manage_title">管理自訂字型</string>
+    <string name="settings_fonts_manage_subtitle">匯入本地 .ttf 或 .otf 字型，作為預設或單一氣泡專用字型。</string>
+    <string name="settings_fonts_manage_empty">尚未匯入自訂字型</string>
+    <string name="settings_fonts_manage_count_one">已匯入 1 個自訂字型</string>
+    <plurals name="settings_fonts_manage_count_many">
+        <item quantity="other">已匯入 %1$d 個自訂字型</item>
+    </plurals>
+    <string name="settings_fonts_imported_empty">尚未匯入任何自訂字型。加入 .ttf 或 .otf 檔案即可設為預設或在氣泡編輯器中使用。</string>
+    <string name="settings_fonts_default_badge">預設</string>
+    <string name="font_import_action">匯入字型 (.ttf / .otf)</string>
+    <string name="font_import_success_single">已匯入 %1$s</string>
+    <plurals name="font_import_success_multi">
+        <item quantity="other">已匯入 %1$d 個字型</item>
+    </plurals>
+    <string name="font_import_error_generic">匯入字型失敗</string>
+    <string name="font_delete_action">移除字型</string>
+    <string name="font_deleted_msg">已移除 %1$s</string>
+    <string name="settings_storage">儲存空間</string>
+    <string name="settings_storage_subtitle">刪除已儲存的翻譯圖片與快取</string>
+    <string name="settings_clear_history_btn">清除翻譯紀錄</string>
+    <string name="settings_dialog_clear_title">清除紀錄</string>
+    <string name="settings_dialog_clear_msg">確定要刪除所有翻譯紀錄嗎？此操作無法復原。</string>
+    <string name="settings_about">關於</string>
+    <string name="settings_version">版本 %1$s</string>
+    <string name="settings_developed_by">開發者：@%1$s</string>
+    <string name="settings_open_source_licenses">開放原始碼授權</string>
+    <string name="settings_licenses_subtitle">ML 模型、內建字型與第三方程式庫</string>
+    <string name="settings_licenses_tab_notices">聲明</string>
+    <string name="settings_licenses_load_error">無法載入授權條款內容。</string>
+
+    <!-- Batch Screen -->
+    <string name="batch_title">批次翻譯</string>
+    <string name="batch_sort_filename">依檔名自動排序</string>
+    <string name="batch_add_pages">新增頁面</string>
+    <plurals name="batch_start_btn">
+        <item quantity="other">開始批次翻譯 (%1$d 頁)</item>
+    </plurals>
+    <string name="batch_empty_title">尚未選擇頁面</string>
+    <string name="batch_empty_subtitle">請選擇資料夾或從圖庫挑選圖片。</string>
+    <string name="batch_select_pages">選擇漫畫頁面</string>
+    <string name="batch_upload_source_title">選擇來源</string>
+    <string name="batch_source_folder_title">資料夾</string>
+    <string name="batch_source_gallery_title">圖庫</string>
+    <string name="batch_source_folder_fallback_name">資料夾</string>
+    <string name="batch_scanning_folder">正在掃描資料夾…</string>
+    <plurals name="batch_folder_added_msg">
+        <item quantity="other">已從「%2$s」加入 %1$d 頁</item>
+    </plurals>
+    <string name="batch_folder_empty_msg">所選資料夾中找不到支援的圖片</string>
+    <string name="batch_folder_duplicates_msg">該資料夾中的所有圖片都已在佇列中</string>
+    <string name="batch_folder_failed_msg">讀取所選資料夾失敗</string>
+    <string name="batch_status_queued">排隊中</string>
+    <string name="batch_status_done">完成</string>
+    <string name="batch_status_failed">失敗</string>
+    <plurals name="batch_read_chapter">
+        <item quantity="other">閱讀章節 (%1$d 頁)</item>
+    </plurals>
+    <string name="batch_preview_done">預覽 (%1$d)</string>
+    <string name="batch_new_batch">建立新批次</string>
+    <string name="batch_retry_failed">重試失敗項目 (%1$d)</string>
+    <string name="batch_clear_dialog_title">清除批次工作</string>
+    <string name="batch_clear_dialog_msg">確定要清除目前批次中的所有頁面嗎？</string>
+    <string name="batch_status_in_progress">正在翻譯章節…</string>
+    <string name="batch_status_error">批次完成，但發生部分錯誤</string>
+    <string name="batch_status_all_done">章節翻譯完成！</string>
+    <string name="album_name_label">章節名稱</string>
+    <string name="album_rename_edit">編輯章節名稱</string>
+    <string name="album_rename_hint">輸入章節名稱 (例如：第 1 話)</string>
+    <string name="gallery_menu_rename_album">重新命名章節</string>
+
+    <!-- Batch Translation Notification Strings -->
+    <string name="notification_channel_batch_title">章節批次翻譯</string>
+    <string name="notification_channel_batch_desc">顯示背景章節翻譯的進度與狀態</string>
+    <string name="notification_batch_title">正在翻譯章節</string>
+    <string name="notification_batch_progress">第 %1$d 頁，共 %2$d 頁 (%3$d%%)</string>
+    <string name="notification_batch_progress_with_stage">第 %1$d 頁，共 %2$d 頁 (%3$d%%) • %4$s</string>
+    <string name="notification_batch_complete_title">章節翻譯完成</string>
+    <plurals name="notification_batch_complete_msg">
+        <item quantity="other">已成功翻譯 %1$d / %2$d 頁</item>
+    </plurals>
+
+    <!-- Typeset Style Paint, Apply & Presets -->
+    <string name="typeset_tool_presets_short">預設集</string>
+    <string name="typeset_style_actions_desc">樣式操作</string>
+    <string name="typeset_style_action_paint">樣式複製筆</string>
+    <string name="typeset_style_action_apply_page">套用至整頁…</string>
+    <string name="typeset_style_action_presets">樣式預設集…</string>
+    <string name="typeset_style_action_save_preset">儲存為預設集…</string>
+    <string name="typeset_style_action_set_default">設為全域預設</string>
+    <string name="typeset_style_saved_default">已儲存為全域預設排版</string>
+    <string name="typeset_paint_title">複製自 #%1$d</string>
+    <string name="typeset_paint_hint">輕觸其他氣泡即可複製所選樣式</string>
+    <plurals name="typeset_paint_applied_count">
+        <item quantity="other">已套用至 %1$d 個氣泡</item>
+    </plurals>
+    <string name="typeset_opt_outline_size">外框粗細</string>
+    <string name="typeset_opt_outline_toggle">外框開/關</string>
+    <string name="typeset_opt_line_spacing">行距</string>
+    <string name="typeset_opt_letter_spacing">字距</string>
+    <string name="typeset_opt_hyphen_wrap">斷字 -</string>
+    <string name="typeset_opt_font_style">字型與樣式</string>
+    <string name="typeset_opt_alignment">對齊</string>
+    <string name="typeset_opt_colors">顏色</string>
+    <string name="typeset_opt_flow">文字流向</string>
+    <string name="typeset_opt_jitter">字元抖動</string>
+    <string name="typeset_apply_sheet_title">將樣式套用至整頁</string>
+    <string name="typeset_apply_scope_label">目標氣泡</string>
+    <string name="typeset_apply_scope_all">其他全部 (%1$d)</string>
+    <string name="typeset_apply_scope_same_font">相同字型 (%1$d)</string>
+    <string name="typeset_apply_scope_horizontal">橫排 (%1$d)</string>
+    <string name="typeset_apply_attrs_label">要複製的屬性</string>
+    <plurals name="typeset_apply_confirm_btn">
+        <item quantity="other">套用至 %1$d 個氣泡</item>
+    </plurals>
+    <plurals name="typeset_apply_done_snackbar">
+        <item quantity="other">已將樣式套用至 %1$d 個氣泡</item>
+    </plurals>
+    <string name="typeset_action_undo">復原</string>
+    <string name="typeset_presets_title">樣式預設集</string>
+    <string name="typeset_presets_save_current">儲存目前樣式</string>
+    <string name="typeset_presets_restore_defaults">還原預設</string>
+    <string name="typeset_presets_empty">尚未儲存任何預設集。</string>
+    <string name="typeset_presets_select_bubble_hint">請先選取一個氣泡再套用預設集。</string>
+    <string name="typeset_preset_applied_snackbar">已套用預設集「%1$s」</string>
+    <string name="typeset_preset_saved_snackbar">已儲存預設集「%1$s」</string>
+    <string name="typeset_preset_updated_snackbar">已更新預設集「%1$s」</string>
+    <string name="typeset_preset_more_desc">預設集選項</string>
+    <string name="typeset_preset_action_edit">編輯預設集…</string>
+    <string name="typeset_preset_action_update_from_bubble">從所選氣泡更新</string>
+    <string name="typeset_edit_preset_title">編輯樣式預設集</string>
+    <string name="typeset_save_preset_title">儲存樣式預設集</string>
+    <string name="typeset_save_preset_name_label">預設集名稱</string>
+    <string name="typeset_save_preset_default_name">樣式 %1$d</string>
+    <string name="typeset_save_preset_include_colors">包含文字、背景與外框顏色</string>
+    <string name="typeset_save_preset_note">文字內容、字體大小、位置、旋轉角度與排列方向皆不會被覆蓋。</string>
+
+    <!-- Settings: Default Typography -->
+    <string name="settings_default_typography_title">預設排版</string>
+    <string name="settings_default_typography_sheet_title">預設排版</string>
+    <string name="settings_default_typography_subtitle">新頁面的預設文字外框、間距與換行設定</string>
+    <string name="settings_default_typography_no_outline">無外框</string>
+    <string name="settings_default_outline_enabled">預設啟用文字外框</string>
+    <string name="settings_default_hyphen_wrap_label">連字號斷字換行 (斷字 -)</string>
+    <string name="settings_default_hyphen_auto">自動</string>
+    <string name="settings_default_hyphen_on">一律開啟</string>
+    <string name="settings_default_hyphen_off">一律關閉</string>
+    <string name="settings_reset_all_defaults">重設為預設值</string>
+</resources>

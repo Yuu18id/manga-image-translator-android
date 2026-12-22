@@ -1,0 +1,428 @@
+<resources>
+    <string name="app_name">Manga Translator</string>
+
+    <!-- Navigation -->
+    <string name="nav_gallery">갤러리</string>
+    <string name="nav_translate">번역</string>
+    <string name="nav_settings">설정</string>
+
+    <!-- Common Actions -->
+    <string name="action_back">뒤로</string>
+    <string name="action_close">닫기</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_delete">삭제</string>
+    <string name="action_clear_all">모두 삭제</string>
+    <string name="action_retry">다시 시도</string>
+    <string name="action_share">공유</string>
+    <string name="action_select_all">모두 선택</string>
+    <string name="action_apply">적용</string>
+    <string name="action_save">저장</string>
+    <string name="action_typeset">식자</string>
+    <string name="action_remove">제거</string>
+    <string name="action_move_up">위로 이동</string>
+    <string name="action_move_down">아래로 이동</string>
+    <string name="action_reset">초기화</string>
+    <string name="action_collapse">접기</string>
+    <string name="action_expand">펼치기</string>
+
+    <!-- Home Screen -->
+    <string name="home_single_title">단일 페이지</string>
+    <string name="home_single_subtitle">만화 1페이지 번역</string>
+    <string name="home_batch_title">챕터 일괄 번역</string>
+    <string name="home_batch_subtitle">폴더 또는 챕터 전체 번역</string>
+    <string name="home_batch_in_progress">번역 중 %1$d/%2$d</string>
+    <string name="home_recent_title">최근 번역 기록</string>
+    <string name="home_empty_title">아직 번역 기록이 없습니다</string>
+    <string name="home_empty_subtitle">만화 이미지를 선택하여 자동 AI 번역을 시작하세요.</string>
+    <string name="home_select_image">만화 이미지 선택</string>
+
+    <!-- Translate Screen -->
+    <string name="translate_title">만화 번역</string>
+    <string name="translate_edit_title">편집 및 재번역</string>
+    <string name="translate_no_image">선택된 이미지가 없습니다</string>
+    <string name="translate_target_lang">번역 대상 언어</string>
+    <string name="translate_engine">번역기</string>
+    <string name="translate_review_mode">텍스트 영역 검토</string>
+    <string name="translate_select_target">번역 대상 언어 선택</string>
+    <string name="translate_search_language">언어 검색…</string>
+    <string name="translate_select_engine">번역기 선택</string>
+    <string name="translate_engine_requires_key">설정에서 API 키 입력 필요</string>
+    <string name="translate_engine_free">무료 / 내장</string>
+    <string name="translate_toggle_original">원본</string>
+    <string name="translate_toggle_translated">번역본</string>
+    <string name="translate_action_btn">번역</string>
+    <string name="translate_action_review_btn">검토 후 번역</string>
+    <string name="translate_edit_typeset">텍스트 및 말풍선 편집</string>
+    <string name="translate_retranslate_text">재번역</string>
+    <string name="translate_retry_translation">번역 다시 시도</string>
+    <string name="translate_retry_checkpoint_hint">스캔이 저장되었습니다. 번역기를 변경하거나 다시 시도하세요.</string>
+    <string name="translate_full_rescan">전체 다시 스캔</string>
+    <string name="translate_full_rescan_menu">전체 다시 스캔…</string>
+    <string name="translate_full_rescan_dialog_title">전체 다시 스캔을 실행할까요?</string>
+    <string name="translate_full_rescan_dialog_msg">텍스트 검출, OCR, 번역, 배경 복원(인페인트) 및 렌더링이 처음부터 다시 실행됩니다. 현재 세션의 식자 및 인페인트 편집 내용이 사라지며 API 할당량이 소모될 수 있습니다.</string>
+    <string name="translate_full_rescan_dialog_tip">팁: 언어나 번역기 엔진만 바꾸려면 하단의 [재번역]을 사용하세요.</string>
+    <string name="translate_full_rescan_confirm_btn">전체 다시 스캔</string>
+    <string name="typeset_reset_dialog_title">편집 내용을 초기화할까요?</string>
+    <string name="typeset_reset_dialog_msg">이 편집기에서 저장하지 않은 텍스트, 위치, 스타일 변경 사항이 모두 되돌려집니다.</string>
+    <string name="typeset_unsaved_dialog_title">나가기 전에 변경 사항을 저장할까요?</string>
+    <string name="typeset_unsaved_dialog_msg">이 페이지에 저장되지 않은 편집 내용이 있습니다. 지금 저장할까요, 아니면 버리고 돌아갈까요?</string>
+    <string name="typeset_unsaved_pending_strokes_note">참고: 적용하지 않은 인페인트 브러시 획은 먼저 적용하지 않으면 사라집니다.</string>
+    <string name="typeset_discard_changes_btn">버리기</string>
+    <string name="translate_cancelled">취소됨</string>
+    <string name="translate_stage_detection">텍스트 말풍선 검출 중…</string>
+    <string name="translate_stage_ocr">텍스트 읽는 중 (OCR)…</string>
+    <string name="translate_stage_translation">텍스트 번역 중…</string>
+    <string name="translate_stage_inpainting">원본 텍스트 지우는 중…</string>
+    <string name="translate_stage_rendering">번역 텍스트 렌더링 중…</string>
+
+    <!-- Detection Review Editor -->
+    <string name="editor_review_title">텍스트 말풍선 검토</string>
+    <string name="editor_selected_bubble">선택한 말풍선</string>
+    <string name="editor_delete_sfx">삭제 / 효과음 제외</string>
+    <plurals name="editor_continue_translate">
+        <item quantity="other">번역 계속하기 (%1$d개 말풍선)</item>
+    </plurals>
+    <string name="editor_action_add_box">영역 추가</string>
+    <string name="editor_action_reset">초기 상태로</string>
+    <string name="editor_reset_rotation">회전 초기화</string>
+
+    <!-- Render Typeset Editor -->
+    <string name="typeset_title">만화 텍스트 편집</string>
+    <string name="typeset_empty_bubble">(빈 말풍선)</string>
+    <string name="typeset_edit_text_btn">텍스트 편집</string>
+    <string name="typeset_decrease_font">글자 크기 줄이기</string>
+    <string name="typeset_increase_font">글자 크기 키우기</string>
+    <string name="typeset_align_left">왼쪽 맞춤</string>
+    <string name="typeset_align_center">가운데 맞춤</string>
+    <string name="typeset_align_right">오른쪽 맞춤</string>
+    <string name="typeset_align_justify">양쪽 맞춤</string>
+    <string name="typeset_style_bold">굵게</string>
+    <string name="typeset_style_italic">기울임꼴</string>
+    <string name="typeset_case_uppercase">대문자</string>
+    <string name="typeset_case_lowercase">소문자</string>
+    <string name="typeset_font_select">글꼴 선택</string>
+    <string name="typeset_color_picker_title">텍스트 색상</string>
+    <string name="typeset_color_auto">기본값 (검정)</string>
+    <string name="typeset_color_preset">기본 색상</string>
+    <string name="typeset_color_custom">사용자 지정 색상 (RGB / Hex)</string>
+    <string name="typeset_color_pick_from_image">이미지에서 추출</string>
+    <string name="typeset_show_original">원본 보기</string>
+    <string name="typeset_show_translated">번역본 보기</string>
+    <string name="typeset_alignment_label">텍스트 정렬</string>
+    <string name="typeset_eyedropper_hint">이미지를 터치하고 드래그하여 색상을 추출하세요</string>
+    <string name="typeset_eyedropper_apply">추출한 색상 적용</string>
+    <string name="typeset_color_hex">Hex 코드</string>
+    <string name="typeset_color_reset_default">기본값으로 복원</string>
+    <string name="typeset_color_black">검정</string>
+    <string name="typeset_color_white">흰색</string>
+    <string name="typeset_color_red">빨강</string>
+    <string name="typeset_color_crimson">진홍</string>
+    <string name="typeset_color_blue">파랑</string>
+    <string name="typeset_color_navy">네이비</string>
+    <string name="typeset_color_yellow">노랑 / 골드</string>
+    <string name="typeset_color_green">초록</string>
+    <string name="typeset_color_orange">주황</string>
+    <string name="typeset_color_purple">보라</string>
+    <string name="typeset_color_cyan">시안</string>
+    <string name="typeset_color_magenta">마젠타 / 핑크</string>
+    <string name="typeset_hint_idle">말풍선을 탭하여 이동, 크기 조절, 상단 핸들로 회전 또는 텍스트를 편집하세요.</string>
+    <plurals name="typeset_save_apply">
+        <item quantity="other">변경 사항 저장 (%1$d개 말풍선)</item>
+    </plurals>
+    <string name="typeset_dialog_edit_title">말풍선 텍스트 #%1$d 편집</string>
+    <string name="typeset_ocr_label">원본 텍스트 (OCR):</string>
+    <string name="typeset_translated_label">번역된 텍스트</string>
+    <string name="typeset_tool_add_box_short">영역 추가</string>
+    <string name="typeset_tool_inpaint_short">인페인트</string>
+    <string name="typeset_hint_add">페이지를 드래그하거나 탭하여 새 텍스트 상자를 배치하세요.</string>
+    <string name="typeset_color_text_short">글자색</string>
+    <string name="typeset_bg_fill_short">배경</string>
+    <string name="typeset_bg_picker_title">배경 채우기</string>
+    <string name="typeset_bg_transparent">없음 (투명)</string>
+    <string name="typeset_outline_short">외곽선</string>
+    <string name="typeset_outline_label">텍스트 외곽선</string>
+    <string name="typeset_outline_enable">텍스트 외곽선 켜기</string>
+    <string name="typeset_outline_disable">텍스트 외곽선 끄기</string>
+    <string name="typeset_outline_picker_title">외곽선 색상</string>
+    <string name="typeset_outline_color_auto">자동 (대비)</string>
+    <string name="typeset_outline_color_select">외곽선 색상 선택</string>
+    <string name="typeset_tab_text">텍스트</string>
+    <string name="typeset_tab_style">스타일</string>
+    <string name="typeset_tab_spacing">간격</string>
+    <string name="typeset_tab_effects">효과</string>
+    <string name="typeset_sfx_flow_label">텍스트 흐름</string>
+    <string name="typeset_flow_normal">기본</string>
+    <string name="typeset_flow_arch">아치형</string>
+    <string name="typeset_flow_wave">물결형</string>
+    <string name="typeset_flow_cascade">계단형</string>
+    <string name="typeset_jitter_label">불규칙 / 흔들림</string>
+    <string name="typeset_jitter_off">끄기</string>
+    <string name="typeset_jitter_reroll">흔들림 시드 섞기</string>
+    <string name="typeset_hyphen_wrap_short">분할 -</string>
+    <string name="typeset_hyphen_wrap_desc">긴 단어를 하이픈(-)으로 줄바꿈</string>
+    <string name="typeset_hyphen_wrap_vertical_hint">가로쓰기 말풍선 전용</string>
+    <string name="typeset_outline_size_label">외곽선 두께</string>
+    <string name="typeset_line_spacing_label">줄 간격</string>
+    <string name="typeset_letter_spacing_label">자간</string>
+    <string name="typeset_vertical_line_spacing_label">열 간격</string>
+    <string name="typeset_vertical_letter_spacing_label">글자 간격</string>
+    <string name="typeset_spacing_auto">자동</string>
+    <string name="typeset_reset_default_value">기본값으로 재설정</string>
+    <string name="typeset_action_inpaint_mode">인페인트 보정</string>
+    <string name="typeset_inpaint_applying">보정 적용 중…</string>
+    <string name="typeset_inpaint_tool_clean">지우기</string>
+    <string name="typeset_inpaint_tool_restore">복원</string>
+    <string name="typeset_inpaint_tool_brush">브러시</string>
+    <string name="typeset_inpaint_tool_eraser">지우개</string>
+    <string name="typeset_inpaint_text_overlay">텍스트 표시</string>
+    <string name="typeset_inpaint_text_dim">흐리게</string>
+    <string name="typeset_inpaint_text_hide">숨기기</string>
+    <string name="typeset_inpaint_text_show">텍스트</string>
+    <string name="typeset_inpaint_undo">실행 취소</string>
+    <string name="typeset_inpaint_redo">다시 실행</string>
+    <string name="typeset_inpaint_clear">지우기</string>
+    <string name="typeset_inpaint_done">완료</string>
+    <string name="typeset_inpaint_apply_clean">영역 지우기</string>
+    <string name="typeset_inpaint_apply_restore">영역 복원</string>
+
+    <!-- Gallery & Reader Screen -->
+    <string name="gallery_title">갤러리</string>
+    <plurals name="gallery_selected_count">
+        <item quantity="other">%1$d개 선택됨</item>
+    </plurals>
+    <string name="gallery_menu_clear_all">전체 기록 삭제</string>
+    <string name="gallery_empty_title">아직 번역 기록이 없습니다</string>
+    <string name="gallery_empty_subtitle">번역한 만화 페이지가 여기에 자동으로 표시됩니다.</string>
+    <string name="gallery_dialog_clear_title">전체 기록을 삭제할까요?</string>
+    <string name="gallery_dialog_clear_msg">번역된 모든 이미지가 기기 저장소에서 영구적으로 삭제됩니다.</string>
+    <plurals name="gallery_dialog_delete_title">
+        <item quantity="other">%1$d개 항목을 삭제할까요?</item>
+    </plurals>
+    <string name="gallery_dialog_delete_msg">선택한 항목이 기록 및 저장소에서 영구적으로 삭제됩니다.</string>
+    <string name="gallery_retranslate_btn">재번역</string>
+    <plurals name="gallery_album_badge">
+        <item quantity="other">%1$d페이지</item>
+    </plurals>
+    <string name="gallery_no_image">이미지 없음</string>
+    <string name="gallery_selected_badge">선택됨</string>
+    <string name="gallery_single_page_title">단일 페이지</string>
+    <string name="gallery_item_more_desc">항목 옵션</string>
+    <string name="reader_dialog_delete_title">이미지를 삭제할까요?</string>
+    <string name="reader_dialog_delete_msg">이 번역 이미지를 기록과 저장소에서 삭제하시겠습니까?</string>
+    <string name="reader_show_original">원본</string>
+    <string name="reader_show_translated">번역본</string>
+    <string name="reader_page_indicator">%1$d / %2$d페이지</string>
+    <string name="reader_prev_page">이전 페이지</string>
+    <string name="reader_next_page">다음 페이지</string>
+    <string name="action_save_to_gallery">기기에 저장</string>
+    <string name="gallery_save_selected">기기에 저장</string>
+    <string name="gallery_save_album">앨범을 기기에 저장</string>
+    <string name="gallery_save_page">현재 페이지 저장</string>
+    <string name="gallery_save_success_single">Pictures/MangaTranslator에 저장되었습니다</string>
+    <plurals name="gallery_save_success_multiple">
+        <item quantity="other">이미지 %1$d장이 Pictures/MangaTranslator에 저장되었습니다</item>
+    </plurals>
+    <string name="gallery_save_replace_denied">기존 이미지를 덮어쓸 권한이 거부되었습니다</string>
+    <string name="gallery_save_read_permission_required">Pictures/MangaTranslator의 기존 파일을 덮어쓰려면 설정에서 사진 접근 권한을 허용하세요</string>
+    <string name="gallery_save_protected_overwrite_blocked">.nomedia 폴더 내부에서 이 앱 설치 외에 생성된 기존 파일은 덮어쓸 수 없습니다</string>
+    <plurals name="reader_save_chapter_prompt">
+        <item quantity="other">챕터 전체 저장 (%1$d페이지)</item>
+    </plurals>
+    <string name="reader_save_options_title">기기에 저장</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">설정</string>
+    <string name="settings_language_engine">언어 및 엔진</string>
+    <string name="settings_default_target_lang">기본 번역 대상 언어</string>
+    <string name="settings_default_translator">기본 번역기</string>
+    <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (다국어 CJK+EN, INT8)</string>
+    <string name="settings_api_keys">API 키</string>
+    <string name="settings_api_keys_subtitle">번역 서비스의 API 키를 설정합니다. 키는 기기 내 안전한 앱 저장소에 보관됩니다.</string>
+    <string name="settings_key_unencrypted_warning">이 기기에서 Android KeyStore 암호화를 사용할 수 없어 저장된 키가 암호화되지 않은 로컬 대체 저장소에 보관됩니다.</string>
+    <string name="settings_key_active">활성</string>
+    <string name="settings_key_none">설정된 키 없음</string>
+    <string name="settings_get_key">키 발급</string>
+    <string name="settings_paste_key_hint">여기에 API 키를 붙여넣으세요…</string>
+    <string name="settings_clear_key">키 지우기</string>
+    <string name="settings_active_model_label">사용 중인 모델</string>
+    <string name="settings_select_model_title">%1$s 모델 선택</string>
+    <string name="settings_custom_base_url">엔드포인트 기본 URL</string>
+    <string name="settings_custom_base_url_hint">예: http://localhost:11434/v1</string>
+    <string name="settings_hide_key">키 숨기기</string>
+    <string name="settings_show_key">키 보기</string>
+    <string name="settings_verify_btn">확인</string>
+    <string name="settings_verifying_status">확인 중…</string>
+    <string name="settings_key_verified">인증됨</string>
+    <string name="settings_key_unverified">저장됨 (미인증)</string>
+    <string name="settings_key_saved">인증 정보 저장됨</string>
+    <string name="settings_verify_prompt">키를 검증하려면 확인을 누르세요</string>
+    <string name="settings_custom_endpoint_unverified">모델을 불러오려면 확인을 누르세요</string>
+    <plurals name="settings_model_count_chip">
+        <item quantity="other">모델 %1$d개</item>
+    </plurals>
+    <string name="settings_model_tap_to_choose">탭하여 모델 선택</string>
+    <string name="settings_model_verify_to_load">사용 가능한 모델을 불러오려면 키를 확인하세요</string>
+    <string name="settings_search_models_hint">모델 검색…</string>
+    <string name="settings_no_models_loaded">불러온 모델이 없습니다. API 키나 엔드포인트를 확인하여 모델 목록을 가져오세요.</string>
+    <string name="settings_use_custom_model_id">사용자 지정 모델 ID 사용: \"%1$s\"</string>
+    <string name="settings_no_models_matching">\"%1$s\"와 일치하는 모델이 없습니다</string>
+    <string name="settings_papago_hint">형식: clientId:clientSecret</string>
+    <string name="settings_papago_format_error">clientId:clientSecret 형식을 사용하세요</string>
+    <string name="settings_prompt_section_title">LLM 시스템 프롬프트</string>
+    <string name="settings_prompt_switch_label">사용자 지정 시스템 프롬프트</string>
+    <string name="settings_prompt_switch_inactive_desc">비활성화됨 (내장 기본 프롬프트 사용 중)</string>
+    <string name="settings_prompt_switch_active_desc">활성화됨 (아래 사용자 지정 프롬프트 사용)</string>
+    <string name="settings_prompt_input_label">사용자 지정 시스템 프롬프트</string>
+    <string name="settings_prompt_input_placeholder">예: {target_lang}로 자연스러운 대화체로 번역해 주세요…</string>
+    <string name="settings_prompt_load_template">기본 템플릿으로 초기화</string>
+    <string name="settings_prompt_placeholder_hint">팁: 선택한 번역 대상 언어를 동적으로 삽입하려면 {target_lang} 변수를 사용하세요.</string>
+    <string name="settings_fonts_title">글꼴 및 타이포그래피</string>
+    <string name="settings_fonts_default_label">기본 대사 글꼴</string>
+    <string name="settings_fonts_manage_title">사용자 지정 글꼴 관리</string>
+    <string name="settings_fonts_manage_subtitle">로컬 .ttf 또는 .otf 글꼴을 가져와 기본값이나 말풍선별로 사용합니다.</string>
+    <string name="settings_fonts_manage_empty">가져온 사용자 지정 글꼴이 없습니다</string>
+    <string name="settings_fonts_manage_count_one">사용자 지정 글꼴 1개 가져옴</string>
+    <plurals name="settings_fonts_manage_count_many">
+        <item quantity="other">사용자 지정 글꼴 %1$d개 가져옴</item>
+    </plurals>
+    <string name="settings_fonts_imported_empty">아직 가져온 글꼴이 없습니다. .ttf 또는 .otf 파일을 추가해 기본 글꼴이나 말풍선 편집기에서 사용해 보세요.</string>
+    <string name="settings_fonts_default_badge">기본</string>
+    <string name="font_import_action">글꼴 가져오기 (.ttf / .otf)</string>
+    <string name="font_import_success_single">%1$s 가져옴</string>
+    <plurals name="font_import_success_multi">
+        <item quantity="other">글꼴 %1$d개 가져옴</item>
+    </plurals>
+    <string name="font_import_error_generic">글꼴을 가져오지 못했습니다</string>
+    <string name="font_delete_action">글꼴 제거</string>
+    <string name="font_deleted_msg">%1$s 제거됨</string>
+    <string name="settings_storage">저장소</string>
+    <string name="settings_storage_subtitle">저장된 번역 이미지 및 캐시 삭제</string>
+    <string name="settings_clear_history_btn">번역 기록 지우기</string>
+    <string name="settings_dialog_clear_title">기록 지우기</string>
+    <string name="settings_dialog_clear_msg">모든 번역 기록을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.</string>
+    <string name="settings_about">앱 정보</string>
+    <string name="settings_version">버전 %1$s</string>
+    <string name="settings_developed_by">개발: @%1$s</string>
+    <string name="settings_open_source_licenses">오픈소스 라이선스</string>
+    <string name="settings_licenses_subtitle">ML 모델, 내장 글꼴 및 서드파티 라이브러리</string>
+    <string name="settings_licenses_tab_notices">고지 사항</string>
+    <string name="settings_licenses_load_error">라이선스 텍스트를 불러올 수 없습니다.</string>
+
+    <!-- Batch Screen -->
+    <string name="batch_title">일괄 번역</string>
+    <string name="batch_sort_filename">파일 이름순 자동 정렬</string>
+    <string name="batch_add_pages">페이지 추가</string>
+    <plurals name="batch_start_btn">
+        <item quantity="other">일괄 번역 시작 (%1$d페이지)</item>
+    </plurals>
+    <string name="batch_empty_title">선택된 페이지가 없습니다</string>
+    <string name="batch_empty_subtitle">폴더를 선택하거나 갤러리에서 이미지를 고르세요.</string>
+    <string name="batch_select_pages">만화 페이지 선택</string>
+    <string name="batch_upload_source_title">소스 선택</string>
+    <string name="batch_source_folder_title">폴더</string>
+    <string name="batch_source_gallery_title">갤러리</string>
+    <string name="batch_source_folder_fallback_name">폴더</string>
+    <string name="batch_scanning_folder">폴더 스캔 중…</string>
+    <plurals name="batch_folder_added_msg">
+        <item quantity="other">\"%2$s\"에서 %1$d페이지 추가됨</item>
+    </plurals>
+    <string name="batch_folder_empty_msg">선택한 폴더에 지원되는 이미지가 없습니다</string>
+    <string name="batch_folder_duplicates_msg">해당 폴더의 모든 이미지가 이미 대기열에 있습니다</string>
+    <string name="batch_folder_failed_msg">선택한 폴더를 읽지 못했습니다</string>
+    <string name="batch_status_queued">대기 중</string>
+    <string name="batch_status_done">완료</string>
+    <string name="batch_status_failed">실패</string>
+    <plurals name="batch_read_chapter">
+        <item quantity="other">챕터 읽기 (%1$d페이지)</item>
+    </plurals>
+    <string name="batch_preview_done">미리보기 (%1$d)</string>
+    <string name="batch_new_batch">새 작업</string>
+    <string name="batch_retry_failed">실패 재시도 (%1$d)</string>
+    <string name="batch_clear_dialog_title">일괄 작업 지우기</string>
+    <string name="batch_clear_dialog_msg">현재 일괄 작업의 모든 페이지를 지우시겠습니까?</string>
+    <string name="batch_status_in_progress">챕터 번역 중…</string>
+    <string name="batch_status_error">일부 오류와 함께 완료됨</string>
+    <string name="batch_status_all_done">챕터 번역이 완료되었습니다!</string>
+    <string name="album_name_label">챕터 이름</string>
+    <string name="album_rename_edit">챕터 이름 수정</string>
+    <string name="album_rename_hint">챕터 이름 입력 (예: 1화)</string>
+    <string name="gallery_menu_rename_album">챕터 이름 변경</string>
+
+    <!-- Batch Translation Notification Strings -->
+    <string name="notification_channel_batch_title">챕터 일괄 번역</string>
+    <string name="notification_channel_batch_desc">백그라운드 챕터 번역 진행률 및 상태를 표시합니다</string>
+    <string name="notification_batch_title">챕터 번역 중</string>
+    <string name="notification_batch_progress">%2$d페이지 중 %1$d페이지 (%3$d%%)</string>
+    <string name="notification_batch_progress_with_stage">%2$d페이지 중 %1$d페이지 (%3$d%%) • %4$s</string>
+    <string name="notification_batch_complete_title">챕터 번역 완료</string>
+    <plurals name="notification_batch_complete_msg">
+        <item quantity="other">%2$d페이지 중 %1$d페이지 번역 완료</item>
+    </plurals>
+
+    <!-- Typeset Style Paint, Apply & Presets -->
+    <string name="typeset_tool_presets_short">프리셋</string>
+    <string name="typeset_style_actions_desc">스타일 작업</string>
+    <string name="typeset_style_action_paint">스타일 칠하기</string>
+    <string name="typeset_style_action_apply_page">페이지에 적용…</string>
+    <string name="typeset_style_action_presets">스타일 프리셋…</string>
+    <string name="typeset_style_action_save_preset">프리셋으로 저장…</string>
+    <string name="typeset_style_action_set_default">전역 기본값으로 설정</string>
+    <string name="typeset_style_saved_default">전역 기본 타이포그래피로 저장되었습니다</string>
+    <string name="typeset_paint_title">#%1$d에서 복사 중</string>
+    <string name="typeset_paint_hint">다른 말풍선을 탭하여 선택한 스타일을 복사하세요</string>
+    <plurals name="typeset_paint_applied_count">
+        <item quantity="other">%1$d개 말풍선에 적용됨</item>
+    </plurals>
+    <string name="typeset_opt_outline_size">외곽선 두께</string>
+    <string name="typeset_opt_outline_toggle">외곽선 켜기/끄기</string>
+    <string name="typeset_opt_line_spacing">줄 간격</string>
+    <string name="typeset_opt_letter_spacing">자간</string>
+    <string name="typeset_opt_hyphen_wrap">분할 -</string>
+    <string name="typeset_opt_font_style">글꼴 및 스타일</string>
+    <string name="typeset_opt_alignment">정렬</string>
+    <string name="typeset_opt_colors">색상</string>
+    <string name="typeset_opt_flow">텍스트 흐름</string>
+    <string name="typeset_opt_jitter">글자 흔들림</string>
+    <string name="typeset_apply_sheet_title">페이지에 스타일 적용</string>
+    <string name="typeset_apply_scope_label">대상 말풍선</string>
+    <string name="typeset_apply_scope_all">다른 모든 말풍선 (%1$d)</string>
+    <string name="typeset_apply_scope_same_font">같은 글꼴 (%1$d)</string>
+    <string name="typeset_apply_scope_horizontal">가로쓰기 (%1$d)</string>
+    <string name="typeset_apply_attrs_label">복사할 속성</string>
+    <plurals name="typeset_apply_confirm_btn">
+        <item quantity="other">%1$d개 말풍선에 적용</item>
+    </plurals>
+    <plurals name="typeset_apply_done_snackbar">
+        <item quantity="other">%1$d개 말풍선에 스타일 적용됨</item>
+    </plurals>
+    <string name="typeset_action_undo">실행 취소</string>
+    <string name="typeset_presets_title">스타일 프리셋</string>
+    <string name="typeset_presets_save_current">현재 스타일 저장</string>
+    <string name="typeset_presets_restore_defaults">기본값 복원</string>
+    <string name="typeset_presets_empty">저장된 프리셋이 없습니다.</string>
+    <string name="typeset_presets_select_bubble_hint">프리셋을 적용하려면 먼저 말풍선을 선택하세요.</string>
+    <string name="typeset_preset_applied_snackbar">프리셋 \"%1$s\" 적용됨</string>
+    <string name="typeset_preset_saved_snackbar">프리셋 \"%1$s\" 저장됨</string>
+    <string name="typeset_preset_updated_snackbar">프리셋 \"%1$s\" 업데이트됨</string>
+    <string name="typeset_preset_more_desc">프리셋 옵션</string>
+    <string name="typeset_preset_action_edit">프리셋 편집…</string>
+    <string name="typeset_preset_action_update_from_bubble">말풍선에서 업데이트</string>
+    <string name="typeset_edit_preset_title">스타일 프리셋 편집</string>
+    <string name="typeset_save_preset_title">스타일 프리셋 저장</string>
+    <string name="typeset_save_preset_name_label">프리셋 이름</string>
+    <string name="typeset_save_preset_default_name">스타일 %1$d</string>
+    <string name="typeset_save_preset_include_colors">텍스트, 배경 및 외곽선 색상 포함</string>
+    <string name="typeset_save_preset_note">텍스트, 글자 크기, 상자 위치, 회전 및 방향은 덮어쓰지 않습니다.</string>
+
+    <!-- Settings: Default Typography -->
+    <string name="settings_default_typography_title">기본 타이포그래피</string>
+    <string name="settings_default_typography_sheet_title">기본 타이포그래피</string>
+    <string name="settings_default_typography_subtitle">새 페이지의 기본 외곽선, 간격 및 줄바꿈 설정</string>
+    <string name="settings_default_typography_no_outline">외곽선 없음</string>
+    <string name="settings_default_outline_enabled">기본적으로 텍스트 외곽선 사용</string>
+    <string name="settings_default_hyphen_wrap_label">하이픈 단어 줄바꿈 (분할 -)</string>
+    <string name="settings_default_hyphen_auto">자동</string>
+    <string name="settings_default_hyphen_on">항상 켜기</string>
+    <string name="settings_default_hyphen_off">항상 끄기</string>
+    <string name="settings_reset_all_defaults">기본값으로 초기화</string>
+</resources>

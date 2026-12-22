@@ -116,7 +116,7 @@ Supports automatic CJKE source-language detection (**Japanese Manga, Korean Manh
 * **Custom LLM Persona Prompt:** Edit style, tone, and `{target_lang}` instructions without breaking hardcoded `<|number|>` structured parsing.
 
 ### Localization
-* Interface available in **English**, **Indonesian**, **Japanese**, and **Simplified Chinese**.
+* Interface available in **English**, **Indonesian**, **Japanese**, **Korean**, **Simplified Chinese**, **Traditional Chinese**, **French**, and **Spanish**.
 
 ---
 

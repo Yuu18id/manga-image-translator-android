@@ -93,6 +93,7 @@ Mendukung deteksi otomatis bahasa sumber CJKE (**Manga Jepang, Manhwa Korea, Man
 * **Pemrosesan Batch & Pemulihan Kegagalan:** Pindai seluruh folder gambar lewat SAF dengan urutan nama alami; jika API terjemahan gagal/timeout, hasil OCR dan background inpainting tetap tersimpan sebagai checkpoint untuk dicoba ulang instan.
 * **Verifikasi API Key & Pemilih Model Modern:** Simpan draft otomatis tanpa harus menutup kartu, verifikasi kunci resmi (termasuk OpenRouter `/api/v1/key` & DeepL `/v2/usage`), serta pilih model dari daftar hasil fetch dalam `ModalBottomSheet`.
 * **Prompt Sistem Kustom LLM:** Atur gaya bahasa terjemahan (mis. gaul/santai/formal dengan `{target_lang}`) sementara format parsing `<|number|>` dijaga tetap aman di sistem.
+* **Lokalisasi UI Aplikasi:** Antarmuka tersedia dalam bahasa **Inggris**, **Indonesia**, **Jepang**, **Korea**, **Mandarin (Sederhana & Tradisional)**, **Prancis**, dan **Spanyol**.
 
 ---
 
