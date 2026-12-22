@@ -1,4 +1,4 @@
-﻿package com.yuu18id.mangatranslator.data.rendering
+package com.yuu18id.mangatranslator.data.rendering
 
 import android.content.Context
 import android.graphics.Typeface

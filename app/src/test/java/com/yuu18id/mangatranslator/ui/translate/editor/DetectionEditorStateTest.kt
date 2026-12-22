@@ -235,4 +235,28 @@ class DetectionEditorStateTest {
         assertEquals(30f, resetSubtle.pts[1].x - resetSubtle.pts[0].x, 0.2f)
         assertEquals(180f, resetSubtle.pts[3].y - resetSubtle.pts[0].y, 0.2f)
     }
+
+    @Test
+    fun boundingRect_handlesNegativeCoordinatesAndEmptyPointsSafely() {
+        val emptyRect = EditableBox(id = 1, pts = emptyList()).boundingRect()
+        assertEquals(0f, emptyRect.left, 0.001f)
+        assertEquals(0f, emptyRect.top, 0.001f)
+        assertEquals(0f, emptyRect.right, 0.001f)
+        assertEquals(0f, emptyRect.bottom, 0.001f)
+
+        val negBox = EditableBox(
+            id = 2,
+            pts = listOf(
+                PointF(-40f, -20f),
+                PointF(-10f, -20f),
+                PointF(-10f, -5f),
+                PointF(-40f, -5f)
+            )
+        )
+        val rect = negBox.boundingRect()
+        assertEquals(-40f, rect.left, 0.001f)
+        assertEquals(-20f, rect.top, 0.001f)
+        assertEquals(-10f, rect.right, 0.001f)
+        assertEquals(-5f, rect.bottom, 0.001f)
+    }
 }

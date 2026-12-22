@@ -1,7 +1,6 @@
 package com.yuu18id.mangatranslator.data.rendering
 
 import android.graphics.Paint
-import android.graphics.Rect
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
@@ -654,37 +653,58 @@ class TextLayoutEngine @Inject constructor(
                     (candidate.totalHeight + extraH) <= maxHeight
             }
 
-            fun searchRange(lowInit: Float, highInit: Float): LayoutResult? {
-                if (highInit < lowInit) return null
-                var low = lowInit
-                var high = highInit
-                var best: LayoutResult? = null
-                var iterations = 0
-                while (high - low >= 0.4f && iterations < 16) {
-                    iterations++
-                    val mid = (low + high) * 0.5f
-                    val candidate = evaluateAt(mid)
-                    if (fitsLimits(candidate)) {
-                        best = candidate
-                        low = mid
-                    } else {
-                        high = mid
-                    }
-                }
-                if (best == null) {
-                    val atLow = evaluateAt(lowInit)
-                    if (fitsLimits(atLow)) {
-                        best = atLow
-                    }
-                }
-                return best
-            }
+            return runFontSizeBinarySearch(
+                minSize = minSize,
+                maxSize = maxSize,
+                hardMinSize = hardMinSize,
+                evaluateAt = ::evaluateAt,
+                fitsLimits = ::fitsLimits
+            )
+        }
 
-            searchRange(minSize, maxSize)?.let { return it }
+        private inline fun searchLayoutRange(
+            lowInit: Float,
+            highInit: Float,
+            crossinline evaluateAt: (Float) -> LayoutResult,
+            crossinline fitsLimits: (LayoutResult) -> Boolean
+        ): LayoutResult? {
+            if (highInit < lowInit) return null
+            var low = lowInit
+            var high = highInit
+            var best: LayoutResult? = null
+            var iterations = 0
+            while (high - low >= 0.4f && iterations < 16) {
+                iterations++
+                val mid = (low + high) * 0.5f
+                val candidate = evaluateAt(mid)
+                if (fitsLimits(candidate)) {
+                    best = candidate
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            if (best == null) {
+                val atLow = evaluateAt(lowInit)
+                if (fitsLimits(atLow)) {
+                    best = atLow
+                }
+            }
+            return best
+        }
+
+        private inline fun runFontSizeBinarySearch(
+            minSize: Float,
+            maxSize: Float,
+            hardMinSize: Float,
+            crossinline evaluateAt: (Float) -> LayoutResult,
+            crossinline fitsLimits: (LayoutResult) -> Boolean
+        ): LayoutResult {
+            searchLayoutRange(minSize, maxSize, evaluateAt, fitsLimits)?.let { return it }
 
             val effectiveHardMin = hardMinSize.coerceAtMost(minSize)
             if (effectiveHardMin < minSize) {
-                searchRange(effectiveHardMin, minSize)?.let { return it }
+                searchLayoutRange(effectiveHardMin, minSize, evaluateAt, fitsLimits)?.let { return it }
             }
 
             return evaluateAt(effectiveHardMin)
@@ -731,38 +751,13 @@ class TextLayoutEngine @Inject constructor(
                 return fitW <= allowedMaxWidth && fitH <= allowedMaxHeight
             }
 
-            fun searchRange(lowInit: Float, highInit: Float): LayoutResult? {
-                if (highInit < lowInit) return null
-                var low = lowInit
-                var high = highInit
-                var best: LayoutResult? = null
-                var iterations = 0
-                while (high - low >= 0.4f && iterations < 16) {
-                    iterations++
-                    val mid = (low + high) * 0.5f
-                    val candidate = evaluateAt(mid)
-                    if (fitsLimits(candidate)) {
-                        best = candidate
-                        low = mid
-                    } else {
-                        high = mid
-                    }
-                }
-                if (best == null) {
-                    val atLow = evaluateAt(lowInit)
-                    if (fitsLimits(atLow)) {
-                        best = atLow
-                    }
-                }
-                return best
-            }
-
-            searchRange(minSize, maxSize)?.let { return it }
-            val effectiveHardMin = hardMinSize.coerceAtMost(minSize)
-            if (effectiveHardMin < minSize) {
-                searchRange(effectiveHardMin, minSize)?.let { return it }
-            }
-            return evaluateAt(effectiveHardMin)
+            return runFontSizeBinarySearch(
+                minSize = minSize,
+                maxSize = maxSize,
+                hardMinSize = hardMinSize,
+                evaluateAt = ::evaluateAt,
+                fitsLimits = ::fitsLimits
+            )
         }
 
         /**

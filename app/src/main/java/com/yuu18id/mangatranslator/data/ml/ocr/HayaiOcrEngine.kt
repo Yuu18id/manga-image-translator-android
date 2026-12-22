@@ -511,6 +511,16 @@ class HayaiOcrEngine @Inject constructor(
 
     private val sharedWorkspace = HayaiWorkspace()
 
+    fun trimScratchMemory() {
+        if (mutex.tryLock()) {
+            try {
+                sharedWorkspace.clear()
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
     @Synchronized
     private fun ensureMetadataLoaded(): Pair<HayaiNaFlexProcessor.Config, HayaiNaFlexProcessor.PosEmbeddingTable> {
         val existingCfg = onnxConfig
@@ -567,7 +577,7 @@ class HayaiOcrEngine @Inject constructor(
                         val crop = preProcessor.cropLine(image, region)
                         if (crop.width < 8 || crop.height < 8) {
                             outRegions.add(region.copy(text = "", prob = 0f))
-                            if (!crop.isRecycled) crop.recycle()
+                            if (crop !== image && !crop.isRecycled) crop.recycle()
                             continue
                         }
 
@@ -595,7 +605,7 @@ class HayaiOcrEngine @Inject constructor(
                             Log.e(TAG, "❌ Hayai-OCR failed on crop: ${e.message}", e)
                             outRegions.add(region.copy(text = "", prob = 0f))
                         } finally {
-                            if (!crop.isRecycled) crop.recycle()
+                            if (crop !== image && !crop.isRecycled) crop.recycle()
                         }
                     }
 
@@ -650,7 +660,7 @@ class HayaiOcrEngine @Inject constructor(
                 val crop = cropMeta.bitmap
                 if (crop.width < 8 || crop.height < 8) {
                     outBlocks.add(block.copy(text = ""))
-                    if (!crop.isRecycled) crop.recycle()
+                    if (crop !== image && !crop.isRecycled) crop.recycle()
                     continue
                 }
 
@@ -691,7 +701,7 @@ class HayaiOcrEngine @Inject constructor(
 
                     if (TextPostProcessor.isDotsOnlyOrEmpty(recognizedText) && block.lines.size >= 2) {
                         Log.w(TAG, "   [Hayai-OCR Bubble] dots-only \"$recognizedText\" -> retry line-by-line")
-                        if (!crop.isRecycled) crop.recycle()
+                        if (crop !== image && !crop.isRecycled) crop.recycle()
                         val retried = decodeBlockLineByLine(
                             image = image,
                             block = block,
@@ -729,7 +739,7 @@ class HayaiOcrEngine @Inject constructor(
                     Log.e(TAG, "❌ Hayai-OCR failed on bubble crop: ${e.message}", e)
                     outBlocks.add(block.copy(text = ""))
                 } finally {
-                    if (!crop.isRecycled) crop.recycle()
+                    if (crop !== image && !crop.isRecycled) crop.recycle()
                 }
             }
 
@@ -746,8 +756,8 @@ class HayaiOcrEngine @Inject constructor(
     }
 
     private fun areModelsAvailable(): Boolean {
-        return modelManager.isModelDownloaded(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL) &&
-            modelManager.isModelDownloaded(OnnxModelManager.ModelType.HAYAI_OCR_DECODER)
+        return modelManager.isModelAvailable(OnnxModelManager.ModelType.HAYAI_OCR_PREFILL) &&
+            modelManager.isModelAvailable(OnnxModelManager.ModelType.HAYAI_OCR_DECODER)
     }
 
     private suspend fun tryDecodeDenseSingleBlock(
@@ -826,7 +836,7 @@ class HayaiOcrEngine @Inject constructor(
                     chunkTexts.add(trimmed)
                 }
             } finally {
-                if (!subBmp.isRecycled) subBmp.recycle()
+                if (subBmp !== crop && !subBmp.isRecycled) subBmp.recycle()
             }
         }
 
@@ -855,7 +865,7 @@ class HayaiOcrEngine @Inject constructor(
             val lineCrop = preProcessor.cropLine(image, line)
             if (lineCrop.width < 8 || lineCrop.height < 8) {
                 updatedLines.add(line.copy(text = "", prob = 0f))
-                if (!lineCrop.isRecycled) lineCrop.recycle()
+                if (lineCrop !== image && !lineCrop.isRecycled) lineCrop.recycle()
                 continue
             }
 
@@ -887,7 +897,7 @@ class HayaiOcrEngine @Inject constructor(
                 Log.e(TAG, "❌ Hayai-OCR failed on line crop: ${e.message}", e)
                 updatedLines.add(line.copy(text = "", prob = 0f))
             } finally {
-                if (!lineCrop.isRecycled) lineCrop.recycle()
+                if (lineCrop !== image && !lineCrop.isRecycled) lineCrop.recycle()
             }
         }
 
@@ -1257,6 +1267,20 @@ class HayaiOcrEngine @Inject constructor(
             val existing = logitsRow
             if (existing != null && existing.size >= vocabSize) return existing
             return FloatArray(vocabSize).also { logitsRow = it }
+        }
+
+        fun clear() {
+            scaledPixels = IntArray(0)
+            pixelValuesArr = FloatArray(0)
+            pixelValuesBuf = null
+            posEmbedsBuf = null
+            posEmbedCache = null
+            cachedPosTableRef = null
+            lVisArangeBuf = null
+            visValidScratch = LongArray(0)
+            pastMaskArr = LongArray(0)
+            pastMaskBuf = null
+            logitsRow = null
         }
     }
 }

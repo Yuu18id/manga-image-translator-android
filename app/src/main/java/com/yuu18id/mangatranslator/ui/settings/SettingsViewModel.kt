@@ -109,7 +109,7 @@ class SettingsViewModel @Inject constructor(
             val modelsMap = mutableMapOf<TranslatorType, String>()
             val cachedModelsMap = mutableMapOf<TranslatorType, List<AiModelInfo>>()
 
-            for (type in TranslatorType.values()) {
+            for (type in TranslatorType.entries) {
                 if (type.requiresApiKey) {
                     keysMap[type] = settingsRepository.getApiKey(type).first()
                 }

@@ -1,10 +1,12 @@
 package com.yuu18id.mangatranslator.domain.model
 
 import android.graphics.RectF
+import androidx.compose.runtime.Immutable
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
+@Immutable
 data class TextBlock(
     val lines: List<Quadrilateral>,
     val text: String,
@@ -40,8 +42,8 @@ data class TextBlock(
         
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
-        var maxX = Float.MIN_VALUE
-        var maxY = Float.MIN_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
 
         for (line in lines) {
             val rect = line.boundingRect()

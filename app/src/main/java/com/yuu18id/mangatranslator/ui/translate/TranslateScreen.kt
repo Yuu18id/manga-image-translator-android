@@ -3,19 +3,20 @@ package com.yuu18id.mangatranslator.ui.translate
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,16 +25,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +45,11 @@ import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
+import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
+import com.yuu18id.mangatranslator.ui.theme.computeViewportDoubleTapTransform
+import com.yuu18id.mangatranslator.ui.theme.computeViewportPinchTransform
 import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -336,20 +342,112 @@ fun TranslateImageViewer(
     onToggleOriginal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val imageBitmap = if (showOriginal) originalImage else (translatedImage ?: originalImage)
     var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(originalImage) {
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    val latestImageBitmap by rememberUpdatedState(imageBitmap)
+    val latestScale by rememberUpdatedState(scale)
+    val latestOffsetX by rememberUpdatedState(offsetX)
+    val latestOffsetY by rememberUpdatedState(offsetY)
+    val latestContainerSize by rememberUpdatedState(containerSize)
 
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 4f)
-                    if (scale == 1f) {
-                        offset = Offset.Zero
-                    } else {
-                        offset += pan
+            .onSizeChanged { newSize ->
+                val prevSize = containerSize
+                if (prevSize != newSize) {
+                    val activeImg = latestImageBitmap
+                    if (activeImg != null &&
+                        prevSize.width > 0 && prevSize.height > 0 &&
+                        newSize.width > 0 && newSize.height > 0 &&
+                        latestScale > 1.01f
+                    ) {
+                        val (adjScale, adjX, adjY) = adjustViewportTransformForResize(
+                            currentScale = latestScale,
+                            currentOffsetX = latestOffsetX,
+                            currentOffsetY = latestOffsetY,
+                            oldW = prevSize.width.toFloat(),
+                            oldH = prevSize.height.toFloat(),
+                            newW = newSize.width.toFloat(),
+                            newH = newSize.height.toFloat(),
+                            imageW = activeImg.width.toFloat(),
+                            imageH = activeImg.height.toFloat()
+                        )
+                        scale = adjScale
+                        offsetX = adjX
+                        offsetY = adjY
                     }
+                    containerSize = newSize
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { tapOffset ->
+                        val activeImg = latestImageBitmap ?: return@detectTapGestures
+                        val cSize = latestContainerSize
+                        val (nextScale, nextX, nextY) = computeViewportDoubleTapTransform(
+                            currentScale = latestScale,
+                            tapPosition = tapOffset,
+                            containerW = cSize.width.toFloat(),
+                            containerH = cSize.height.toFloat(),
+                            imageW = activeImg.width.toFloat(),
+                            imageH = activeImg.height.toFloat()
+                        )
+                        scale = nextScale
+                        offsetX = nextX
+                        offsetY = nextY
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var isPinchActive = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val canceled = event.changes.any { it.isConsumed }
+                        val activeImg = latestImageBitmap
+                        if (!canceled && activeImg != null) {
+                            val pressedCount = event.changes.count { it.pressed }
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+
+                            if (!isPinchActive && (pressedCount > 1 || abs(zoomChange - 1f) > 0.01f)) {
+                                isPinchActive = true
+                            }
+
+                            val currentScale = latestScale
+                            if (pressedCount > 1 || isPinchActive || currentScale > 1.01f) {
+                                val cSize = latestContainerSize
+                                val (nextScale, nextX, nextY) = computeViewportPinchTransform(
+                                    currentScale = currentScale,
+                                    currentOffsetX = latestOffsetX,
+                                    currentOffsetY = latestOffsetY,
+                                    zoomChange = zoomChange,
+                                    panChange = panChange,
+                                    centroid = event.calculateCentroid(useCurrent = false),
+                                    containerW = cSize.width.toFloat(),
+                                    containerH = cSize.height.toFloat(),
+                                    imageW = activeImg.width.toFloat(),
+                                    imageH = activeImg.height.toFloat()
+                                )
+                                scale = nextScale
+                                offsetX = nextX
+                                offsetY = nextY
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         shape = RoundedCornerShape(18.dp),
@@ -361,7 +459,6 @@ fun TranslateImageViewer(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val imageBitmap = if (showOriginal) originalImage else (translatedImage ?: originalImage)
             if (imageBitmap != null) {
                 Image(
                     bitmap = imageBitmap,
@@ -371,8 +468,8 @@ fun TranslateImageViewer(
                         .graphicsLayer(
                             scaleX = scale,
                             scaleY = scale,
-                            translationX = offset.x,
-                            translationY = offset.y
+                            translationX = offsetX,
+                            translationY = offsetY
                         ),
                     contentScale = ContentScale.Fit
                 )
@@ -412,7 +509,7 @@ fun TranslateImageViewer(
                     ) {
                         FilterChip(
                             selected = showOriginal,
-                            onClick = onToggleOriginal,
+                            onClick = { if (!showOriginal) onToggleOriginal() },
                             label = { Text(stringResource(R.string.translate_toggle_original), style = MaterialTheme.typography.labelSmall) },
                             border = null,
                             colors = FilterChipDefaults.filterChipColors(
@@ -424,7 +521,7 @@ fun TranslateImageViewer(
                         Spacer(modifier = Modifier.width(2.dp))
                         FilterChip(
                             selected = !showOriginal,
-                            onClick = onToggleOriginal,
+                            onClick = { if (showOriginal) onToggleOriginal() },
                             label = { Text(stringResource(R.string.translate_toggle_translated), style = MaterialTheme.typography.labelSmall) },
                             border = null,
                             colors = FilterChipDefaults.filterChipColors(
@@ -631,7 +728,7 @@ fun LanguageEngineSelectorBar(
     if (showTargetLangSheet) {
         LanguageSelectionSheet(
             title = stringResource(R.string.translate_select_target),
-            languages = Language.values().toList(),
+            languages = Language.entries,
             selectedLanguage = targetLang,
             onSelect = {
                 onTargetLangChanged(it)
@@ -645,7 +742,7 @@ fun LanguageEngineSelectorBar(
     if (showEngineSheet) {
         EngineSelectionSheet(
             selectedEngine = translatorType,
-            engines = TranslatorType.values().toList(),
+            engines = TranslatorType.entries,
             onSelect = {
                 onTranslatorTypeChanged(it)
                 showEngineSheet = false
@@ -779,7 +876,7 @@ fun EngineSelectionSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            val displayEngines = remember(engines) { engines.filter { it != TranslatorType.NONE && it != TranslatorType.YOUDAO && it != TranslatorType.BAIDU } }
+            val displayEngines = remember(engines) { engines.filter { it != TranslatorType.NONE && it.isSupported } }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

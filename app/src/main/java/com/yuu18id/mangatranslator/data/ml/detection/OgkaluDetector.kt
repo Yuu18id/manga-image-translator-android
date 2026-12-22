@@ -270,16 +270,30 @@ class OgkaluDetector @Inject constructor(
         }
     }
 
+    private class DetectorWorkspace {
+        val planeSize = INPUT_SIZE * INPUT_SIZE
+        val rgbBytes = ByteArray(planeSize * 3)
+        val planarFloats = FloatArray(3 * planeSize)
+        val imageFloatBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * planeSize * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+        val targetSizeBuffer: LongBuffer = ByteBuffer.allocateDirect(2 * 8)
+            .order(ByteOrder.nativeOrder())
+            .asLongBuffer()
+    }
+
     private val detectionMutex = Mutex()
-    private val planeSize = INPUT_SIZE * INPUT_SIZE
-    private val rgbBytes = ByteArray(planeSize * 3)
-    private val planarFloats = FloatArray(3 * planeSize)
-    private val imageFloatBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * planeSize * 4)
-        .order(ByteOrder.nativeOrder())
-        .asFloatBuffer()
-    private val targetSizeBuffer: LongBuffer = ByteBuffer.allocateDirect(2 * 8)
-        .order(ByteOrder.nativeOrder())
-        .asLongBuffer()
+    private var workspace: DetectorWorkspace? = null
+
+    fun trimScratchMemory() {
+        if (detectionMutex.tryLock()) {
+            try {
+                workspace = null
+            } finally {
+                detectionMutex.unlock()
+            }
+        }
+    }
 
     override suspend fun detect(
         bitmap: Bitmap,
@@ -310,7 +324,13 @@ class OgkaluDetector @Inject constructor(
                     ?: inputNames.getOrElse(1) { "orig_target_sizes" }
 
                 detectionMutex.withLock {
+                val ws = workspace ?: DetectorWorkspace().also { workspace = it }
                 val lut = FLOAT_0_TO_1_LUT
+                val planeSize = ws.planeSize
+                val rgbBytes = ws.rgbBytes
+                val planarFloats = ws.planarFloats
+                val imageFloatBuffer = ws.imageFloatBuffer
+                val targetSizeBuffer = ws.targetSizeBuffer
                 val planeG = planeSize
                 val planeB = 2 * planeSize
 

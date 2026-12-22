@@ -223,8 +223,7 @@ class ReaderViewModel @Inject constructor(
 
     fun deleteCurrentItem(onDeleted: () -> Unit) {
         val state = _uiState.value
-        if (state.pages.isEmpty()) return
-        val currentItem = state.pages[state.currentPageIndex]
+        val currentItem = state.pages.getOrNull(state.currentPageIndex) ?: return
 
         viewModelScope.launch {
             historyRepository.deleteTranslation(currentItem.id)

@@ -294,10 +294,8 @@ fun AppNavigation(
                     navArgument("returnToGallery") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { backStackEntry ->
-                val translationId = backStackEntry.arguments?.getString("translationId") ?: ""
                 val returnToGallery = backStackEntry.arguments?.getBoolean("returnToGallery") ?: false
                 ReaderScreen(
-                    translationId = translationId,
                     returnToGallery = returnToGallery,
                     onNavigateBack = {
                         if (returnToGallery) {

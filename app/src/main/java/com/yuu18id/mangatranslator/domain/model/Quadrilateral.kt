@@ -2,6 +2,7 @@ package com.yuu18id.mangatranslator.domain.model
 
 import android.graphics.PointF
 import android.graphics.RectF
+import androidx.compose.runtime.Immutable
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -11,6 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+@Immutable
 data class Quadrilateral(
     val pts: List<PointF>,
     val text: String = "",

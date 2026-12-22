@@ -107,10 +107,6 @@ class OnnxModelManager @Inject constructor(
         return getModelFile(type) != null
     }
 
-    fun isModelDownloaded(type: ModelType): Boolean {
-        return isModelAvailable(type)
-    }
-
     fun getModelFile(type: ModelType): File? {
         modelFileCache[type]?.takeIf { it.exists() && it.length() > 0 }?.let { return it }
 
@@ -201,12 +197,6 @@ class OnnxModelManager @Inject constructor(
             val slot = getOrCreateSlotLocked(type, useNnapi)
             slot.acquire()
             return SessionLease(sessionCache, slot)
-        }
-    }
-
-    fun createSession(type: ModelType, useNnapi: Boolean = false): OrtSession {
-        synchronized(sessionCache) {
-            return getOrCreateSlotLocked(type, useNnapi).value
         }
     }
 

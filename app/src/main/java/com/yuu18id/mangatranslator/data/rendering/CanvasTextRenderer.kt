@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import com.yuu18id.mangatranslator.BuildConfig
@@ -706,8 +705,7 @@ class CanvasTextRenderer @Inject constructor(
         val cyInt = cy.toInt().coerceIn(0, canvasHeight - 1)
 
         // Measure interior luminance
-        val centerPixel = bitmap.getPixel(cxInt, cyInt)
-        val centerLum = ((centerPixel shr 16 and 0xFF) * 299 + (centerPixel shr 8 and 0xFF) * 587 + (centerPixel and 0xFF) * 114) / 1000
+        val centerLum = pixelLuminance(bitmap.getPixel(cxInt, cyInt))
 
         var detectedLeft = envelope.fallbackLeft?.coerceAtLeast(searchLeftLimit.toFloat()) ?: searchLeftLimit.toFloat()
         var detectedRight = envelope.fallbackRight?.coerceAtMost(searchRightLimit.toFloat()) ?: searchRightLimit.toFloat()
@@ -715,53 +713,28 @@ class CanvasTextRenderer @Inject constructor(
         var detectedBottom = envelope.fallbackBottom?.coerceAtMost(searchBottomLimit.toFloat()) ?: searchBottomLimit.toFloat()
 
         if (centerLum >= 180) {
+            val hStart = min(cxInt, searchLeftLimit)
+            val hLen = max(cxInt, searchRightLimit) - hStart + 1
+            val rowPixels = IntArray(hLen)
+            bitmap.getPixels(rowPixels, 0, hLen, hStart, cyInt, hLen, 1)
+
+            val vStart = min(cyInt, searchTopLimit)
+            val vLen = max(cyInt, searchBottomLimit) - vStart + 1
+            val colPixels = IntArray(vLen)
+            bitmap.getPixels(colPixels, 0, 1, cxInt, vStart, 1, vLen)
+
             // Precise raycast for solid black bubble ink strokes (lum < 75 for 2px or lum < 45 for 1px)
-            // Left Raycast
-            var consecutiveDark = 0
-            for (x in cxInt downTo searchLeftLimit) {
-                val p = bitmap.getPixel(x, cyInt)
-                val lum = ((p shr 16 and 0xFF) * 299 + (p shr 8 and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
-                if (lum < 75) consecutiveDark++ else consecutiveDark = 0
-                if (consecutiveDark >= 2 || lum < 45) {
-                    detectedLeft = (x.toFloat() + 5f).coerceAtLeast(searchLeftLimit.toFloat())
-                    break
-                }
+            raycastDarkStrokeIndex(cxInt downTo searchLeftLimit) { rowPixels[it - hStart] }?.let { x ->
+                detectedLeft = (x.toFloat() + 5f).coerceAtLeast(searchLeftLimit.toFloat())
             }
-
-            // Right Raycast
-            consecutiveDark = 0
-            for (x in cxInt..searchRightLimit) {
-                val p = bitmap.getPixel(x, cyInt)
-                val lum = ((p shr 16 and 0xFF) * 299 + (p shr 8 and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
-                if (lum < 75) consecutiveDark++ else consecutiveDark = 0
-                if (consecutiveDark >= 2 || lum < 45) {
-                    detectedRight = (x.toFloat() - 5f).coerceAtMost(searchRightLimit.toFloat())
-                    break
-                }
+            raycastDarkStrokeIndex(cxInt..searchRightLimit) { rowPixels[it - hStart] }?.let { x ->
+                detectedRight = (x.toFloat() - 5f).coerceAtMost(searchRightLimit.toFloat())
             }
-
-            // Top Raycast
-            consecutiveDark = 0
-            for (y in cyInt downTo searchTopLimit) {
-                val p = bitmap.getPixel(cxInt, y)
-                val lum = ((p shr 16 and 0xFF) * 299 + (p shr 8 and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
-                if (lum < 75) consecutiveDark++ else consecutiveDark = 0
-                if (consecutiveDark >= 2 || lum < 45) {
-                    detectedTop = (y.toFloat() + 5f).coerceAtLeast(searchTopLimit.toFloat())
-                    break
-                }
+            raycastDarkStrokeIndex(cyInt downTo searchTopLimit) { colPixels[it - vStart] }?.let { y ->
+                detectedTop = (y.toFloat() + 5f).coerceAtLeast(searchTopLimit.toFloat())
             }
-
-            // Bottom Raycast
-            consecutiveDark = 0
-            for (y in cyInt..searchBottomLimit) {
-                val p = bitmap.getPixel(cxInt, y)
-                val lum = ((p shr 16 and 0xFF) * 299 + (p shr 8 and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
-                if (lum < 75) consecutiveDark++ else consecutiveDark = 0
-                if (consecutiveDark >= 2 || lum < 45) {
-                    detectedBottom = (y.toFloat() - 5f).coerceAtMost(searchBottomLimit.toFloat())
-                    break
-                }
+            raycastDarkStrokeIndex(cyInt..searchBottomLimit) { colPixels[it - vStart] }?.let { y ->
+                detectedBottom = (y.toFloat() - 5f).coerceAtMost(searchBottomLimit.toFloat())
             }
         }
 
@@ -780,6 +753,24 @@ class CanvasTextRenderer @Inject constructor(
             canvasWidth = canvasWidth,
             canvasHeight = canvasHeight
         )
+    }
+
+    private fun pixelLuminance(pixel: Int): Int =
+        ((pixel shr 16 and 0xFF) * 299 + (pixel shr 8 and 0xFF) * 587 + (pixel and 0xFF) * 114) / 1000
+
+    private inline fun raycastDarkStrokeIndex(
+        range: IntProgression,
+        crossinline pixelAt: (Int) -> Int
+    ): Int? {
+        var consecutiveDark = 0
+        for (coord in range) {
+            val lum = pixelLuminance(pixelAt(coord))
+            if (lum < 75) consecutiveDark++ else consecutiveDark = 0
+            if (consecutiveDark >= 2 || lum < 45) {
+                return coord
+            }
+        }
+        return null
     }
 
     private fun drawHorizontalText(

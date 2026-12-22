@@ -24,8 +24,6 @@ class GeminiTranslator @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : CloudTranslator {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     @Serializable
     internal data class GeminiRequest(
         val contents: List<Content>,
@@ -109,7 +107,7 @@ class GeminiTranslator @Inject constructor(
 
         val cleanModel = selectedModel.removePrefix("models/")
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
-        val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
+        val body = DEFAULT_JSON.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url(url)
             .addHeader("x-goog-api-key", apiKey)
@@ -123,7 +121,7 @@ class GeminiTranslator @Inject constructor(
             }
             if (response.body == null) throw Exception("Gemini: Empty response")
             val responseBody = NetworkModule.readBoundedResponseBody(response)
-            parseGeminiResponse(responseBody, json)
+            parseGeminiResponse(responseBody, DEFAULT_JSON)
         }
 
         return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(

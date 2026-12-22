@@ -2,12 +2,14 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 
 import android.graphics.PointF
 import android.graphics.RectF
+import androidx.compose.runtime.Immutable
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+@Immutable
 data class EditableBox(
     val id: Int,
     val pts: List<PointF>,
@@ -19,10 +21,11 @@ data class EditableBox(
     val bubbleBounds: RectF? = null
 ) {
     fun boundingRect(): RectF {
+        if (pts.isEmpty()) return RectF()
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
-        var maxX = Float.MIN_VALUE
-        var maxY = Float.MIN_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
 
         for (pt in pts) {
             minX = min(minX, pt.x)

@@ -1,7 +1,6 @@
 package com.yuu18id.mangatranslator.ui.gallery
 
 import android.content.IntentSender
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
@@ -51,7 +50,7 @@ class GalleryViewModel @Inject constructor(
 
     private var pendingConsentExport: PendingGalleryExport? = null
 
-    val galleryItems: StateFlow<List<TranslationHistoryGroup>> = historyRepository.getRecentTranslations(300)
+    val galleryItems: StateFlow<List<TranslationHistoryGroup>> = historyRepository.getAllTranslations()
         .map { items ->
             TranslationHistoryGroup.groupHistoryItems(items)
         }

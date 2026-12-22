@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
+import androidx.compose.runtime.Immutable
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -49,6 +50,7 @@ fun resolveRenderEditorBackOutcome(
     }
 }
 
+@Immutable
 data class StyleApplyOptions(
     val outlineSize: Boolean = true,
     val outlineEnabled: Boolean = false,
@@ -86,6 +88,7 @@ data class StyleApplyOptions(
     }
 }
 
+@Immutable
 data class EditableRenderBlock(
     val id: Int,
     val originalText: String,

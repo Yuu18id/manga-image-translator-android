@@ -57,4 +57,19 @@ class TranslatorFactoryTest {
         assertEquals(1, result.size)
         assertEquals("Sample dialogue", result[0].text)
     }
+
+    @Test
+    fun supportedEntries_excludesUnimplementedTranslatorsAndResolvesAllSupportedBranches() {
+        val supported = TranslatorType.supportedEntries
+        org.junit.Assert.assertFalse(supported.contains(TranslatorType.YOUDAO))
+        org.junit.Assert.assertFalse(supported.contains(TranslatorType.BAIDU))
+
+        for (type in supported) {
+            try {
+                factory.getTranslator(type)
+            } catch (_: UnsupportedOperationException) {
+                // Expected from dummyProvider(), proves factory handled this branch cleanly
+            }
+        }
+    }
 }

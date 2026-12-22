@@ -1,4 +1,4 @@
-﻿package com.yuu18id.mangatranslator.domain.model
+package com.yuu18id.mangatranslator.domain.model
 
 enum class CustomFontFamily(val displayName: String) {
     SYSTEM_DEFAULT("Default"),

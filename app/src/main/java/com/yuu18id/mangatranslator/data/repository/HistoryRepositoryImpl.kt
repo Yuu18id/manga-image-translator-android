@@ -33,6 +33,7 @@ class HistoryRepositoryImpl @Inject constructor(
 ) : HistoryRepository {
 
     companion object {
+        private const val SQLITE_BIND_CHUNK_SIZE = 900
         internal const val HISTORY_SOURCE_LANG_AUTO = "AUTO"
         private val languageDetector = LanguageDetector()
 
@@ -62,6 +63,12 @@ class HistoryRepositoryImpl @Inject constructor(
     private val historyDir = File(context.filesDir, "history").apply { if (!exists()) mkdirs() }
     private val json = Json { ignoreUnknownKeys = true }
 
+    override fun getAllTranslations(): Flow<List<TranslationHistoryItem>> {
+        return historyDao.getAllUnbounded().map { entities ->
+            entities.map { entity -> entity.toDomain() }
+        }
+    }
+
     override fun getRecentTranslations(limit: Int): Flow<List<TranslationHistoryItem>> {
         return historyDao.getAll(limit).map { entities ->
             entities.map { entity -> entity.toDomain() }
@@ -73,7 +80,8 @@ class HistoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getTranslationsByIds(ids: List<Long>): List<TranslationHistoryItem> = withContext(Dispatchers.IO) {
-        val entities = historyDao.getByIds(ids)
+        if (ids.isEmpty()) return@withContext emptyList()
+        val entities = ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { historyDao.getByIds(it) }
         // Preserve the original order from ids
         val entityMap = entities.associateBy { it.id }
         ids.mapNotNull { id -> entityMap[id]?.toDomain() }
@@ -294,31 +302,34 @@ class HistoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateBatchNameByIds(ids: List<Long>, newName: String) = withContext(Dispatchers.IO) {
-        historyDao.updateBatchNameByIds(ids, newName)
+        if (ids.isEmpty()) return@withContext
+        ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            historyDao.updateBatchNameByIds(chunk, newName)
+        }
     }
 
     override suspend fun deleteTranslation(id: Long) = withContext(Dispatchers.IO) {
         val entity = historyDao.getById(id)
         if (entity != null) {
-            runCatching { File(entity.thumbnailPath).delete() }
-            runCatching { File(entity.resultPath).delete() }
-            entity.inpaintedPath?.let { runCatching { File(it).delete() } }
-            entity.blocksJsonPath?.let { runCatching { File(it).delete() } }
+            deleteEntityFiles(entity)
             historyDao.deleteOne(id)
         }
     }
 
     override suspend fun deleteTranslations(ids: Collection<Long>) = withContext(Dispatchers.IO) {
-        for (id in ids) {
-            val entity = historyDao.getById(id)
-            if (entity != null) {
-                runCatching { File(entity.thumbnailPath).delete() }
-                runCatching { File(entity.resultPath).delete() }
-                entity.inpaintedPath?.let { runCatching { File(it).delete() } }
-                entity.blocksJsonPath?.let { runCatching { File(it).delete() } }
-                historyDao.deleteOne(id)
-            }
+        if (ids.isEmpty()) return@withContext
+        ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            val entities = historyDao.getByIds(chunk)
+            entities.forEach(::deleteEntityFiles)
+            historyDao.deleteByIds(chunk)
         }
+    }
+
+    private fun deleteEntityFiles(entity: TranslationHistoryEntity) {
+        runCatching { File(entity.thumbnailPath).delete() }
+        runCatching { File(entity.resultPath).delete() }
+        entity.inpaintedPath?.let { runCatching { File(it).delete() } }
+        entity.blocksJsonPath?.let { runCatching { File(it).delete() } }
     }
 
     override suspend fun clearHistory() = withContext(Dispatchers.IO) {

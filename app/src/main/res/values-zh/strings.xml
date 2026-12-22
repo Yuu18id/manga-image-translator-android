@@ -260,6 +260,10 @@
     <string name="settings_hide_key">隐藏密钥</string>
     <string name="settings_show_key">显示密钥</string>
     <string name="settings_active_model_label">当前模型</string>
+    <string name="settings_fetching_models">正在获取…</string>
+    <string name="settings_fetch_models_btn">获取模型</string>
+    <string name="settings_choose_from_models">从 %1$d 个模型中选择</string>
+    <string name="settings_custom_model_id">输入自定义模型 ID</string>
     <string name="settings_select_model_title">选择 %1$s 模型</string>
     <string name="settings_custom_base_url">端点 Base URL</string>
     <string name="settings_custom_base_url_hint">例如 http://localhost:11434/v1</string>
@@ -279,6 +283,15 @@
     <string name="settings_no_models_matching">未找到匹配 \"%1$s\" 的模型</string>
     <string name="settings_papago_hint">格式: clientId:clientSecret</string>
     <string name="settings_papago_format_error">请使用格式 clientId:clientSecret</string>
+    <string name="settings_prompt_section_title">LLM 系统提示词</string>
+    <string name="settings_prompt_section_desc">为 AI 模型配置角色设定、风格和语气。</string>
+    <string name="settings_prompt_switch_label">自定义系统提示词</string>
+    <string name="settings_prompt_switch_inactive_desc">已禁用（使用内置默认提示词）</string>
+    <string name="settings_prompt_switch_active_desc">已启用（使用下方自定义提示词）</string>
+    <string name="settings_prompt_input_label">自定义系统提示词</string>
+    <string name="settings_prompt_input_placeholder">例如：以自然流畅的对话语气翻译为 {target_lang}…</string>
+    <string name="settings_prompt_load_template">重置为默认模板</string>
+    <string name="settings_prompt_placeholder_hint">提示：使用 {target_lang} 作为所选目标语言的动态占位符。</string>
     <string name="settings_fonts_title">字体与排版</string>
     <string name="settings_fonts_default_label">默认对话字体</string>
     <string name="settings_fonts_manage_title">管理自定义字体</string>

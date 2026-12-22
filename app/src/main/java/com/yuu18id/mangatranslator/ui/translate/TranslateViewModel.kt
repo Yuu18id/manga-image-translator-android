@@ -2,10 +2,7 @@ package com.yuu18id.mangatranslator.ui.translate
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -28,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.FileOutputStream
 import javax.inject.Inject
 
 import androidx.compose.runtime.Immutable
@@ -172,6 +167,7 @@ class TranslateViewModel @Inject constructor(
                     )
                 }
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 if (t is OutOfMemoryError) {
                     System.gc()
                     _uiState.update { it.copy(error = "Memori tidak mencukupi untuk memuat gambar (Out of Memory). Gunakan gambar dengan resolusi lebih kecil.") }
@@ -230,6 +226,7 @@ class TranslateViewModel @Inject constructor(
                     selectionTracker.resetToGlobal()?.let(::applySelectionToUiState)
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 selectionTracker.resetToGlobal()?.let(::applySelectionToUiState)
                 _uiState.update { it.copy(error = "Failed to load history: ${e.message}") }
             } finally {
@@ -459,14 +456,16 @@ class TranslateViewModel @Inject constructor(
                     inpaintedImage = inpainted
                 )
                 val currentHistoryId = _uiState.value.savedHistoryId
-                val historyId = if (currentHistoryId != null) {
-                    historyRepository.updateTranslation(
-                        id = currentHistoryId,
-                        result = updatedResult,
-                        replaceInpaintedImage = updatedInpaintedBitmap != null
-                    )
-                } else {
-                    historyRepository.saveTranslation(updatedResult)
+                val historyId = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (currentHistoryId != null) {
+                        historyRepository.updateTranslation(
+                            id = currentHistoryId,
+                            result = updatedResult,
+                            replaceInpaintedImage = updatedInpaintedBitmap != null
+                        )
+                    } else {
+                        historyRepository.saveTranslation(updatedResult)
+                    }
                 }
 
                 _progressState.update {
@@ -499,6 +498,7 @@ class TranslateViewModel @Inject constructor(
                         }
                     }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _progressState.update {
                     it.copy(
                         isTranslating = false,
@@ -716,11 +716,5 @@ class TranslateViewModel @Inject constructor(
 
     private fun decodeBitmapFromUri(uri: Uri): Bitmap {
         return com.yuu18id.mangatranslator.data.storage.BitmapDecoder.decodeFromUri(context, uri)
-    }
-
-    private fun saveBitmapToFile(bitmap: Bitmap, prefix: String = "translated_"): File {
-        val dir = File(context.filesDir, "translations")
-        val file = File(dir, "${prefix}${System.currentTimeMillis()}.png")
-        return com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToPng(bitmap, file)
     }
 }

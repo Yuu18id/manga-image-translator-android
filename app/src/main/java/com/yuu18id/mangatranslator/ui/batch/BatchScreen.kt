@@ -360,7 +360,6 @@ fun BatchScreen(
                     item(key = "batch_album_name_card") {
                         BatchAlbumNameCard(
                             albumName = uiState.currentBatchName,
-                            pageCount = uiState.pages.size,
                             canEdit = !uiState.isProcessing,
                             onEditAlbumName = {
                                 albumNameInput = uiState.currentBatchName
@@ -512,7 +511,6 @@ fun BatchScreen(
 @Composable
 private fun BatchAlbumNameCard(
     albumName: String,
-    pageCount: Int,
     canEdit: Boolean,
     onEditAlbumName: () -> Unit
 ) {

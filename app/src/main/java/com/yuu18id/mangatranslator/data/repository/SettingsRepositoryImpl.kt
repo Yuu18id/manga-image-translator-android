@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
-import com.yuu18id.mangatranslator.data.translation.model.ModelFetcherService
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
@@ -41,8 +40,11 @@ class SettingsRepositoryImpl @Inject constructor(
         private val PREF_INPAINTING_SIZE = intPreferencesKey("inpainting_size")
         private val PREF_FONT_SIZE_OFFSET = intPreferencesKey("font_size_offset")
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
-        private val PREF_CUSTOM_SYSTEM_PROMPT = stringPreferencesKey("custom_system_prompt")
-        private val PREF_USE_CUSTOM_SYSTEM_PROMPT = booleanPreferencesKey("use_custom_system_prompt")
+        private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
+        private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
+        private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
+        private val PREF_CUSTOM_SYSTEM_PROMPT = stringPreferencesKey(KEY_CUSTOM_SYSTEM_PROMPT)
+        private val PREF_USE_CUSTOM_SYSTEM_PROMPT = booleanPreferencesKey(KEY_USE_CUSTOM_SYSTEM_PROMPT)
         private val PREF_DEFAULT_FONT_FAMILY = stringPreferencesKey("default_font_family")
         private val PREF_DEFAULT_IMPORTED_FONT_ID = stringPreferencesKey("default_imported_font_id")
         private val PREF_DISABLE_FONT_BORDER = booleanPreferencesKey("default_disable_font_border")
@@ -51,9 +53,6 @@ class SettingsRepositoryImpl @Inject constructor(
         private val PREF_DEFAULT_LETTER_SPACING = floatPreferencesKey("default_letter_spacing")
         private val PREF_DEFAULT_HYPHEN_WRAP = booleanPreferencesKey("default_hyphen_wrap")
         private val PREF_TYPESET_STYLE_PRESETS = stringPreferencesKey(TypesetStylePreset.PREF_KEY_PRESETS_JSON)
-        private const val KEY_CUSTOM_SYSTEM_PROMPT = "custom_system_prompt"
-        private const val KEY_USE_CUSTOM_SYSTEM_PROMPT = "use_custom_system_prompt"
-        private const val KEY_NEXT_BATCH_NUMBER = "next_batch_number"
         internal const val SOURCE_LANG_AUTO = "AUTO"
 
         internal fun parseStoredSourceLang(rawValue: String?): Language? {

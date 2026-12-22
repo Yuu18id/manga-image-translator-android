@@ -15,6 +15,7 @@ data class FullHistoryRecord(
 )
 
 interface HistoryRepository {
+    fun getAllTranslations(): Flow<List<TranslationHistoryItem>>
     fun getRecentTranslations(limit: Int = 50): Flow<List<TranslationHistoryItem>>
     suspend fun getTranslationById(id: Long): TranslationHistoryItem?
     suspend fun getTranslationsByIds(ids: List<Long>): List<TranslationHistoryItem>

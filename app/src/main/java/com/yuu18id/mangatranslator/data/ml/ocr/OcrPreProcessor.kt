@@ -7,7 +7,6 @@ import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import org.opencv.android.Utils
 import org.opencv.core.Core
-import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
@@ -960,7 +959,6 @@ class OcrPreProcessor @Inject constructor() {
                 )
 
                 val nBox = split.neighborInCrop
-                val oBox = split.overlapInCrop
                 val minCut = bandCuts.minOfOrNull { it.cut } ?: globalCut
                 val maxCut = bandCuts.maxOfOrNull { it.cut } ?: globalCut
 
@@ -1498,7 +1496,7 @@ class OcrPreProcessor @Inject constructor() {
             Utils.matToBitmap(rgbaMat, outBmp)
             return outBmp
         } finally {
-            roiBmp?.takeIf { !it.isRecycled }?.recycle()
+            roiBmp?.takeIf { it !== image && !it.isRecycled }?.recycle()
             cropRoi?.release()
             srcMat?.release()
             dstMat?.release()

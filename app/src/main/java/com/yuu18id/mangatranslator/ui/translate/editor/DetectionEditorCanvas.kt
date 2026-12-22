@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -80,8 +79,12 @@ fun DetectionEditorCanvas(
     }
     val degreeFontMetrics = remember { android.graphics.Paint.FontMetrics() }
     val degreeRect = remember { RectF() }
-    var lastDegreeAngle by remember { mutableIntStateOf(Int.MIN_VALUE) }
-    var lastDegreeLabel by remember { mutableStateOf("") }
+    val degreePillScratch = remember {
+        object {
+            var lastAngle: Int = Int.MIN_VALUE
+            var lastLabel: String = ""
+        }
+    }
 
     val density = LocalDensity.current
     val viewConfiguration = LocalViewConfiguration.current
@@ -530,11 +533,11 @@ fun DetectionEditorCanvas(
 
                         // Live degree pill above rotation knob
                         val angleInt = box.angle.roundToInt()
-                        if (angleInt != lastDegreeAngle) {
-                            lastDegreeAngle = angleInt
-                            lastDegreeLabel = "${angleInt}°"
+                        if (angleInt != degreePillScratch.lastAngle) {
+                            degreePillScratch.lastAngle = angleInt
+                            degreePillScratch.lastLabel = "${angleInt}°"
                         }
-                        val label = lastDegreeLabel
+                        val label = degreePillScratch.lastLabel
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
                             degreeTextPaint.textSize = 12.dp.toPx()

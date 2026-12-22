@@ -1,7 +1,6 @@
 package com.yuu18id.mangatranslator.data.local
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -9,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TranslationHistoryDao {
+    @Query("SELECT * FROM translation_history ORDER BY timestamp DESC")
+    fun getAllUnbounded(): Flow<List<TranslationHistoryEntity>>
+
     @Query("SELECT * FROM translation_history ORDER BY timestamp DESC LIMIT :limit")
     fun getAll(limit: Int = 50): Flow<List<TranslationHistoryEntity>>
 
@@ -38,6 +40,9 @@ interface TranslationHistoryDao {
 
     @Query("DELETE FROM translation_history WHERE id = :id")
     suspend fun deleteOne(id: Long)
+
+    @Query("DELETE FROM translation_history WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 
     @Query("DELETE FROM translation_history")
     suspend fun clearAll()

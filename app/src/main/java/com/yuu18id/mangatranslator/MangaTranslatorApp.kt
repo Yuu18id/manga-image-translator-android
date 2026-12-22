@@ -1,16 +1,17 @@
 package com.yuu18id.mangatranslator
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.util.Log
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import coil.util.DebugLogger
+import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
+import com.yuu18id.mangatranslator.data.ml.detection.OgkaluDetector
+import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
+import com.yuu18id.mangatranslator.data.ml.ocr.HayaiOcrEngine
 import dagger.hilt.android.HiltAndroidApp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.opencv.android.OpenCVLoader
 import javax.inject.Inject
 import javax.inject.Provider
@@ -22,9 +23,31 @@ class MangaTranslatorApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var okHttpClientProvider: Provider<OkHttpClient>
 
+    @Inject
+    lateinit var ogkaluDetectorProvider: Provider<OgkaluDetector>
+
+    @Inject
+    lateinit var aotInpainterProvider: Provider<AotInpainter>
+
+    @Inject
+    lateinit var hayaiOcrEngineProvider: Provider<HayaiOcrEngine>
+
+    @Inject
+    lateinit var comicTextMaskSegmenterProvider: Provider<ComicTextMaskSegmenter>
+
     override fun onCreate() {
         super.onCreate()
         initOpenCv()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            if (::ogkaluDetectorProvider.isInitialized) ogkaluDetectorProvider.get().trimScratchMemory()
+            if (::aotInpainterProvider.isInitialized) aotInpainterProvider.get().trimScratchMemory()
+            if (::hayaiOcrEngineProvider.isInitialized) hayaiOcrEngineProvider.get().trimScratchMemory()
+            if (::comicTextMaskSegmenterProvider.isInitialized) comicTextMaskSegmenterProvider.get().trimScratchMemory()
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -48,7 +71,7 @@ class MangaTranslatorApp : Application(), ImageLoaderFactory {
             }
             .crossfade(false)
             .allowHardware(false) // Disable hardware bitmaps to prevent HWUI destroyed mutex crashes in Compose
-            .allowRgb565(true)
+            .allowRgb565(false)
             .respectCacheHeaders(false)
             .build()
     }

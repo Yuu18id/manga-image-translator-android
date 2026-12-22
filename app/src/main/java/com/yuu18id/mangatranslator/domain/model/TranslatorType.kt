@@ -23,4 +23,12 @@ enum class TranslatorType(
 
     val supportsKeyVerification: Boolean
         get() = isLlm || this == DEEPL
+
+    val isSupported: Boolean
+        get() = this != YOUDAO && this != BAIDU
+
+    companion object {
+        val supportedEntries: List<TranslatorType>
+            get() = entries.filter { it.isSupported }
+    }
 }

@@ -1,6 +1,5 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
-import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -11,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -129,7 +129,7 @@ fun DetectionEditorDialog(
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                     Icon(
-                                        imageVector = Icons.Default.RotateLeft,
+                                        imageVector = Icons.AutoMirrored.Filled.RotateLeft,
                                         contentDescription = stringResource(R.string.editor_reset_rotation),
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(13.dp)

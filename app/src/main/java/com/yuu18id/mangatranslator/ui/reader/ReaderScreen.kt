@@ -54,19 +54,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.ui.gallery.rememberMediaExportLaunchers
+import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
+import com.yuu18id.mangatranslator.ui.theme.clampViewportOffset
+import com.yuu18id.mangatranslator.ui.theme.computeViewportDoubleTapTransform
+import com.yuu18id.mangatranslator.ui.theme.computeViewportPinchTransform
+import com.yuu18id.mangatranslator.ui.theme.fitViewportDimensions
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(
-    translationId: String? = null,
     returnToGallery: Boolean = false,
     viewModel: ReaderViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit,
@@ -303,7 +305,7 @@ fun ReaderScreen(
                 key = { idx -> uiState.pages.getOrNull(idx)?.id ?: idx },
                 modifier = Modifier.fillMaxSize()
             ) { pageIndex ->
-                val pageItem = uiState.pages[pageIndex]
+                val pageItem = uiState.pages.getOrNull(pageIndex) ?: return@HorizontalPager
                 val pageImagePath = if (showOriginal) {
                     pageItem.thumbnailPath
                 } else {
@@ -733,12 +735,7 @@ internal fun computeReaderFitDimensions(
     containerH: Float,
     imageW: Float,
     imageH: Float
-): Pair<Float, Float> {
-    if (containerW <= 0f || containerH <= 0f) return 0f to 0f
-    if (imageW <= 0f || imageH <= 0f) return containerW to containerH
-    val baseScale = min(containerW / imageW, containerH / imageH)
-    return (imageW * baseScale) to (imageH * baseScale)
-}
+): Pair<Float, Float> = fitViewportDimensions(containerW, containerH, imageW, imageH)
 
 internal fun clampReaderOffset(
     offsetX: Float,
@@ -748,15 +745,7 @@ internal fun clampReaderOffset(
     containerH: Float,
     imageW: Float,
     imageH: Float
-): Offset {
-    val (fitW, fitH) = computeReaderFitDimensions(containerW, containerH, imageW, imageH)
-    val maxX = max(0f, (fitW * scale - containerW) / 2f)
-    val maxY = max(0f, (fitH * scale - containerH) / 2f)
-    return Offset(
-        x = offsetX.coerceIn(-maxX, maxX),
-        y = offsetY.coerceIn(-maxY, maxY)
-    )
-}
+): Offset = clampViewportOffset(offsetX, offsetY, scale, containerW, containerH, imageW, imageH)
 
 internal fun computeReaderPinchTransform(
     currentScale: Float,
@@ -770,20 +759,19 @@ internal fun computeReaderPinchTransform(
     imageW: Float,
     imageH: Float,
     maxScale: Float = 5f
-): Triple<Float, Float, Float> {
-    val safeScale = currentScale.coerceAtLeast(1f)
-    val newScale = (safeScale * zoomChange).coerceIn(1f, maxScale)
-    if (newScale <= 1.01f) {
-        return Triple(1f, 0f, 0f)
-    }
-    val centerX = containerW / 2f
-    val centerY = containerH / 2f
-    val scaleFactor = newScale / safeScale
-    val unclampedX = (currentOffsetX - (centroid.x - centerX)) * scaleFactor + (centroid.x - centerX) + panChange.x
-    val unclampedY = (currentOffsetY - (centroid.y - centerY)) * scaleFactor + (centroid.y - centerY) + panChange.y
-    val clamped = clampReaderOffset(unclampedX, unclampedY, newScale, containerW, containerH, imageW, imageH)
-    return Triple(newScale, clamped.x, clamped.y)
-}
+): Triple<Float, Float, Float> = computeViewportPinchTransform(
+    currentScale = currentScale,
+    currentOffsetX = currentOffsetX,
+    currentOffsetY = currentOffsetY,
+    zoomChange = zoomChange,
+    panChange = panChange,
+    centroid = centroid,
+    containerW = containerW,
+    containerH = containerH,
+    imageW = imageW,
+    imageH = imageH,
+    maxScale = maxScale
+)
 
 internal fun computeReaderDoubleTapTransform(
     currentScale: Float,
@@ -793,15 +781,15 @@ internal fun computeReaderDoubleTapTransform(
     imageW: Float,
     imageH: Float,
     targetZoomScale: Float = 2.5f
-): Triple<Float, Float, Float> {
-    if (currentScale > 1.01f) {
-        return Triple(1f, 0f, 0f)
-    }
-    val unclampedX = -(tapPosition.x - containerW / 2f) * (targetZoomScale - 1f)
-    val unclampedY = -(tapPosition.y - containerH / 2f) * (targetZoomScale - 1f)
-    val clamped = clampReaderOffset(unclampedX, unclampedY, targetZoomScale, containerW, containerH, imageW, imageH)
-    return Triple(targetZoomScale, clamped.x, clamped.y)
-}
+): Triple<Float, Float, Float> = computeViewportDoubleTapTransform(
+    currentScale = currentScale,
+    tapPosition = tapPosition,
+    containerW = containerW,
+    containerH = containerH,
+    imageW = imageW,
+    imageH = imageH,
+    targetZoomScale = targetZoomScale
+)
 
 internal fun adjustReaderTransformForResize(
     currentScale: Float,
@@ -814,32 +802,15 @@ internal fun adjustReaderTransformForResize(
     imageW: Float,
     imageH: Float,
     maxScale: Float = 5f
-): Triple<Float, Float, Float> {
-    if (oldW <= 0f || oldH <= 0f || newW <= 0f || newH <= 0f) {
-        return Triple(currentScale, currentOffsetX, currentOffsetY)
-    }
-    if (currentScale <= 1.01f) {
-        return Triple(1f, 0f, 0f)
-    }
-    val (oldFitW, _) = computeReaderFitDimensions(oldW, oldH, imageW, imageH)
-    val (newFitW, _) = computeReaderFitDimensions(newW, newH, imageW, imageH)
-    if (oldFitW <= 0f || newFitW <= 0f) {
-        return Triple(currentScale, currentOffsetX, currentOffsetY)
-    }
-    val prevRenderedW = oldFitW * currentScale
-    val newScale = (prevRenderedW / newFitW).coerceIn(1f, maxScale)
-    if (newScale <= 1.01f) {
-        return Triple(1f, 0f, 0f)
-    }
-    val ratio = (newFitW * newScale) / prevRenderedW
-    val clamped = clampReaderOffset(
-        offsetX = currentOffsetX * ratio,
-        offsetY = currentOffsetY * ratio,
-        scale = newScale,
-        containerW = newW,
-        containerH = newH,
-        imageW = imageW,
-        imageH = imageH
-    )
-    return Triple(newScale, clamped.x, clamped.y)
-}
+): Triple<Float, Float, Float> = adjustViewportTransformForResize(
+    currentScale = currentScale,
+    currentOffsetX = currentOffsetX,
+    currentOffsetY = currentOffsetY,
+    oldW = oldW,
+    oldH = oldH,
+    newW = newW,
+    newH = newH,
+    imageW = imageW,
+    imageH = imageH,
+    maxScale = maxScale
+)

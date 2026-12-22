@@ -24,8 +24,6 @@ class ClaudeTranslator @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : CloudTranslator {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     @Serializable
     private data class Message(val role: String, val content: String)
 
@@ -85,7 +83,7 @@ class ClaudeTranslator @Inject constructor(
             messages = listOf(Message(role = "user", content = prompt))
         )
 
-        val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
+        val body = DEFAULT_JSON.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url("https://api.anthropic.com/v1/messages")
             .addHeader("x-api-key", apiKey)
@@ -100,7 +98,7 @@ class ClaudeTranslator @Inject constructor(
             }
             if (response.body == null) throw Exception("Claude: Empty response")
             val responseBody = NetworkModule.readBoundedResponseBody(response)
-            parseClaudeResponse(responseBody, json)
+            parseClaudeResponse(responseBody, DEFAULT_JSON)
         }
 
         return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(

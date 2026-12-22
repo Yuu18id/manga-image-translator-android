@@ -431,9 +431,13 @@ object InpaintTouchUpHelper {
                 featheredAlpha = maskSpec.featheredAlpha
             )
         } finally {
-            roiImage.recycle()
-            roiAotMask.recycle()
-            if (inpaintedRoi != null && !inpaintedRoi.isRecycled) {
+            if (roiImage !== baseBitmap && !roiImage.isRecycled) {
+                roiImage.recycle()
+            }
+            if (!roiAotMask.isRecycled) {
+                roiAotMask.recycle()
+            }
+            if (inpaintedRoi != null && inpaintedRoi !== roiImage && !inpaintedRoi.isRecycled) {
                 inpaintedRoi.recycle()
             }
         }

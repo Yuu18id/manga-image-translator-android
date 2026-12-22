@@ -2,8 +2,6 @@ package com.yuu18id.mangatranslator.data.translation.openrouter
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.openai.OpenAiCompatibleClient
-import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
-import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -21,37 +19,20 @@ class OpenRouterTranslator @Inject constructor(
     override suspend fun translate(
         textBlocks: List<TextBlock>,
         config: TranslatorConfig
-    ): List<TextBlock> {
-        if (textBlocks.isEmpty()) return emptyList()
-
-        val apiKey = settingsRepository.getApiKey(TranslatorType.OPENROUTER).firstOrNull()?.trim()
-        if (apiKey.isNullOrBlank()) {
-            throw Exception("OpenRouter: API key not set")
-        }
-
-        val sourceLang = config.sourceLang?.displayName ?: "Auto"
-        val targetLang = config.targetLang.displayName
-        val prompt = LlmPromptConfig.buildUserPrompt(sourceLang, targetLang, textBlocks)
-        val systemPrompt = LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)
-        val selectedModel = settingsRepository.getOpenRouterModel().firstOrNull()
-            ?.trim()?.takeIf { it.isNotBlank() }
-            ?: "google/gemini-2.0-flash-001"
-
-        val content = openAiClient.executeChatCompletion(
-            url = "https://openrouter.ai/api/v1/chat/completions",
-            apiKey = apiKey,
-            model = selectedModel,
-            systemPrompt = systemPrompt,
-            userPrompt = prompt,
-            providerName = "OpenRouter",
-            extraHeaders = mapOf(
-                "HTTP-Referer" to "https://github.com/Yuu18id/manga-image-translator-android",
-                "X-Title" to "Manga Image Translator Android"
-            )
-        )
-
-        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = "OpenRouter")
-    }
+    ): List<TextBlock> = openAiClient.translateBlocks(
+        textBlocks = textBlocks,
+        config = config,
+        translatorType = TranslatorType.OPENROUTER,
+        settingsRepository = settingsRepository,
+        url = "https://openrouter.ai/api/v1/chat/completions",
+        providerName = "OpenRouter",
+        defaultModel = "google/gemini-2.0-flash-001",
+        extraHeaders = mapOf(
+            "HTTP-Referer" to "https://github.com/Yuu18id/manga-image-translator-android",
+            "X-Title" to "Manga Image Translator Android"
+        ),
+        selectedModelProvider = { settingsRepository.getOpenRouterModel().firstOrNull() }
+    )
 
     override fun isAvailable(): Boolean = true
 }

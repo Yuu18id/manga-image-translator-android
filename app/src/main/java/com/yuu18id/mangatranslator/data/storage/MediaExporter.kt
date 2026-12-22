@@ -549,6 +549,7 @@ class MediaExporter @Inject constructor(
         private const val MEDIASTORE_EXTERNAL_VOLUME = "external"
         private const val MEDIA_TYPE_IMAGE_COMPAT = 1
 
+        @android.annotation.SuppressLint("InlinedApi")
         fun requiredExportPermission(sdkInt: Int = Build.VERSION.SDK_INT): String {
             return when {
                 sdkInt >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_IMAGES

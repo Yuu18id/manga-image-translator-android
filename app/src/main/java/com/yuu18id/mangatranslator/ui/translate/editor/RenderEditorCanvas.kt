@@ -61,7 +61,6 @@ import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
-import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
@@ -707,6 +706,17 @@ private enum class CanvasDragMode {
     DRAW_NEW_BOX
 }
 
+private class OverlayDrawScratch {
+    var lastGuideDashScale: Float = -1f
+    var cachedGuideDashEffect: android.graphics.DashPathEffect? = null
+    var lastNewBoxDashScale: Float = -1f
+    var cachedNewBoxDashEffect: android.graphics.DashPathEffect? = null
+    var lastLoupeColor: Int = 0
+    var lastLoupeHexLabel: String = "#000000"
+    var lastAnglePillValue: Int = Int.MIN_VALUE
+    var lastAnglePillLabel: String = ""
+}
+
 @Composable
 fun RenderEditorCanvas(
     inpaintedBitmap: ImageBitmap,
@@ -714,6 +724,7 @@ fun RenderEditorCanvas(
     selectedBlockId: Int?,
     onSelectBlock: (Int?) -> Unit,
     onUpdateBlock: (EditableRenderBlock) -> Unit,
+    modifier: Modifier = Modifier,
     isAddBoxMode: Boolean = false,
     onAddNewBox: (RectF) -> Unit = {},
     originalBitmap: ImageBitmap? = null,
@@ -732,8 +743,7 @@ fun RenderEditorCanvas(
     isPaintStyleMode: Boolean = false,
     paintSourceBlockId: Int? = null,
     lastPaintedBlockId: Int? = null,
-    lastPaintedEventToken: Int = 0,
-    modifier: Modifier = Modifier
+    lastPaintedEventToken: Int = 0
 ) {
     val context = LocalContext.current
     val viewConfiguration = LocalViewConfiguration.current
@@ -1030,10 +1040,7 @@ fun RenderEditorCanvas(
     }
     val loupeTagRect = remember { RectF() }
     val newBoxDrawRect = remember { RectF() }
-    var lastGuideDashScale by remember { mutableFloatStateOf(-1f) }
-    var cachedGuideDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
-    var lastNewBoxDashScale by remember { mutableFloatStateOf(-1f) }
-    var cachedNewBoxDashEffect by remember { mutableStateOf<android.graphics.DashPathEffect?>(null) }
+    val overlayScratch = remember { OverlayDrawScratch() }
     val paintSourceBorderPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -1056,10 +1063,6 @@ fun RenderEditorCanvas(
             style = Paint.Style.STROKE
         }
     }
-    var lastLoupeColor by remember { mutableIntStateOf(0) }
-    var lastLoupeHexLabel by remember { mutableStateOf("#000000") }
-    var lastAnglePillValue by remember { mutableIntStateOf(Int.MIN_VALUE) }
-    var lastAnglePillLabel by remember { mutableStateOf("") }
 
     fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset =
         clampCanvasOffset(off, s, viewW, viewH, fitW, fitH)
@@ -2022,14 +2025,14 @@ fun RenderEditorCanvas(
 
                     if (isRotatingThis) {
                         guidePaint.strokeWidth = 1.5.dp.toPx() / currentDisplayScale
-                        if (abs(lastGuideDashScale - currentDisplayScale) > 0.001f || cachedGuideDashEffect == null) {
-                            lastGuideDashScale = currentDisplayScale
-                            cachedGuideDashEffect = android.graphics.DashPathEffect(
+                        if (abs(overlayScratch.lastGuideDashScale - currentDisplayScale) > 0.001f || overlayScratch.cachedGuideDashEffect == null) {
+                            overlayScratch.lastGuideDashScale = currentDisplayScale
+                            overlayScratch.cachedGuideDashEffect = android.graphics.DashPathEffect(
                                 floatArrayOf(8f / currentDisplayScale, 6f / currentDisplayScale),
                                 0f
                             )
                         }
-                        guidePaint.pathEffect = cachedGuideDashEffect
+                        guidePaint.pathEffect = overlayScratch.cachedGuideDashEffect
                         nativeCanvas.drawCircle(b.centerX(), b.centerY(), 4.dp.toPx() / currentDisplayScale, centerDotPaint)
                         nativeCanvas.drawLine(b.centerX(), b.centerY(), topMidX, topY, guidePaint)
                     }
@@ -2080,14 +2083,14 @@ fun RenderEditorCanvas(
                         nativeCanvas.rotate(paintSourceOverlayBlock.angle, sb.centerX(), sb.centerY())
                     }
                     paintSourceBorderPaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
-                    if (abs(lastNewBoxDashScale - currentDisplayScale) > 0.001f || cachedNewBoxDashEffect == null) {
-                        lastNewBoxDashScale = currentDisplayScale
-                        cachedNewBoxDashEffect = android.graphics.DashPathEffect(
+                    if (abs(overlayScratch.lastNewBoxDashScale - currentDisplayScale) > 0.001f || overlayScratch.cachedNewBoxDashEffect == null) {
+                        overlayScratch.lastNewBoxDashScale = currentDisplayScale
+                        overlayScratch.cachedNewBoxDashEffect = android.graphics.DashPathEffect(
                             floatArrayOf(15f / currentDisplayScale, 10f / currentDisplayScale),
                             0f
                         )
                     }
-                    paintSourceBorderPaint.pathEffect = cachedNewBoxDashEffect
+                    paintSourceBorderPaint.pathEffect = overlayScratch.cachedNewBoxDashEffect
                     nativeCanvas.drawRect(sb.left, sb.top, sb.right, sb.bottom, paintSourceFillPaint)
                     nativeCanvas.drawRect(sb.left, sb.top, sb.right, sb.bottom, paintSourceBorderPaint)
                     if (abs(paintSourceOverlayBlock.angle) > 0.01f) {
@@ -2123,14 +2126,14 @@ fun RenderEditorCanvas(
                     val p2 = liveDrawingCurrentPt!!
                     newBoxDrawRect.set(min(p1.x, p2.x), min(p1.y, p2.y), max(p1.x, p2.x), max(p1.y, p2.y))
                     newBoxStrokePaint.strokeWidth = 2.5.dp.toPx() / currentDisplayScale
-                    if (abs(lastNewBoxDashScale - currentDisplayScale) > 0.001f || cachedNewBoxDashEffect == null) {
-                        lastNewBoxDashScale = currentDisplayScale
-                        cachedNewBoxDashEffect = android.graphics.DashPathEffect(
+                    if (abs(overlayScratch.lastNewBoxDashScale - currentDisplayScale) > 0.001f || overlayScratch.cachedNewBoxDashEffect == null) {
+                        overlayScratch.lastNewBoxDashScale = currentDisplayScale
+                        overlayScratch.cachedNewBoxDashEffect = android.graphics.DashPathEffect(
                             floatArrayOf(15f / currentDisplayScale, 10f / currentDisplayScale),
                             0f
                         )
                     }
-                    newBoxStrokePaint.pathEffect = cachedNewBoxDashEffect
+                    newBoxStrokePaint.pathEffect = overlayScratch.cachedNewBoxDashEffect
                     nativeCanvas.drawRect(newBoxDrawRect, newBoxFillPaint)
                     nativeCanvas.drawRect(newBoxDrawRect, newBoxStrokePaint)
                 }
@@ -2154,11 +2157,11 @@ fun RenderEditorCanvas(
                     val knobScrX = imgLeft + knobImg.x * currentDisplayScale
                     val knobScrY = imgTop + knobImg.y * currentDisplayScale
                     val angleInt = selectedBlock.angle.roundToInt()
-                    if (angleInt != lastAnglePillValue) {
-                        lastAnglePillValue = angleInt
-                        lastAnglePillLabel = "${angleInt}°"
+                    if (angleInt != overlayScratch.lastAnglePillValue) {
+                        overlayScratch.lastAnglePillValue = angleInt
+                        overlayScratch.lastAnglePillLabel = "${angleInt}°"
                     }
-                    val label = lastAnglePillLabel
+                    val label = overlayScratch.lastAnglePillLabel
                     pillTextPaint.textSize = 12.dp.toPx()
                     val padX = 8.dp.toPx()
                     val padY = 4.dp.toPx()
@@ -2219,13 +2222,13 @@ fun RenderEditorCanvas(
                     nativeCanvas.drawCircle(loupeCenter.x, loupeCenter.y, 4f, crossPaint)
 
                     val maskedColor = 0xFFFFFF and sampleCol
-                    if (maskedColor != lastLoupeColor) {
-                        lastLoupeColor = maskedColor
-                        lastLoupeHexLabel = String.format(Locale.US, "#%06X", maskedColor)
+                    if (maskedColor != overlayScratch.lastLoupeColor) {
+                        overlayScratch.lastLoupeColor = maskedColor
+                        overlayScratch.lastLoupeHexLabel = String.format(Locale.US, "#%06X", maskedColor)
                     }
                     loupeTagRect.set(loupeCenter.x - 75f, loupeCenter.y + loupeRadius + 10f, loupeCenter.x + 75f, loupeCenter.y + loupeRadius + 52f)
                     nativeCanvas.drawRoundRect(loupeTagRect, 16f, 16f, loupeTextBgPaint)
-                    nativeCanvas.drawText(lastLoupeHexLabel, loupeCenter.x, loupeCenter.y + loupeRadius + 41f, loupeTextPaint)
+                    nativeCanvas.drawText(overlayScratch.lastLoupeHexLabel, loupeCenter.x, loupeCenter.y + loupeRadius + 41f, loupeTextPaint)
                 }
             }
         }

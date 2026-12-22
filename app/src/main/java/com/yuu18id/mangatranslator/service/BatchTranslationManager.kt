@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -56,6 +57,7 @@ class BatchTranslationManager @Inject constructor(
     val uiState: StateFlow<BatchUiState> = _uiState.asStateFlow()
 
     private var batchJob: Job? = null
+    private var renderEditorLoadJob: Job? = null
     private var detectionReviewDeferred: CompletableDeferred<List<Quadrilateral>?>? = null
 
     private val checkpointRootDir: File by lazy {
@@ -122,6 +124,7 @@ class BatchTranslationManager @Inject constructor(
             val existingNames = historyRepository.getDistinctBatchNames()
             val nextSeq = settingsRepository.getNextBatchNumber()
             val (defaultName, usedSeq) = resolveNextDefaultBatchName(nextSeq, existingNames)
+            var assignedBatchSeq: Int? = pendingGeneratedBatchNumber
             _uiState.update { current ->
                 val result = appendUniquePages(
                     existingPages = current.pages,
@@ -129,7 +132,7 @@ class BatchTranslationManager @Inject constructor(
                     existingBatchName = current.currentBatchName
                 )
                 val resolvedName = if (result.batchName.isBlank() && result.pages.isNotEmpty()) {
-                    pendingGeneratedBatchNumber = usedSeq
+                    assignedBatchSeq = usedSeq
                     defaultName
                 } else {
                     result.batchName
@@ -139,6 +142,7 @@ class BatchTranslationManager @Inject constructor(
                     currentBatchName = resolvedName
                 )
             }
+            pendingGeneratedBatchNumber = assignedBatchSeq
         }
     }
 
@@ -170,6 +174,7 @@ class BatchTranslationManager @Inject constructor(
                     resolveNextDefaultBatchName(settingsRepository.getNextBatchNumber(), existingNames)
                 } else null
 
+                var assignedBatchSeq: Int? = pendingGeneratedBatchNumber
                 _uiState.update { current ->
                     val appendResult = appendUniquePages(
                         existingPages = current.pages,
@@ -180,12 +185,12 @@ class BatchTranslationManager @Inject constructor(
                     val resolvedName = when {
                         appendResult.batchName.isNotBlank() -> {
                             if (current.currentBatchName.isBlank()) {
-                                pendingGeneratedBatchNumber = null
+                                assignedBatchSeq = null
                             }
                             appendResult.batchName
                         }
                         appendResult.pages.isNotEmpty() && fallbackResolution != null -> {
-                            pendingGeneratedBatchNumber = fallbackResolution.second
+                            assignedBatchSeq = fallbackResolution.second
                             fallbackResolution.first
                         }
                         else -> appendResult.batchName
@@ -206,6 +211,7 @@ class BatchTranslationManager @Inject constructor(
                         )
                     )
                 }
+                pendingGeneratedBatchNumber = assignedBatchSeq
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _uiState.update {
@@ -388,8 +394,10 @@ class BatchTranslationManager @Inject constructor(
         val page = _uiState.value.pages.getOrNull(pageIndex) ?: return
         val historyId = page.historyId ?: return
 
-        managerScope.launch(Dispatchers.IO) {
+        renderEditorLoadJob?.cancel()
+        renderEditorLoadJob = managerScope.launch(Dispatchers.IO) {
             val record = historyRepository.getFullHistoryRecord(historyId, includeTranslatedBitmap = false)
+            ensureActive()
             val baseInpainted = record?.inpaintedBitmap ?: record?.originalBitmap
             if (record != null && baseInpainted != null) {
                 currentEditingInpaintedBitmap = baseInpainted
@@ -412,6 +420,8 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun dismissRenderEditor() {
+        renderEditorLoadJob?.cancel()
+        renderEditorLoadJob = null
         _uiState.update {
             it.copy(
                 isShowingRenderEditor = false,

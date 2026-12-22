@@ -77,6 +77,15 @@ class AotInpainter @Inject constructor(
 
         fun ensureOutRgbBytes(size: Int): ByteArray =
             if (outRgbBytes.size >= size) outRgbBytes else ByteArray(size).also { outRgbBytes = it }
+
+        fun clear() {
+            rgbBytes = ByteArray(0)
+            maskBytes = ByteArray(0)
+            tensorData = FloatArray(0)
+            inputFloatBuffer = null
+            outputFloats = FloatArray(0)
+            outRgbBytes = ByteArray(0)
+        }
     }
 
     private class SolidFillScratch {
@@ -103,6 +112,16 @@ class AotInpainter @Inject constructor(
 
     private val inpaintMutex = Mutex()
     private val workspace = AotWorkspace()
+
+    fun trimScratchMemory() {
+        if (inpaintMutex.tryLock()) {
+            try {
+                workspace.clear()
+            } finally {
+                inpaintMutex.unlock()
+            }
+        }
+    }
 
     companion object {
         private const val MASK_PIXEL_THRESHOLD = 16

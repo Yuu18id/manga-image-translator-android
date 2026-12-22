@@ -227,6 +227,19 @@ class ComicTextMaskSegmenter @Inject constructor(
         }
     }
 
+    fun trimScratchMemory() {
+        clearPageMaskCache()
+        if (inferenceMutex.tryLock()) {
+            try {
+                scaledRgbScratch = ByteArray(0)
+                fullProbMat?.release()
+                fullProbMat = null
+            } finally {
+                inferenceMutex.unlock()
+            }
+        }
+    }
+
     /**
      * Segments text stroke pixels across an entire RGB crop [bitmap], returning a `CV_8UC1` binary mask
      * of identical dimensions (`0` or `255`), or `null` if the model is unavailable or finds no strokes.

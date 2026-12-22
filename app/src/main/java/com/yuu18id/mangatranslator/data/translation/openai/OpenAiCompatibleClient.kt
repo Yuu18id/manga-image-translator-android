@@ -1,7 +1,14 @@
 package com.yuu18id.mangatranslator.data.translation.openai
 
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
 import com.yuu18id.mangatranslator.di.NetworkModule
+import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
+import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -92,6 +99,46 @@ class OpenAiCompatibleClient @Inject constructor(
             }
             parseChatCompletionResponse(responseBody, providerName, DEFAULT_JSON)
         }
+    }
+
+    suspend fun translateBlocks(
+        textBlocks: List<TextBlock>,
+        config: TranslatorConfig,
+        translatorType: TranslatorType,
+        settingsRepository: SettingsRepository,
+        url: String,
+        providerName: String,
+        defaultModel: String = translatorType.defaultModel,
+        extraHeaders: Map<String, String> = emptyMap(),
+        selectedModelProvider: suspend () -> String? = {
+            settingsRepository.getModel(translatorType).firstOrNull()
+        }
+    ): List<TextBlock> {
+        if (textBlocks.isEmpty()) return emptyList()
+
+        val apiKey = settingsRepository.getApiKey(translatorType).firstOrNull()?.trim()
+        if (apiKey.isNullOrBlank()) {
+            throw Exception("$providerName: API key not set")
+        }
+
+        val sourceLang = config.sourceLang?.displayName ?: "Auto"
+        val targetLang = config.targetLang.displayName
+        val prompt = LlmPromptConfig.buildUserPrompt(sourceLang, targetLang, textBlocks)
+        val systemPrompt = LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)
+        val selectedModel = selectedModelProvider()?.trim()?.takeIf { it.isNotBlank() }
+            ?: defaultModel
+
+        val content = executeChatCompletion(
+            url = url,
+            apiKey = apiKey,
+            model = selectedModel,
+            systemPrompt = systemPrompt,
+            userPrompt = prompt,
+            providerName = providerName,
+            extraHeaders = extraHeaders
+        )
+
+        return LlmResponseParser.applyToBlocksValidated(content, textBlocks, providerName = providerName)
     }
 
     companion object {
