@@ -124,4 +124,65 @@ class ImageViewportMathTest {
         assertEquals(0f, newX, 0.01f)
         assertEquals(0f, newY, 0.01f)
     }
+
+    @Test
+    fun computeViewportPinchTransform_ignoresUnspecifiedCentroidAndNonFiniteInputs() {
+        // Reproduces UP event where calculateCentroid(useCurrent = false) returns Offset.Unspecified (NaN, NaN).
+        val (scale, x, y) = computeViewportPinchTransform(
+            currentScale = 2.4f,
+            currentOffsetX = -140f,
+            currentOffsetY = 220f,
+            zoomChange = 1f,
+            panChange = Offset.Zero,
+            centroid = Offset.Unspecified,
+            containerW = 1080f,
+            containerH = 1920f,
+            imageW = 1000f,
+            imageH = 1400f
+        )
+        assertEquals(2.4f, scale, 0.001f)
+        assertEquals(-140f, x, 0.01f)
+        assertEquals(220f, y, 0.01f)
+        assertTrue(x.isFinite() && y.isFinite())
+
+        val (sanitizedScale, sanitizedX, sanitizedY) = computeViewportPinchTransform(
+            currentScale = Float.NaN,
+            currentOffsetX = Float.POSITIVE_INFINITY,
+            currentOffsetY = Float.NEGATIVE_INFINITY,
+            zoomChange = Float.NaN,
+            panChange = Offset.Unspecified,
+            centroid = Offset.Unspecified,
+            containerW = 1080f,
+            containerH = 1920f,
+            imageW = 1000f,
+            imageH = 1400f
+        )
+        assertEquals(1f, sanitizedScale, 0.001f)
+        assertEquals(0f, sanitizedX, 0.001f)
+        assertEquals(0f, sanitizedY, 0.001f)
+
+        val clampedNaN = clampViewportOffset(
+            offsetX = Float.NaN,
+            offsetY = Float.POSITIVE_INFINITY,
+            scale = 2.5f,
+            containerW = 1080f,
+            containerH = 1920f,
+            imageW = 1000f,
+            imageH = 1400f
+        )
+        assertEquals(0f, clampedNaN.x, 0.001f)
+        assertEquals(0f, clampedNaN.y, 0.001f)
+
+        val (dtScale, dtX, dtY) = computeViewportDoubleTapTransform(
+            currentScale = 1f,
+            tapPosition = Offset.Unspecified,
+            containerW = 1080f,
+            containerH = 1920f,
+            imageW = 1000f,
+            imageH = 1400f
+        )
+        assertEquals(2.5f, dtScale, 0.001f)
+        assertEquals(0f, dtX, 0.001f)
+        assertEquals(0f, dtY, 0.001f)
+    }
 }

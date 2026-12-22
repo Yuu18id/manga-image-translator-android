@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,15 +86,25 @@ internal fun computeDoubleTapZoom(
     fitHeight: Float,
     targetZoomScale: Float = 2.5f
 ): Pair<Float, Offset> {
-    if (currentScale > 1.05f) {
+    val safeScale = if (currentScale.isFinite()) currentScale else 1.0f
+    if (safeScale > 1.05f) {
         return 1.0f to Offset.Zero
     }
+    val safeTargetScale = if (targetZoomScale.isFinite()) targetZoomScale.coerceAtLeast(1.0f) else 2.5f
+    if (!canvasW.isFinite() || !canvasH.isFinite() || canvasW <= 0f || canvasH <= 0f) {
+        return safeTargetScale to Offset.Zero
+    }
     val center = Offset(canvasW / 2f, canvasH / 2f)
-    val tapFromCenter = tapPosition - center
-    val targetOffset = -tapFromCenter * (targetZoomScale - 1f)
-    return targetZoomScale to clampCanvasOffset(
+    val safeTap = if (tapPosition.isSpecified && tapPosition.x.isFinite() && tapPosition.y.isFinite()) {
+        tapPosition
+    } else {
+        center
+    }
+    val tapFromCenter = safeTap - center
+    val targetOffset = -tapFromCenter * (safeTargetScale - 1f)
+    return safeTargetScale to clampCanvasOffset(
         off = targetOffset,
-        scale = targetZoomScale,
+        scale = safeTargetScale,
         viewW = canvasW,
         viewH = canvasH,
         fitW = fitWidth,
@@ -114,11 +125,18 @@ internal fun clampCanvasOffset(
     fitW: Float,
     fitH: Float
 ): Offset {
+    if (!scale.isFinite() || !viewW.isFinite() || !viewH.isFinite() || !fitW.isFinite() || !fitH.isFinite() ||
+        viewW <= 0f || viewH <= 0f
+    ) {
+        return Offset.Zero
+    }
     val maxOffsetX = max(0f, (fitW * scale - viewW) / 2f)
     val maxOffsetY = max(0f, (fitH * scale - viewH) / 2f)
+    val safeX = if (off.isSpecified && off.x.isFinite()) off.x else 0f
+    val safeY = if (off.isSpecified && off.y.isFinite()) off.y else 0f
     return Offset(
-        x = off.x.coerceIn(-maxOffsetX, maxOffsetX),
-        y = off.y.coerceIn(-maxOffsetY, maxOffsetY)
+        x = safeX.coerceIn(-maxOffsetX, maxOffsetX),
+        y = safeY.coerceIn(-maxOffsetY, maxOffsetY)
     )
 }
 
@@ -134,11 +152,26 @@ internal fun computePinchZoomPan(
     fitHeight: Float,
     maxScale: Float
 ): Pair<Float, Offset> {
-    val newScale = (currentScale * zoom).coerceIn(1.0f, maxScale)
+    val safeScale = if (currentScale.isFinite()) currentScale.coerceIn(1.0f, maxScale) else 1.0f
+    val safeOffset = if (currentOffset.isSpecified && currentOffset.x.isFinite() && currentOffset.y.isFinite()) {
+        currentOffset
+    } else {
+        Offset.Zero
+    }
+    if (!canvasW.isFinite() || !canvasH.isFinite() || canvasW <= 0f || canvasH <= 0f) {
+        return safeScale to Offset.Zero
+    }
+    val safeZoom = if (zoom.isFinite() && zoom > 0f) zoom else 1.0f
+    val newScale = (safeScale * safeZoom).coerceIn(1.0f, maxScale)
+    if (newScale <= 1.001f) {
+        return 1.0f to Offset.Zero
+    }
     val center = Offset(canvasW / 2f, canvasH / 2f)
-    val centroidFromCenter = centroid - center
-    val scaleFactor = newScale / currentScale
-    val unclamped = (currentOffset - centroidFromCenter) * scaleFactor + centroidFromCenter + pan
+    val safeCentroid = if (centroid.isSpecified && centroid.x.isFinite() && centroid.y.isFinite()) centroid else center
+    val safePan = if (pan.isSpecified && pan.x.isFinite() && pan.y.isFinite()) pan else Offset.Zero
+    val centroidFromCenter = safeCentroid - center
+    val scaleFactor = newScale / safeScale
+    val unclamped = (safeOffset - centroidFromCenter) * scaleFactor + centroidFromCenter + safePan
     return newScale to clampCanvasOffset(unclamped, newScale, canvasW, canvasH, fitWidth, fitHeight)
 }
 

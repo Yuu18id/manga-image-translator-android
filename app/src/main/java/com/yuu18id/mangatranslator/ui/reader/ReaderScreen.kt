@@ -7,11 +7,6 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -39,7 +34,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +48,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import java.io.File
-import kotlin.math.abs
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +58,7 @@ import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
 import com.yuu18id.mangatranslator.ui.theme.clampViewportOffset
 import com.yuu18id.mangatranslator.ui.theme.computeViewportDoubleTapTransform
 import com.yuu18id.mangatranslator.ui.theme.computeViewportPinchTransform
+import com.yuu18id.mangatranslator.ui.theme.detectViewportPinchPanGestures
 import com.yuu18id.mangatranslator.ui.theme.fitViewportDimensions
 import kotlinx.coroutines.launch
 
@@ -620,6 +614,7 @@ private fun ZoomableReaderPage(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { tapOffset ->
+                        if (!latestIsCurrentPage) return@detectTapGestures
                         val cSize = latestContainerSize
                         val iSize = latestImageSize
                         val (nextScale, nextX, nextY) = computeReaderDoubleTapTransform(
@@ -638,44 +633,17 @@ private fun ZoomableReaderPage(
                 )
             }
             .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var isPinchActive = false
-                    do {
-                        val event = awaitPointerEvent()
-                        val canceled = event.changes.any { it.isConsumed }
-                        if (!canceled) {
-                            val pressedCount = event.changes.count { it.pressed }
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-
-                            if (!isPinchActive && (pressedCount > 1 || abs(zoomChange - 1f) > 0.01f)) {
-                                isPinchActive = true
-                            }
-
-                            val currentScale = latestScale
-                            val shouldHandle = pressedCount > 1 || isPinchActive || currentScale > 1.01f
-                            if (shouldHandle) {
-                                val cSize = latestContainerSize
-                                val iSize = latestImageSize
-                                val (nextScale, nextX, nextY) = computeReaderPinchTransform(
-                                    currentScale = currentScale,
-                                    currentOffsetX = latestOffsetX,
-                                    currentOffsetY = latestOffsetY,
-                                    zoomChange = zoomChange,
-                                    panChange = panChange,
-                                    centroid = event.calculateCentroid(useCurrent = false),
-                                    containerW = cSize.width.toFloat(),
-                                    containerH = cSize.height.toFloat(),
-                                    imageW = iSize.width,
-                                    imageH = iSize.height
-                                )
-                                latestOnTransformChange(nextScale, nextX, nextY)
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
+                detectViewportPinchPanGestures(
+                    canHandle = { latestIsCurrentPage },
+                    scaleProvider = { latestScale },
+                    offsetXProvider = { latestOffsetX },
+                    offsetYProvider = { latestOffsetY },
+                    containerSizeProvider = { latestContainerSize },
+                    imageSizeProvider = { latestImageSize },
+                    onTransformChange = { nextScale, nextX, nextY ->
+                        latestOnTransformChange(nextScale, nextX, nextY)
+                    }
+                )
             }
     ) {
         if (imagePath.isNotBlank()) {

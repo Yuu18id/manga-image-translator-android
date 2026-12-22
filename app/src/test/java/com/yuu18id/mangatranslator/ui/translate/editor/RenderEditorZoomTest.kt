@@ -321,4 +321,50 @@ class RenderEditorZoomTest {
         val expectedMaxY = (1400f * newBase * edgeScale - 1700f) / 2f
         assertEquals(-expectedMaxY, edgeOffset.y, 0.05f)
     }
+
+    @Test
+    fun computePinchZoomPan_sanitizesUnspecifiedCentroidAndNonFiniteInputs() {
+        val (safeScale, safeOffset) = computePinchZoomPan(
+            currentScale = 2.5f,
+            currentOffset = Offset(-120f, 80f),
+            zoom = 1.0f,
+            pan = Offset.Zero,
+            centroid = Offset.Unspecified,
+            canvasW = 1080f,
+            canvasH = 1200f,
+            fitWidth = 850f,
+            fitHeight = 1200f,
+            maxScale = 30f
+        )
+        assertEquals(2.5f, safeScale, 0.001f)
+        assertEquals(-120f, safeOffset.x, 0.01f)
+        assertEquals(80f, safeOffset.y, 0.01f)
+        assertTrue(safeOffset.x.isFinite() && safeOffset.y.isFinite())
+
+        val clampedNaN = clampCanvasOffset(
+            off = Offset(Float.NaN, Float.POSITIVE_INFINITY),
+            scale = 2.0f,
+            viewW = 1080f,
+            viewH = 1200f,
+            fitW = 850f,
+            fitH = 1200f
+        )
+        assertEquals(0f, clampedNaN.x, 0.001f)
+        assertEquals(0f, clampedNaN.y, 0.001f)
+
+        val (resetScale, resetOffset) = computePinchZoomPan(
+            currentScale = 1.05f,
+            currentOffset = Offset(Float.NaN, Float.NaN),
+            zoom = 0.9f,
+            pan = Offset.Unspecified,
+            centroid = Offset.Unspecified,
+            canvasW = 1080f,
+            canvasH = 1200f,
+            fitWidth = 850f,
+            fitHeight = 1200f,
+            maxScale = 30f
+        )
+        assertEquals(1.0f, resetScale, 0.001f)
+        assertEquals(Offset.Zero, resetOffset)
+    }
 }

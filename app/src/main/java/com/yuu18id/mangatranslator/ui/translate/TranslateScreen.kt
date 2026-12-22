@@ -3,11 +3,6 @@ package com.yuu18id.mangatranslator.ui.translate
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,11 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -47,9 +42,8 @@ import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
 import com.yuu18id.mangatranslator.ui.theme.computeViewportDoubleTapTransform
-import com.yuu18id.mangatranslator.ui.theme.computeViewportPinchTransform
+import com.yuu18id.mangatranslator.ui.theme.detectViewportPinchPanGestures
 import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -410,45 +404,20 @@ fun TranslateImageViewer(
                 )
             }
             .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var isPinchActive = false
-                    do {
-                        val event = awaitPointerEvent()
-                        val canceled = event.changes.any { it.isConsumed }
-                        val activeImg = latestImageBitmap
-                        if (!canceled && activeImg != null) {
-                            val pressedCount = event.changes.count { it.pressed }
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-
-                            if (!isPinchActive && (pressedCount > 1 || abs(zoomChange - 1f) > 0.01f)) {
-                                isPinchActive = true
-                            }
-
-                            val currentScale = latestScale
-                            if (pressedCount > 1 || isPinchActive || currentScale > 1.01f) {
-                                val cSize = latestContainerSize
-                                val (nextScale, nextX, nextY) = computeViewportPinchTransform(
-                                    currentScale = currentScale,
-                                    currentOffsetX = latestOffsetX,
-                                    currentOffsetY = latestOffsetY,
-                                    zoomChange = zoomChange,
-                                    panChange = panChange,
-                                    centroid = event.calculateCentroid(useCurrent = false),
-                                    containerW = cSize.width.toFloat(),
-                                    containerH = cSize.height.toFloat(),
-                                    imageW = activeImg.width.toFloat(),
-                                    imageH = activeImg.height.toFloat()
-                                )
-                                scale = nextScale
-                                offsetX = nextX
-                                offsetY = nextY
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
+                detectViewportPinchPanGestures(
+                    scaleProvider = { latestScale },
+                    offsetXProvider = { latestOffsetX },
+                    offsetYProvider = { latestOffsetY },
+                    containerSizeProvider = { latestContainerSize },
+                    imageSizeProvider = {
+                        latestImageBitmap?.let { Size(it.width.toFloat(), it.height.toFloat()) }
+                    },
+                    onTransformChange = { nextScale, nextX, nextY ->
+                        scale = nextScale
+                        offsetX = nextX
+                        offsetY = nextY
+                    }
+                )
             },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
