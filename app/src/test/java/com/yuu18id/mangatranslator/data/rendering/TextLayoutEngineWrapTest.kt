@@ -1,8 +1,10 @@
 package com.yuu18id.mangatranslator.data.rendering
 
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -347,5 +349,89 @@ class TextLayoutEngineWrapTest {
         assertEquals(1.15f, TextLayoutEngine.computeVerticalCharStepMultiplier(0f), 0.001f)
         assertTrue(TextLayoutEngine.computeVerticalCharStepMultiplier(0.20f) > 1.35f)
         assertTrue(TextLayoutEngine.computeVerticalCharStepMultiplier(-0.08f) < 1.10f)
+    }
+
+    @Test
+    fun searchOptimalCascadeLayout_fitsLargeStackedSfxInsideNarrowTallBox() {
+        val word = "SPOOOGE" // 7 chars
+        val horizontalResult = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = word,
+            minSize = 10f,
+            maxSize = 60f,
+            maxWidth = 70f,
+            maxHeight = 280f,
+            useCharacterWrapping = false,
+            measureAtFontSize = { s, size -> s.length * size * 0.62f }
+        )
+        val cascadeResult = TextLayoutEngine.searchOptimalCascadeLayout(
+            text = word,
+            minSize = 10f,
+            maxSize = 75f,
+            maxWidth = 70f,
+            maxHeight = 280f,
+            jitterAmount = 0.45f,
+            jitterSeed = 42,
+            measureCascadeAtSize = { size ->
+                val charW = size * 0.72f
+                val stepY = size * 0.78f
+                charW to (stepY * word.length)
+            }
+        )
+
+        assertEquals(TextFlowMode.CASCADE, cascadeResult.flowMode)
+        assertTrue(
+            "Cascade SFX stack (${cascadeResult.fontSize}) should scale substantially larger than horizontal single-line (${horizontalResult.fontSize})",
+            cascadeResult.fontSize > horizontalResult.fontSize * 2f
+        )
+        assertTrue(cascadeResult.totalWidth * 1.07f <= 70f * 1.05f)
+        assertTrue(cascadeResult.totalHeight <= 280f * 1.02f)
+    }
+
+    @Test
+    fun computeGlyphJitterTransform_isDeterministicAndZeroAtZeroIntensity() {
+        val off = MangaTextDrawHelper.computeGlyphJitterTransform(
+            seed = 777,
+            lineIdx = 0,
+            glyphIdx = 2,
+            fontSize = 32f,
+            jitterAmount = 0f
+        )
+        assertEquals(0f, off.rotDeg, 0.0001f)
+        assertEquals(0f, off.shiftPrimary, 0.0001f)
+        assertEquals(0f, off.shiftOrthogonal, 0.0001f)
+        assertEquals(1f, off.scaleX, 0.0001f)
+        assertEquals(1f, off.scaleY, 0.0001f)
+
+        val a1 = MangaTextDrawHelper.computeGlyphJitterTransform(777, 0, 2, 32f, 0.75f)
+        val a2 = MangaTextDrawHelper.computeGlyphJitterTransform(777, 0, 2, 32f, 0.75f)
+        val b = MangaTextDrawHelper.computeGlyphJitterTransform(777, 0, 3, 32f, 0.75f)
+        val diffSeed = MangaTextDrawHelper.computeGlyphJitterTransform(888, 0, 2, 32f, 0.75f)
+
+        assertEquals(a1, a2)
+        assertNotEquals(a1, b)
+        assertNotEquals(a1, diffSeed)
+        assertTrue(kotlin.math.abs(a1.rotDeg) in 0f..14f)
+        assertTrue(a1.scaleX in 0.80f..1.20f)
+        assertTrue(a1.scaleY in 0.80f..1.20f)
+    }
+
+    @Test
+    fun searchOptimalHorizontalLayout_recordsHardParagraphEndIndicesForJustify() {
+        val result = TextLayoutEngine.searchOptimalHorizontalLayout(
+            text = "First line wrapped nicely here\nSecond paragraph",
+            minSize = 16f,
+            maxSize = 16f,
+            maxWidth = 170f,
+            maxHeight = 200f,
+            measureAtFontSize = { s, size -> s.length * size * 0.6f }
+        )
+
+        assertTrue(result.lines.size >= 3)
+        assertTrue(result.paragraphEndIndices.contains(result.lines.lastIndex))
+        val firstParaEnd = result.paragraphEndIndices.minOrNull()!!
+        assertTrue(
+            "Explicit newline paragraph end index ($firstParaEnd) should be tracked before final line (${result.lines})",
+            firstParaEnd < result.lines.lastIndex
+        )
     }
 }

@@ -2,6 +2,7 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -111,6 +112,20 @@ class RenderEditorZoomTest {
         assertNull(
             computeBlockTileSpec(1400f, 1400f, 1200f, 1200f, 40f, true, 2.5f)
         )
+
+        val archJitterSpec = computeBlockTileSpec(
+            boxWidth = 140f,
+            boxHeight = 90f,
+            layoutTotalWidth = 120f,
+            layoutTotalHeight = 72f,
+            fontSize = 24f,
+            isOutlineEnabled = true,
+            desiredTileScale = 2.5f,
+            jitterAmount = 0.80f,
+            flowMode = TextFlowMode.ARCH
+        )!!
+        assertTrue(archJitterSpec.padX > smallBubble.padX)
+        assertTrue(archJitterSpec.padY > smallBubble.padY)
     }
 
     @Test

@@ -18,6 +18,7 @@ import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextDirection
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -132,6 +133,8 @@ class CanvasTextRenderer @Inject constructor(
         ): Boolean {
             if (block.customImportedFontId.isNullOrBlank() && block.customFontFamily == CustomFontFamily.MANGO) return false
             if (block.customFontSize != null) return false
+            if (block.getEffectiveFlowMode() != TextFlowMode.NORMAL) return false
+            if (block.getEffectiveJitterAmount() > 0.001f) return false
             if (fittedFontSize !in 13f..38f) return false
             return hasAtLeastTwoWords(renderedText)
         }
@@ -387,6 +390,9 @@ class CanvasTextRenderer @Inject constructor(
             val blockLineSpacingMultiplier = block.getEffectiveLineSpacingMultiplier(config.defaultLineSpacingMultiplier)
             val blockLetterSpacing = block.getEffectiveLetterSpacing(config.defaultLetterSpacing)
             val blockHyphenWrap = block.customHyphenWrap ?: config.defaultHyphenWrap
+            val blockFlowMode = block.getEffectiveFlowMode()
+            val blockJitterAmount = block.getEffectiveJitterAmount()
+            val blockJitterSeed = block.resolveJitterSeed()
             val layoutResult = if (block.customFontSize != null) {
                 layoutEngine.layoutWithFontSize(
                     text = textToRender,
@@ -402,7 +408,10 @@ class CanvasTextRenderer @Inject constructor(
                     outlineWidthRatio = blockOutlineWidthRatio,
                     lineSpacingMultiplier = blockLineSpacingMultiplier,
                     letterSpacing = blockLetterSpacing,
-                    useHyphenWrap = blockHyphenWrap
+                    useHyphenWrap = blockHyphenWrap,
+                    flowMode = blockFlowMode,
+                    jitterAmount = blockJitterAmount,
+                    jitterSeed = blockJitterSeed
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -419,7 +428,10 @@ class CanvasTextRenderer @Inject constructor(
                     outlineWidthRatio = blockOutlineWidthRatio,
                     lineSpacingMultiplier = blockLineSpacingMultiplier,
                     letterSpacing = blockLetterSpacing,
-                    useHyphenWrap = blockHyphenWrap
+                    useHyphenWrap = blockHyphenWrap,
+                    flowMode = blockFlowMode,
+                    jitterAmount = blockJitterAmount,
+                    jitterSeed = blockJitterSeed
                 )
             }
 
@@ -474,7 +486,10 @@ class CanvasTextRenderer @Inject constructor(
                         outlineWidthRatio = candidateOutlineWidthRatio,
                         lineSpacingMultiplier = c.block.getEffectiveLineSpacingMultiplier(config.defaultLineSpacingMultiplier),
                         letterSpacing = c.block.getEffectiveLetterSpacing(config.defaultLetterSpacing),
-                        useHyphenWrap = c.block.customHyphenWrap ?: config.defaultHyphenWrap
+                        useHyphenWrap = c.block.customHyphenWrap ?: config.defaultHyphenWrap,
+                        flowMode = c.block.getEffectiveFlowMode(),
+                        jitterAmount = c.block.getEffectiveJitterAmount(),
+                        jitterSeed = c.block.resolveJitterSeed()
                     )
                     if (canApplyHarmonizedLayout(harmonized, c.bounds.width(), c.bounds.height(), candidateDisableBorder, candidateOutlineWidthRatio)) {
                         if (BuildConfig.DEBUG) {
@@ -533,7 +548,7 @@ class CanvasTextRenderer @Inject constructor(
             val effectiveStrokeColor = block.getEffectiveStrokeColor(effectiveTextColor)
 
             // Setup Fill Paint (Sharp dynamic text color)
-            val paintLetterSpacing = if (isVertical) 0f else layoutResult.letterSpacing
+            val paintLetterSpacing = if (isVertical || layoutResult.flowMode == TextFlowMode.CASCADE) 0f else layoutResult.letterSpacing
             textPaint.typeface = targetTypeface
             textPaint.textSize = layoutResult.fontSize
             textPaint.letterSpacing = paintLetterSpacing
@@ -558,7 +573,7 @@ class CanvasTextRenderer @Inject constructor(
 
             val effectiveAlignment = block.customAlignment ?: config.alignment
             val effectiveDisableBorder = !block.isOutlineEffective(config.disableFontBorder)
-            if (isVertical) {
+            if (isVertical && layoutResult.flowMode != TextFlowMode.CASCADE) {
                 drawVerticalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveDisableBorder, fontFallback, drawScratch)
             } else {
                 drawHorizontalText(canvas, layoutResult, bounds, textPaint, strokePaint, effectiveAlignment, effectiveDisableBorder, fontFallback, drawScratch)
@@ -586,6 +601,9 @@ class CanvasTextRenderer @Inject constructor(
                     customLineSpacingMultiplier = matchingCandidate.block.customLineSpacingMultiplier,
                     customLetterSpacing = matchingCandidate.block.customLetterSpacing,
                     customHyphenWrap = matchingCandidate.block.customHyphenWrap,
+                    customJitterAmount = matchingCandidate.block.customJitterAmount,
+                    customJitterSeed = matchingCandidate.block.customJitterSeed,
+                    customFlowMode = matchingCandidate.block.customFlowMode,
                     isManualBounds = true
                 )
             } else {

@@ -1,4 +1,4 @@
-﻿package com.yuu18id.mangatranslator.data.local.model
+package com.yuu18id.mangatranslator.data.local.model
 
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
@@ -6,6 +6,7 @@ import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -35,6 +36,9 @@ data class TextBlockDto(
     val customLineSpacingMultiplier: Float? = null,
     val customLetterSpacing: Float? = null,
     val customHyphenWrap: Boolean? = null,
+    val customJitterAmount: Float? = null,
+    val customJitterSeed: Int? = null,
+    val customFlowMode: String? = null,
     val bubbleLeft: Float? = null,
     val bubbleTop: Float? = null,
     val bubbleRight: Float? = null,
@@ -73,6 +77,9 @@ data class TextBlockDto(
             customLineSpacingMultiplier = customLineSpacingMultiplier,
             customLetterSpacing = customLetterSpacing,
             customHyphenWrap = customHyphenWrap,
+            customJitterAmount = customJitterAmount?.let(TextBlock::clampJitterAmount),
+            customJitterSeed = customJitterSeed,
+            customFlowMode = customFlowMode?.let(TextFlowMode::fromStoredName),
             bubbleBounds = parsedBubbleBounds
         )
     }
@@ -104,6 +111,9 @@ data class TextBlockDto(
             customLineSpacingMultiplier = block.customLineSpacingMultiplier,
             customLetterSpacing = block.customLetterSpacing,
             customHyphenWrap = block.customHyphenWrap,
+            customJitterAmount = block.customJitterAmount,
+            customJitterSeed = block.customJitterSeed,
+            customFlowMode = block.customFlowMode?.name,
             bubbleLeft = block.bubbleBounds?.left,
             bubbleTop = block.bubbleBounds?.top,
             bubbleRight = block.bubbleBounds?.right,

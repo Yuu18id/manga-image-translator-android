@@ -65,6 +65,7 @@ import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlin.math.PI
 import kotlin.math.abs
@@ -108,7 +109,9 @@ internal fun computeBlockTileSpec(
     fontSize: Float,
     isOutlineEnabled: Boolean,
     desiredTileScale: Float,
-    outlineWidthRatio: Float? = null
+    outlineWidthRatio: Float? = null,
+    jitterAmount: Float = 0f,
+    flowMode: TextFlowMode = TextFlowMode.NORMAL
 ): BlockTileSpec? {
     if (boxWidth <= 0f || boxHeight <= 0f || desiredTileScale <= 0f) return null
     val strokeExtra = if (isOutlineEnabled) {
@@ -116,8 +119,16 @@ internal fun computeBlockTileSpec(
     } else {
         4f
     }
-    val overflowX = max(0f, layoutTotalWidth - boxWidth) + fontSize * 0.35f
-    val overflowY = max(0f, layoutTotalHeight - boxHeight) + fontSize * 0.35f
+    val safeJitter = TextBlock.clampJitterAmount(jitterAmount)
+    val sfxMarginX = fontSize * (safeJitter * 0.28f + if (flowMode == TextFlowMode.CASCADE) 0.18f else 0f)
+    val sfxMarginY = fontSize * (safeJitter * 0.28f + when (flowMode) {
+        TextFlowMode.ARCH -> 0.42f
+        TextFlowMode.WAVE -> 0.34f
+        TextFlowMode.CASCADE -> 0.18f
+        TextFlowMode.NORMAL -> 0f
+    })
+    val overflowX = max(0f, layoutTotalWidth - boxWidth) + fontSize * 0.35f + sfxMarginX
+    val overflowY = max(0f, layoutTotalHeight - boxHeight) + fontSize * 0.35f + sfxMarginY
     val padX = ceil((strokeExtra + overflowX).toDouble()).toFloat()
     val padY = ceil((strokeExtra + overflowY).toDouble()).toFloat()
 
@@ -207,6 +218,9 @@ private class CachedBlockRenderEntry(
     val customLineSpacingMultiplier: Float,
     val customLetterSpacing: Float,
     val customHyphenWrap: Boolean?,
+    val customJitterAmount: Float,
+    val customJitterSeed: Int,
+    val customFlowMode: TextFlowMode,
     val textToRender: String,
     val effectiveLang: Language,
     val isEffectiveVertical: Boolean,
@@ -233,6 +247,9 @@ private class CachedBlockRenderEntry(
         val effLineSpacing = block.effectiveLineSpacingMultiplier(defaultRenderConfig)
         val effLetterSpacing = block.effectiveLetterSpacing(defaultRenderConfig)
         val effHyphenWrap = block.customHyphenWrap ?: defaultRenderConfig.defaultHyphenWrap
+        val effJitterAmount = block.effectiveJitterAmount()
+        val effJitterSeed = block.effectiveJitterSeed()
+        val effFlowMode = block.effectiveFlowMode()
         return abs(width - b.width()) < 0.01f &&
             abs(height - b.height()) < 0.01f &&
             rawTranslatedText == block.translatedText &&
@@ -248,7 +265,10 @@ private class CachedBlockRenderEntry(
             customOutlineWidthRatio == effOutlineRatio &&
             abs(customLineSpacingMultiplier - effLineSpacing) < 0.0001f &&
             abs(customLetterSpacing - effLetterSpacing) < 0.0001f &&
-            customHyphenWrap == effHyphenWrap
+            customHyphenWrap == effHyphenWrap &&
+            abs(customJitterAmount - effJitterAmount) < 0.0001f &&
+            customJitterSeed == effJitterSeed &&
+            customFlowMode == effFlowMode
     }
 
     fun matchesTileAppearance(
@@ -338,13 +358,20 @@ private class EditorBlockRenderCache(
             importedFontId = block.customImportedFontId
         )
         val isCJK = effectiveLang in EDITOR_CJK_LANGUAGES
-        val isEffectiveVertical = isCJK && block.isVertical
+        val effFlowMode = block.effectiveFlowMode()
+        val effJitterAmount = block.effectiveJitterAmount()
+        val effJitterSeed = block.effectiveJitterSeed()
+        val isEffectiveVertical = isCJK && block.isVertical && effFlowMode != TextFlowMode.CASCADE
         val effectiveOutlineRatio = block.effectiveOutlineWidthRatio(defaultRenderConfig)
         val effectiveLineSpacing = block.effectiveLineSpacingMultiplier(defaultRenderConfig)
         val effectiveLetterSpacing = block.effectiveLetterSpacing(defaultRenderConfig)
         val effectiveHyphenWrap = block.customHyphenWrap ?: defaultRenderConfig.defaultHyphenWrap
         val computedLayout = if (textToRender.isBlank()) {
-            LayoutResult(emptyList(), 16f, 0f, 0f, emptyList(), effectiveLineSpacing, effectiveLetterSpacing)
+            LayoutResult(
+                emptyList(), 16f, 0f, 0f, emptyList(),
+                effectiveLineSpacing, effectiveLetterSpacing,
+                effFlowMode, effJitterAmount, effJitterSeed
+            )
         } else {
             val renderConfig = RenderConfig(
                 alignment = block.customAlignment,
@@ -366,7 +393,10 @@ private class EditorBlockRenderCache(
                     outlineWidthRatio = effectiveOutlineRatio,
                     lineSpacingMultiplier = effectiveLineSpacing,
                     letterSpacing = effectiveLetterSpacing,
-                    useHyphenWrap = effectiveHyphenWrap
+                    useHyphenWrap = effectiveHyphenWrap,
+                    flowMode = effFlowMode,
+                    jitterAmount = effJitterAmount,
+                    jitterSeed = effJitterSeed
                 )
             } else {
                 layoutEngine.calculateLayout(
@@ -383,7 +413,10 @@ private class EditorBlockRenderCache(
                     outlineWidthRatio = effectiveOutlineRatio,
                     lineSpacingMultiplier = effectiveLineSpacing,
                     letterSpacing = effectiveLetterSpacing,
-                    useHyphenWrap = effectiveHyphenWrap
+                    useHyphenWrap = effectiveHyphenWrap,
+                    flowMode = effFlowMode,
+                    jitterAmount = effJitterAmount,
+                    jitterSeed = effJitterSeed
                 )
             }
         }
@@ -405,6 +438,9 @@ private class EditorBlockRenderCache(
             customLineSpacingMultiplier = effectiveLineSpacing,
             customLetterSpacing = effectiveLetterSpacing,
             customHyphenWrap = effectiveHyphenWrap,
+            customJitterAmount = effJitterAmount,
+            customJitterSeed = effJitterSeed,
+            customFlowMode = effFlowMode,
             textToRender = textToRender,
             effectiveLang = effectiveLang,
             isEffectiveVertical = isEffectiveVertical,
@@ -444,7 +480,9 @@ private class EditorBlockRenderCache(
             fontSize = entry.layoutResult.fontSize,
             isOutlineEnabled = block.isOutlineEnabled,
             desiredTileScale = desiredTileScale,
-            outlineWidthRatio = effOutlineRatio
+            outlineWidthRatio = effOutlineRatio,
+            jitterAmount = entry.customJitterAmount,
+            flowMode = entry.customFlowMode
         ) ?: return
 
         val neededBytes = spec.tileWidthPx * spec.tileHeightPx * 4
@@ -495,7 +533,7 @@ private class EditorBlockRenderCache(
             strokePaint.alpha = 255
 
             val fontSize = entry.layoutResult.fontSize
-            val paintLetterSpacing = if (entry.isEffectiveVertical) 0f else entry.layoutResult.letterSpacing
+            val paintLetterSpacing = if (entry.isEffectiveVertical || entry.customFlowMode == TextFlowMode.CASCADE) 0f else entry.layoutResult.letterSpacing
             fillPaint.textSize = fontSize
             strokePaint.textSize = fontSize
             fillPaint.letterSpacing = paintLetterSpacing
@@ -1728,7 +1766,7 @@ fun RenderEditorCanvas(
 
                                 val layoutResult = entry.layoutResult
                                 val fontSize = layoutResult.fontSize
-                                val paintLetterSpacing = if (entry.isEffectiveVertical) 0f else layoutResult.letterSpacing
+                                val paintLetterSpacing = if (entry.isEffectiveVertical || entry.customFlowMode == TextFlowMode.CASCADE) 0f else layoutResult.letterSpacing
                                 fillPaint.textSize = fontSize
                                 strokePaint.textSize = fontSize
                                 fillPaint.letterSpacing = paintLetterSpacing

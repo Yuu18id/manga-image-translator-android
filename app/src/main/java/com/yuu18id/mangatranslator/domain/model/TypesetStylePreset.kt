@@ -18,7 +18,9 @@ data class TypesetStylePreset(
     val outlineWidthRatio: Float? = null,
     val lineSpacingMultiplier: Float? = null,
     val letterSpacing: Float? = null,
-    val hyphenWrap: Boolean? = null
+    val hyphenWrap: Boolean? = null,
+    val jitterAmount: Float? = null,
+    val flowMode: String? = null
 ) {
     fun resolvedFontFamily(): CustomFontFamily = CustomFontFamily.fromStoredName(fontFamily)
 
@@ -27,6 +29,9 @@ data class TypesetStylePreset(
 
     fun resolvedAlignment(): TextAlignment? =
         alignment?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
+
+    fun resolvedFlowMode(): TextFlowMode? =
+        flowMode?.let(TextFlowMode::fromStoredName)
 
     companion object {
         const val PREF_KEY_PRESETS_JSON = "typeset_style_presets_json"
@@ -74,9 +79,26 @@ data class TypesetStylePreset(
                 includeColors = false,
                 outlineEnabled = true,
                 outlineWidthRatio = TextBlock.outlineWidthRatioFromScale(1.65f),
-                lineSpacingMultiplier = 1.00f,
-                letterSpacing = 0.04f,
-                hyphenWrap = true
+                lineSpacingMultiplier = 0.96f,
+                letterSpacing = -0.02f,
+                hyphenWrap = false,
+                jitterAmount = 0.45f,
+                flowMode = TextFlowMode.NORMAL.name
+            ),
+            TypesetStylePreset(
+                id = "builtin_sfx_cascade",
+                name = "SFX Cascade",
+                fontFamily = CustomFontFamily.MANGO.name,
+                fontStyle = CustomFontStyle.BOLD.name,
+                alignment = TextAlignment.CENTER.name,
+                includeColors = false,
+                outlineEnabled = true,
+                outlineWidthRatio = TextBlock.outlineWidthRatioFromScale(1.65f),
+                lineSpacingMultiplier = 0.88f,
+                letterSpacing = -0.04f,
+                hyphenWrap = false,
+                jitterAmount = 0.50f,
+                flowMode = TextFlowMode.CASCADE.name
             ),
             TypesetStylePreset(
                 id = "builtin_narration",

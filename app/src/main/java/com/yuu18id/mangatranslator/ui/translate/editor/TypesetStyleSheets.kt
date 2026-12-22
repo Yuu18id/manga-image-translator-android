@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,11 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -79,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
@@ -97,6 +101,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 import java.util.Locale
@@ -113,6 +118,8 @@ internal fun StylePreviewBadge(
     outlineColorInt: Int,
     outlineWidthRatio: Float?,
     letterSpacingEm: Float,
+    jitterAmount: Float = 0f,
+    flowMode: TextFlowMode = TextFlowMode.NORMAL,
     fontManager: FontManager? = null,
     overrideTypeface: android.graphics.Typeface? = null,
     sizeDp: Dp = 44.dp
@@ -137,7 +144,7 @@ internal fun StylePreviewBadge(
         fontSize = fontSizeSp,
         fontWeight = if (fontStyle.isBold) FontWeight.Bold else FontWeight.Normal,
         fontStyle = if (fontStyle.isItalic) FontStyle.Italic else FontStyle.Normal,
-        letterSpacing = letterSpacingEm.coerceIn(-0.08f, 0.25f).em
+        letterSpacing = letterSpacingEm.coerceIn(-0.14f, 0.25f).em
     )
 
     Box(
@@ -148,27 +155,181 @@ internal fun StylePreviewBadge(
             .background(previewBg)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
     ) {
-        if (outlineEnabled && strokePx > 0f) {
+        val safeJitter = TextBlock.clampJitterAmount(jitterAmount)
+        if (safeJitter <= 0.001f && flowMode == TextFlowMode.NORMAL) {
+            if (outlineEnabled && strokePx > 0f) {
+                Text(
+                    text = "Aa",
+                    style = baseStyle.copy(
+                        color = Color(outlineColorInt),
+                        drawStyle = Stroke(
+                            width = strokePx,
+                            join = StrokeJoin.Round,
+                            cap = StrokeCap.Round
+                        )
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
             Text(
                 text = "Aa",
-                style = baseStyle.copy(
-                    color = Color(outlineColorInt),
-                    drawStyle = Stroke(
-                        width = strokePx,
-                        join = StrokeJoin.Round,
-                        cap = StrokeCap.Round
-                    )
-                ),
+                style = baseStyle.copy(color = Color(textColorInt)),
                 maxLines = 1,
                 softWrap = false
             )
+        } else {
+            val leftRot = when {
+                safeJitter > 0.001f -> -9f * safeJitter
+                flowMode == TextFlowMode.ARCH -> -8f
+                flowMode == TextFlowMode.WAVE -> -6f
+                else -> -3f
+            }
+            val rightRot = when {
+                safeJitter > 0.001f -> 10f * safeJitter
+                flowMode == TextFlowMode.ARCH -> 8f
+                flowMode == TextFlowMode.WAVE -> 6f
+                else -> 3f
+            }
+            val leftShiftY = when (flowMode) {
+                TextFlowMode.CASCADE -> (-4.5).dp
+                TextFlowMode.WAVE -> (-2).dp
+                else -> (-1.5f * safeJitter).dp
+            }
+            val rightShiftY = when (flowMode) {
+                TextFlowMode.CASCADE -> 4.5.dp
+                TextFlowMode.WAVE -> 2.dp
+                else -> (1.5f * safeJitter).dp
+            }
+            val leftShiftX = if (flowMode == TextFlowMode.CASCADE) (-3).dp else 0.dp
+            val rightShiftX = if (flowMode == TextFlowMode.CASCADE) 3.dp else 0.dp
+            val glyphStyle = baseStyle.copy(fontSize = if (flowMode == TextFlowMode.CASCADE) 14.sp else fontSizeSp)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = leftShiftX, y = leftShiftY)
+                        .graphicsLayer { rotationZ = leftRot }
+                ) {
+                    if (outlineEnabled && strokePx > 0f) {
+                        Text(
+                            text = "A",
+                            style = glyphStyle.copy(
+                                color = Color(outlineColorInt),
+                                drawStyle = Stroke(width = strokePx, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = "A",
+                        style = glyphStyle.copy(color = Color(textColorInt)),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .offset(x = rightShiftX, y = rightShiftY)
+                        .graphicsLayer { rotationZ = rightRot }
+                ) {
+                    if (outlineEnabled && strokePx > 0f) {
+                        Text(
+                            text = "a",
+                            style = glyphStyle.copy(
+                                color = Color(outlineColorInt),
+                                drawStyle = Stroke(width = strokePx, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = "a",
+                        style = glyphStyle.copy(color = Color(textColorInt)),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+internal fun FlowModeSelectorRow(
+    flowMode: TextFlowMode,
+    onFlowModeSelected: (TextFlowMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = listOf(
+        TextFlowMode.NORMAL to stringResource(R.string.typeset_flow_normal),
+        TextFlowMode.ARCH to stringResource(R.string.typeset_flow_arch),
+        TextFlowMode.WAVE to stringResource(R.string.typeset_flow_wave),
+        TextFlowMode.CASCADE to stringResource(R.string.typeset_flow_cascade)
+    )
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         Text(
-            text = "Aa",
-            style = baseStyle.copy(color = Color(textColorInt)),
-            maxLines = 1,
-            softWrap = false
+            text = stringResource(R.string.typeset_sfx_flow_label),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .widthIn(min = maxWidth)
+            ) {
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    options.forEach { (optionMode, label) ->
+                        val isSelected = flowMode == optionMode
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .widthIn(min = 64.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .clickable { onFlowModeSelected(optionMode) }
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -220,6 +381,8 @@ internal fun StylePaintBottomPanel(
                     outlineColorInt = strokeColor,
                     outlineWidthRatio = sourceBlock.effectiveOutlineWidthRatio(defaultRenderConfig),
                     letterSpacingEm = sourceBlock.effectiveLetterSpacing(defaultRenderConfig),
+                    jitterAmount = sourceBlock.effectiveJitterAmount(),
+                    flowMode = sourceBlock.effectiveFlowMode(),
                     fontManager = fontManager,
                     sizeDp = 40.dp
                 )
@@ -320,6 +483,16 @@ internal fun StylePaintBottomPanel(
                     label = stringResource(R.string.typeset_opt_hyphen_wrap),
                     selected = options.hyphenWrap,
                     onClick = { onOptionsChange(options.copy(hyphenWrap = !options.hyphenWrap)) }
+                )
+                StyleAttrChip(
+                    label = stringResource(R.string.typeset_opt_flow),
+                    selected = options.flowMode,
+                    onClick = { onOptionsChange(options.copy(flowMode = !options.flowMode)) }
+                )
+                StyleAttrChip(
+                    label = stringResource(R.string.typeset_opt_jitter),
+                    selected = options.jitter,
+                    onClick = { onOptionsChange(options.copy(jitter = !options.jitter)) }
                 )
             }
         }
@@ -479,6 +652,16 @@ internal fun ApplyStyleBottomSheet(
                         label = stringResource(R.string.typeset_opt_colors),
                         selected = options.colors,
                         onClick = { options = options.copy(colors = !options.colors) }
+                    )
+                    StyleAttrChip(
+                        label = stringResource(R.string.typeset_opt_flow),
+                        selected = options.flowMode,
+                        onClick = { options = options.copy(flowMode = !options.flowMode) }
+                    )
+                    StyleAttrChip(
+                        label = stringResource(R.string.typeset_opt_jitter),
+                        selected = options.jitter,
+                        onClick = { options = options.copy(jitter = !options.jitter) }
                     )
                 }
             }
@@ -640,11 +823,22 @@ internal fun StylePresetsBottomSheet(
                         val lineMult = preset.lineSpacingMultiplier
                             ?: defaultRenderConfig.defaultLineSpacingMultiplier
                             ?: TextBlock.DEFAULT_LINE_SPACING_MULTIPLIER
+                        val presetFlow = preset.resolvedFlowMode() ?: TextFlowMode.NORMAL
+                        val presetJitter = preset.jitterAmount?.let(TextBlock::clampJitterAmount) ?: 0f
                         val fontLabel = importedName ?: family.displayName
                         val summaryParts = buildList {
                             add(fontLabel)
                             if (style.isBold) add("B")
                             if (style.isItalic) add("I")
+                            when (presetFlow) {
+                                TextFlowMode.ARCH -> add(stringResource(R.string.typeset_flow_arch))
+                                TextFlowMode.WAVE -> add(stringResource(R.string.typeset_flow_wave))
+                                TextFlowMode.CASCADE -> add(stringResource(R.string.typeset_flow_cascade))
+                                TextFlowMode.NORMAL -> {}
+                            }
+                            if (presetJitter > 0.001f) {
+                                add("J ${(presetJitter * 100f).roundToInt()}%")
+                            }
                             if (previewOutlineEnabled) {
                                 add("O ${String.format(Locale.US, "%.2fx", outlineScale)}")
                             } else {
@@ -680,6 +874,8 @@ internal fun StylePresetsBottomSheet(
                                     outlineColorInt = previewOutlineColor,
                                     outlineWidthRatio = preset.outlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio,
                                     letterSpacingEm = preset.letterSpacing ?: defaultRenderConfig.defaultLetterSpacing ?: 0f,
+                                    jitterAmount = presetJitter,
+                                    flowMode = presetFlow,
                                     fontManager = fontManager,
                                     sizeDp = 44.dp
                                 )
@@ -909,6 +1105,8 @@ internal fun EditStylePresetBottomSheet(
                     outlineColorInt = previewOutlineColor,
                     outlineWidthRatio = draft.outlineWidthRatio ?: defaultRenderConfig.defaultOutlineWidthRatio,
                     letterSpacingEm = draft.letterSpacing ?: defaultRenderConfig.defaultLetterSpacing ?: 0f,
+                    jitterAmount = draft.jitterAmount ?: 0f,
+                    flowMode = draft.resolvedFlowMode() ?: TextFlowMode.NORMAL,
                     fontManager = fontManager,
                     sizeDp = 48.dp
                 )
@@ -1000,7 +1198,10 @@ internal fun EditStylePresetBottomSheet(
                         text = stringResource(R.string.typeset_alignment_label),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     TextAlignmentTogglePill(
                         alignment = draftAlignment,
@@ -1137,6 +1338,35 @@ internal fun EditStylePresetBottomSheet(
                         }
                     }
                 }
+
+                FlowModeSelectorRow(
+                    flowMode = draft.resolvedFlowMode() ?: TextFlowMode.NORMAL,
+                    onFlowModeSelected = { selectedFlow ->
+                        draft = draft.copy(flowMode = selectedFlow.name)
+                    }
+                )
+
+                val effectivePresetJitter = draft.jitterAmount?.let(TextBlock::clampJitterAmount) ?: 0f
+                val presetJitterCustomized = draft.jitterAmount != null && effectivePresetJitter > 0.001f
+                val presetJitterLabel = if (effectivePresetJitter <= 0.001f) {
+                    stringResource(R.string.typeset_jitter_off)
+                } else {
+                    "${(effectivePresetJitter * 100f).roundToInt()}%"
+                }
+                TypographySliderRow(
+                    label = stringResource(R.string.typeset_jitter_label),
+                    valueLabel = presetJitterLabel,
+                    value = effectivePresetJitter,
+                    valueRange = TextBlock.MIN_JITTER_AMOUNT..TextBlock.MAX_JITTER_AMOUNT,
+                    enabled = true,
+                    isCustomized = presetJitterCustomized,
+                    onValueChange = { rawJitter ->
+                        val snapped = TextBlock.clampJitterAmount((rawJitter * 20f).roundToInt() / 20f)
+                        draft = draft.copy(jitterAmount = if (snapped <= 0.001f) null else snapped)
+                    },
+                    onValueChangeFinished = {},
+                    onReset = { draft = draft.copy(jitterAmount = null) }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 

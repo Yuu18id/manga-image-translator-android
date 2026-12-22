@@ -68,6 +68,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
@@ -98,7 +99,8 @@ enum class ColorEditTarget {
 private enum class TypesetInspectorTab {
     TEXT,
     STYLE,
-    SPACING
+    SPACING,
+    EFFECTS
 }
 
 private fun isBlockEffectiveVertical(
@@ -123,6 +125,11 @@ fun computeEffectiveFontSize(
     val maxAllowedWidth = b.width() * 0.92f
     val maxAllowedHeight = b.height() * 0.90f
     val len = text.length.coerceAtLeast(1)
+    if (block.effectiveFlowMode() == TextFlowMode.CASCADE) {
+        val visibleChars = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+        val perStep = (b.height() * 0.90f) / visibleChars
+        return min(b.width() * 0.85f, perStep).coerceIn(10f, MAX_MANUAL_FONT_SIZE)
+    }
     val area = maxAllowedWidth * maxAllowedHeight
     val charArea = area / len
     val areaEstimate = sqrt(charArea * 0.70f)
@@ -1330,6 +1337,68 @@ fun RenderEditorDialog(
                                                 onReset = {
                                                     activeTypoAdjustBlockId = null
                                                     applySelectedEdit { copy(customLetterSpacing = null) }
+                                                }
+                                            )
+                                        }
+
+                                        TypesetInspectorTab.EFFECTS -> {
+                                            val currentFlow = selectedBlock.effectiveFlowMode()
+                                            FlowModeSelectorRow(
+                                                flowMode = currentFlow,
+                                                onFlowModeSelected = { nextFlow ->
+                                                    applySelectedEdit { copy(customFlowMode = nextFlow) }
+                                                }
+                                            )
+
+                                            // SFX Row 2: Procedural Chaos / Jitter Slider + Seed Reroll
+                                            val jitterValue = selectedBlock.effectiveJitterAmount()
+                                            val jitterCustomized = selectedBlock.customJitterAmount != null && jitterValue > 0.001f
+                                            val jitterLabel = if (jitterValue <= 0.001f) {
+                                                stringResource(R.string.typeset_jitter_off)
+                                            } else {
+                                                "${(jitterValue * 100f).roundToInt()}%"
+                                            }
+                                            TypographySliderRow(
+                                                label = stringResource(R.string.typeset_jitter_label),
+                                                valueLabel = jitterLabel,
+                                                value = jitterValue,
+                                                valueRange = TextBlock.MIN_JITTER_AMOUNT..TextBlock.MAX_JITTER_AMOUNT,
+                                                enabled = true,
+                                                isCustomized = jitterCustomized || selectedBlock.customJitterSeed != null,
+                                                onValueChange = { raw ->
+                                                    activeTypoAdjustBlockId = selectedBlock.id
+                                                    val snapped = TextBlock.clampJitterAmount((raw * 20f).roundToInt() / 20f)
+                                                    applySelectedEdit {
+                                                        copy(customJitterAmount = if (snapped <= 0.001f) null else snapped)
+                                                    }
+                                                },
+                                                onValueChangeFinished = { activeTypoAdjustBlockId = null },
+                                                onReset = {
+                                                    activeTypoAdjustBlockId = null
+                                                    applySelectedEdit {
+                                                        copy(customJitterAmount = null, customJitterSeed = null)
+                                                    }
+                                                },
+                                                trailingContent = {
+                                                    IconButton(
+                                                        onClick = {
+                                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            applySelectedEdit { rerollJitterSeed() }
+                                                        },
+                                                        enabled = jitterValue > 0.001f || currentFlow == TextFlowMode.CASCADE,
+                                                        modifier = Modifier.size(24.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Casino,
+                                                            contentDescription = stringResource(R.string.typeset_jitter_reroll),
+                                                            tint = if (jitterValue > 0.001f || currentFlow == TextFlowMode.CASCADE) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                                            },
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                 }
                                             )
                                         }
@@ -2771,6 +2840,17 @@ internal fun TextAlignmentTogglePill(
                     modifier = Modifier.size(18.dp)
                 )
             }
+            IconButton(
+                onClick = { onAlignmentChanged(TextAlignment.JUSTIFY) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FormatAlignJustify,
+                    contentDescription = stringResource(R.string.typeset_align_justify),
+                    tint = if (alignment == TextAlignment.JUSTIFY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -2783,7 +2863,8 @@ private fun TypesetInspectorTabBar(
     val tabs = listOf(
         TypesetInspectorTab.TEXT to R.string.typeset_tab_text,
         TypesetInspectorTab.STYLE to R.string.typeset_tab_style,
-        TypesetInspectorTab.SPACING to R.string.typeset_tab_spacing
+        TypesetInspectorTab.SPACING to R.string.typeset_tab_spacing,
+        TypesetInspectorTab.EFFECTS to R.string.typeset_tab_effects
     )
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -2910,7 +2991,8 @@ internal fun TypographySliderRow(
     isCustomized: Boolean,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -2935,6 +3017,10 @@ internal fun TypographySliderRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (trailingContent != null) {
+                    trailingContent()
+                }
+
                 Text(
                     text = valueLabel,
                     style = MaterialTheme.typography.labelSmall,

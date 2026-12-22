@@ -109,6 +109,7 @@
     <string name="typeset_align_left">Rata Kiri</string>
     <string name="typeset_align_center">Rata Tengah</string>
     <string name="typeset_align_right">Rata Kanan</string>
+    <string name="typeset_align_justify">Rata Kiri-Kanan</string>
     <string name="typeset_style_bold">Tebal (Bold)</string>
     <string name="typeset_style_italic">Miring (Italic)</string>
     <string name="typeset_case_uppercase">Huruf Besar</string>
@@ -162,8 +163,17 @@
     <string name="typeset_outline_color_auto">Otomatis (Kontras)</string>
     <string name="typeset_outline_color_select">Pilih warna outline</string>
     <string name="typeset_tab_text">Teks</string>
-    <string name="typeset_tab_style">Warna &amp; Outline</string>
+    <string name="typeset_tab_style">Gaya</string>
     <string name="typeset_tab_spacing">Spasi</string>
+    <string name="typeset_tab_effects">Efek</string>
+    <string name="typeset_sfx_flow_label">Alur Teks</string>
+    <string name="typeset_flow_normal">Normal</string>
+    <string name="typeset_flow_arch">Lengkung</string>
+    <string name="typeset_flow_wave">Ombak</string>
+    <string name="typeset_flow_cascade">Bertingkat</string>
+    <string name="typeset_jitter_label">Acak / Jitter</string>
+    <string name="typeset_jitter_off">Mati</string>
+    <string name="typeset_jitter_reroll">Acak ulang pola huruf</string>
     <string name="typeset_hyphen_wrap_short">Potong -</string>
     <string name="typeset_hyphen_wrap_desc">Potong kata panjang dengan tanda hubung</string>
     <string name="typeset_hyphen_wrap_vertical_hint">Hanya untuk balon horizontal</string>
@@ -387,6 +397,8 @@
     <string name="typeset_opt_font_style">Font &amp; gaya</string>
     <string name="typeset_opt_alignment">Perataan</string>
     <string name="typeset_opt_colors">Warna</string>
+    <string name="typeset_opt_flow">Alur teks</string>
+    <string name="typeset_opt_jitter">Acak huruf</string>
     <string name="typeset_apply_sheet_title">Terapkan gaya ke halaman</string>
     <string name="typeset_apply_scope_label">Target balon</string>
     <string name="typeset_apply_scope_all">Semua lain (%1$d)</string>

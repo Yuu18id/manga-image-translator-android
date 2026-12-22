@@ -8,6 +8,7 @@ import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextDirection
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.ui.translate.editor.EditableRenderBlock
 import com.yuu18id.mangatranslator.ui.translate.editor.computeEffectiveFontSize
 import org.junit.Assert.assertEquals
@@ -389,6 +390,8 @@ class CanvasTextRendererFallbackTest {
             customFontFamily = CustomFontFamily.SYSTEM_DEFAULT
         )
         val mangoBlock = standardBlock.copy(customFontFamily = CustomFontFamily.MANGO)
+        val jitterBlock = standardBlock.copy(customJitterAmount = 0.35f)
+        val cascadeBlock = standardBlock.copy(customFlowMode = TextFlowMode.CASCADE)
 
         assertTrue(
             CanvasTextRenderer.isEligibleDialogueForHarmonization(
@@ -400,6 +403,20 @@ class CanvasTextRendererFallbackTest {
         assertFalse(
             CanvasTextRenderer.isEligibleDialogueForHarmonization(
                 block = mangoBlock,
+                fittedFontSize = 20f,
+                renderedText = "Hello world"
+            )
+        )
+        assertFalse(
+            CanvasTextRenderer.isEligibleDialogueForHarmonization(
+                block = jitterBlock,
+                fittedFontSize = 20f,
+                renderedText = "Hello world"
+            )
+        )
+        assertFalse(
+            CanvasTextRenderer.isEligibleDialogueForHarmonization(
+                block = cascadeBlock,
                 fittedFontSize = 20f,
                 renderedText = "Hello world"
             )

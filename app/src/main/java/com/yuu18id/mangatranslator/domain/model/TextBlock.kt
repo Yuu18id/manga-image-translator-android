@@ -1,9 +1,9 @@
 package com.yuu18id.mangatranslator.domain.model
 
-import android.graphics.Color
 import android.graphics.RectF
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 
 data class TextBlock(
     val lines: List<Quadrilateral>,
@@ -30,6 +30,9 @@ data class TextBlock(
     val customLineSpacingMultiplier: Float? = null,
     val customLetterSpacing: Float? = null,
     val customHyphenWrap: Boolean? = null,
+    val customJitterAmount: Float? = null,
+    val customJitterSeed: Int? = null,
+    val customFlowMode: TextFlowMode? = null,
     val bubbleBounds: RectF? = null
 ) {
     fun mergedBoundingBox(): RectF {
@@ -58,11 +61,14 @@ data class TextBlock(
         const val MIN_OUTLINE_SCALE = 0.25f
         const val MAX_OUTLINE_SCALE = 2.50f
         const val DEFAULT_LINE_SPACING_MULTIPLIER = 1.18f
-        const val MIN_LINE_SPACING_MULTIPLIER = 0.80f
+        const val MIN_LINE_SPACING_MULTIPLIER = 0.70f
         const val MAX_LINE_SPACING_MULTIPLIER = 2.00f
         const val DEFAULT_LETTER_SPACING_EM = 0.0f
-        const val MIN_LETTER_SPACING_EM = -0.08f
+        const val MIN_LETTER_SPACING_EM = -0.14f
         const val MAX_LETTER_SPACING_EM = 0.35f
+        const val DEFAULT_JITTER_AMOUNT = 0.0f
+        const val MIN_JITTER_AMOUNT = 0.0f
+        const val MAX_JITTER_AMOUNT = 1.0f
 
         /**
          * Selects a contrasting outline color based on perceived luminance of [textColor]
@@ -103,6 +109,33 @@ data class TextBlock(
 
         fun clampLetterSpacing(letterSpacing: Float): Float =
             letterSpacing.coerceIn(MIN_LETTER_SPACING_EM, MAX_LETTER_SPACING_EM)
+
+        fun clampJitterAmount(amount: Float): Float =
+            amount.coerceIn(MIN_JITTER_AMOUNT, MAX_JITTER_AMOUNT)
+
+        /**
+         * Derives a deterministic per-block seed from block text content so moving, resizing,
+         * or reopening the editor keeps glyph jitter stable without re-scrambling.
+         */
+        fun computeAutoJitterSeed(originalText: String, translatedText: String): Int {
+            var h = 0x811C9DC5.toInt()
+            for (ch in originalText) {
+                h = (h xor ch.code) * 0x01000193
+            }
+            h = (h xor 0xFF) * 0x01000193
+            for (ch in translatedText) {
+                h = (h xor ch.code) * 0x01000193
+            }
+            return h xor (h ushr 16)
+        }
+
+        fun nextRandomJitterSeed(currentSeed: Int): Int {
+            var candidate = Random.nextInt()
+            if (candidate == currentSeed || candidate == 0) {
+                candidate = (currentSeed xor 0x9E3779B9.toInt()) + 1
+            }
+            return candidate
+        }
     }
 
     fun getEffectiveTextColor(): Int {
@@ -146,6 +179,19 @@ data class TextBlock(
         return CustomFontFamily.usesCharacterWrapByDefault(effectiveFamily, effectiveImported)
     }
 
+    fun getEffectiveJitterAmount(defaultJitterAmount: Float? = null): Float {
+        val raw = customJitterAmount ?: defaultJitterAmount
+        return raw?.let(::clampJitterAmount) ?: DEFAULT_JITTER_AMOUNT
+    }
+
+    fun getEffectiveFlowMode(defaultFlowMode: TextFlowMode? = null): TextFlowMode {
+        return customFlowMode ?: defaultFlowMode ?: TextFlowMode.NORMAL
+    }
+
+    fun resolveJitterSeed(): Int {
+        return customJitterSeed ?: computeAutoJitterSeed(text, translatedText)
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -176,6 +222,9 @@ data class TextBlock(
         if (customLineSpacingMultiplier != other.customLineSpacingMultiplier) return false
         if (customLetterSpacing != other.customLetterSpacing) return false
         if (customHyphenWrap != other.customHyphenWrap) return false
+        if (customJitterAmount != other.customJitterAmount) return false
+        if (customJitterSeed != other.customJitterSeed) return false
+        if (customFlowMode != other.customFlowMode) return false
         if (!rectEquals(bubbleBounds, other.bubbleBounds)) return false
 
         return true
@@ -221,6 +270,9 @@ data class TextBlock(
         result = 31 * result + (customLineSpacingMultiplier?.hashCode() ?: 0)
         result = 31 * result + (customLetterSpacing?.hashCode() ?: 0)
         result = 31 * result + (customHyphenWrap?.hashCode() ?: 0)
+        result = 31 * result + (customJitterAmount?.hashCode() ?: 0)
+        result = 31 * result + (customJitterSeed?.hashCode() ?: 0)
+        result = 31 * result + (customFlowMode?.hashCode() ?: 0)
         result = 31 * result + rectHashCode(bubbleBounds)
         return result
     }

@@ -4,5 +4,6 @@ enum class TextAlignment {
     AUTO,
     LEFT,
     CENTER,
-    RIGHT
+    RIGHT,
+    JUSTIFY
 }

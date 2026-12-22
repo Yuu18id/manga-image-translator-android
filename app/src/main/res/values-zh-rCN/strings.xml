@@ -109,6 +109,7 @@
     <string name="typeset_align_left">左对齐</string>
     <string name="typeset_align_center">居中对齐</string>
     <string name="typeset_align_right">右对齐</string>
+    <string name="typeset_align_justify">两端对齐</string>
     <string name="typeset_style_bold">粗体</string>
     <string name="typeset_style_italic">斜体</string>
     <string name="typeset_case_uppercase">全部大写</string>
@@ -162,8 +163,17 @@
     <string name="typeset_outline_color_auto">自动（高对比度）</string>
     <string name="typeset_outline_color_select">选择描边颜色</string>
     <string name="typeset_tab_text">文本</string>
-    <string name="typeset_tab_style">颜色与描边</string>
+    <string name="typeset_tab_style">样式</string>
     <string name="typeset_tab_spacing">间距</string>
+    <string name="typeset_tab_effects">效果</string>
+    <string name="typeset_sfx_flow_label">文字流向</string>
+    <string name="typeset_flow_normal">常规</string>
+    <string name="typeset_flow_arch">拱形</string>
+    <string name="typeset_flow_wave">波浪</string>
+    <string name="typeset_flow_cascade">错落纵排</string>
+    <string name="typeset_jitter_label">随机抖动</string>
+    <string name="typeset_jitter_off">关闭</string>
+    <string name="typeset_jitter_reroll">随机重排样式</string>
     <string name="typeset_hyphen_wrap_short">连字符 -</string>
     <string name="typeset_hyphen_wrap_desc">长词使用连字符换行</string>
     <string name="typeset_hyphen_wrap_vertical_hint">仅对横排气泡生效</string>
@@ -369,6 +379,8 @@
     <string name="typeset_opt_font_style">字体与样式</string>
     <string name="typeset_opt_alignment">对齐</string>
     <string name="typeset_opt_colors">颜色</string>
+    <string name="typeset_opt_flow">文字流向</string>
+    <string name="typeset_opt_jitter">随机抖动</string>
     <string name="typeset_apply_sheet_title">应用样式到本页</string>
     <string name="typeset_apply_scope_label">目标气泡</string>
     <string name="typeset_apply_scope_all">其他全部 (%1$d)</string>

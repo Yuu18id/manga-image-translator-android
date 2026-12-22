@@ -109,6 +109,7 @@
     <string name="typeset_align_left">Align Left</string>
     <string name="typeset_align_center">Align Center</string>
     <string name="typeset_align_right">Align Right</string>
+    <string name="typeset_align_justify">Justify</string>
     <string name="typeset_style_bold">Bold</string>
     <string name="typeset_style_italic">Italic</string>
     <string name="typeset_case_uppercase">Uppercase</string>
@@ -162,8 +163,17 @@
     <string name="typeset_outline_color_auto">Auto (Contrast)</string>
     <string name="typeset_outline_color_select">Select outline color</string>
     <string name="typeset_tab_text">Text</string>
-    <string name="typeset_tab_style">Color &amp; Outline</string>
+    <string name="typeset_tab_style">Style</string>
     <string name="typeset_tab_spacing">Spacing</string>
+    <string name="typeset_tab_effects">Effects</string>
+    <string name="typeset_sfx_flow_label">Text Flow</string>
+    <string name="typeset_flow_normal">Normal</string>
+    <string name="typeset_flow_arch">Arch</string>
+    <string name="typeset_flow_wave">Wave</string>
+    <string name="typeset_flow_cascade">Cascade</string>
+    <string name="typeset_jitter_label">Chaos / Jitter</string>
+    <string name="typeset_jitter_off">Off</string>
+    <string name="typeset_jitter_reroll">Shuffle jitter seed</string>
     <string name="typeset_hyphen_wrap_short">Split -</string>
     <string name="typeset_hyphen_wrap_desc">Break long words with hyphen</string>
     <string name="typeset_hyphen_wrap_vertical_hint">Horizontal bubbles only</string>
@@ -387,6 +397,8 @@
     <string name="typeset_opt_font_style">Font &amp; style</string>
     <string name="typeset_opt_alignment">Alignment</string>
     <string name="typeset_opt_colors">Colors</string>
+    <string name="typeset_opt_flow">Text flow</string>
+    <string name="typeset_opt_jitter">Letter jitter</string>
     <string name="typeset_apply_sheet_title">Apply style to page</string>
     <string name="typeset_apply_scope_label">Target bubbles</string>
     <string name="typeset_apply_scope_all">All other (%1$d)</string>

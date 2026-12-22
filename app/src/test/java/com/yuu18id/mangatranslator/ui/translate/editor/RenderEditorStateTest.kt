@@ -12,6 +12,7 @@ import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -685,8 +686,11 @@ class RenderEditorStateTest {
     @Test
     fun applyPreset_andToStylePreset_roundTripAndRespectIncludeColors() {
         val defaults = TypesetStylePreset.builtInDefaults()
-        assertEquals(4, defaults.size)
-        assertEquals(4, defaults.map { it.id }.distinct().size)
+        assertEquals(5, defaults.size)
+        assertEquals(5, defaults.map { it.id }.distinct().size)
+        val cascadeDefault = defaults.first { it.id == "builtin_sfx_cascade" }
+        assertEquals(TextFlowMode.CASCADE, cascadeDefault.resolvedFlowMode())
+        assertTrue((cascadeDefault.jitterAmount ?: 0f) > 0.3f)
 
         val block = EditableRenderBlock(
             id = 5,
@@ -793,6 +797,8 @@ class RenderEditorStateTest {
         assertTrue(opts.fontAndStyle)
         assertTrue(opts.alignment)
         assertTrue(opts.colors)
+        assertTrue(opts.jitter)
+        assertTrue(opts.flowMode)
 
         val source = EditableRenderBlock(
             id = 1,
@@ -811,6 +817,9 @@ class RenderEditorStateTest {
             customLineSpacingMultiplier = 1.35f,
             customLetterSpacing = 0.07f,
             customHyphenWrap = true,
+            customJitterAmount = 0.55f,
+            customJitterSeed = 12345,
+            customFlowMode = TextFlowMode.CASCADE,
             isVertical = false,
             angle = 10f
         )
@@ -823,6 +832,7 @@ class RenderEditorStateTest {
             customTextColor = Color.BLACK,
             customBgColor = Color.WHITE,
             isOutlineEnabled = true,
+            customJitterSeed = 999,
             isVertical = true,
             angle = -8f
         )
@@ -849,6 +859,9 @@ class RenderEditorStateTest {
         assertEquals(1.35f, painted.customLineSpacingMultiplier!!, 0.001f)
         assertEquals(0.07f, painted.customLetterSpacing!!, 0.001f)
         assertEquals(true, painted.customHyphenWrap)
+        assertEquals(0.55f, painted.customJitterAmount!!, 0.001f)
+        assertEquals(TextFlowMode.CASCADE, painted.customFlowMode)
+        assertEquals(999, painted.customJitterSeed)
         // Re-applying to an already painted block is a no-op
         assertEquals(painted, painted.applyStyleFrom(source, opts))
     }
@@ -997,5 +1010,52 @@ class RenderEditorStateTest {
                 hasUnsavedChanges = false
             )
         )
+    }
+
+    @Test
+    fun sfxJitterFlowAndRotation_roundTripDtoPresetAndDirtyCheck() {
+        val base = EditableRenderBlock(
+            id = 10,
+            originalText = "ビクッ",
+            translatedText = "SPOOOGE",
+            bounds = RectF(10f, 10f, 90f, 310f)
+        )
+        assertEquals(0f, base.effectiveJitterAmount(), 0.001f)
+        assertEquals(TextFlowMode.NORMAL, base.effectiveFlowMode())
+        assertEquals(
+            TextBlock.computeAutoJitterSeed("ビクッ", "SPOOOGE"),
+            base.effectiveJitterSeed()
+        )
+
+        val rerolled = base.rerollJitterSeed()
+        assertNotEquals(base.effectiveJitterSeed(), rerolled.effectiveJitterSeed())
+
+        val styled = rerolled
+            .copy(customJitterAmount = 0.65f, customFlowMode = TextFlowMode.CASCADE)
+            .rotatedBy(195f)
+        assertEquals(-165f, styled.angle, 0.01f)
+        assertTrue(EditableRenderBlock.hasVisualChanges(listOf(styled), listOf(base)))
+        assertTrue(EditableRenderBlock.hasVisualChanges(listOf(base.copy(customFlowMode = TextFlowMode.WAVE)), listOf(base)))
+        assertTrue(EditableRenderBlock.hasVisualChanges(listOf(base.copy(customJitterAmount = 0.25f)), listOf(base)))
+        assertTrue(EditableRenderBlock.hasVisualChanges(listOf(rerolled), listOf(base)))
+
+        val domain = styled.toTextBlock()
+        assertEquals(0.65f, domain.customJitterAmount!!, 0.001f)
+        assertEquals(styled.customJitterSeed, domain.customJitterSeed)
+        assertEquals(TextFlowMode.CASCADE, domain.customFlowMode)
+
+        val encoded = Json.encodeToString(TextBlockDto.fromDomain(domain))
+        val decoded = Json.decodeFromString<TextBlockDto>(encoded).toDomain()
+        val rehydrated = EditableRenderBlock.fromTextBlock(10, decoded)
+        assertEquals(0.65f, rehydrated.customJitterAmount!!, 0.001f)
+        assertEquals(styled.customJitterSeed, rehydrated.customJitterSeed)
+        assertEquals(TextFlowMode.CASCADE, rehydrated.customFlowMode)
+
+        val preset = styled.toStylePreset(id = "custom_cascade", name = "Cascade", includeColors = false)
+        assertEquals(0.65f, preset.jitterAmount!!, 0.001f)
+        assertEquals(TextFlowMode.CASCADE, preset.resolvedFlowMode())
+        val appliedToOther = base.applyPreset(preset)
+        assertEquals(0.65f, appliedToOther.customJitterAmount!!, 0.001f)
+        assertEquals(TextFlowMode.CASCADE, appliedToOther.customFlowMode)
     }
 }

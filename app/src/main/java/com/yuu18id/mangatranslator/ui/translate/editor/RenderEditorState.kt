@@ -11,6 +11,7 @@ import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
+import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import java.util.Locale
 import kotlin.math.abs
@@ -56,17 +57,19 @@ data class StyleApplyOptions(
     val hyphenWrap: Boolean = true,
     val fontAndStyle: Boolean = false,
     val alignment: Boolean = false,
-    val colors: Boolean = false
+    val colors: Boolean = false,
+    val jitter: Boolean = false,
+    val flowMode: Boolean = false
 ) {
     fun hasAnySelected(): Boolean =
         outlineSize || outlineEnabled || lineSpacing || letterSpacing ||
-            hyphenWrap || fontAndStyle || alignment || colors
+            hyphenWrap || fontAndStyle || alignment || colors || jitter || flowMode
 
     companion object {
         /**
          * Defaults for interactive Paint Style mode: copies the full visual style
-         * (including colors, font/style, alignment, outline, spacing, and hyphen wrap)
-         * so a single tap visibly clones the source bubble's appearance.
+         * (including colors, font/style, alignment, outline, spacing, hyphen wrap,
+         * and SFX flow/jitter) so a single tap visibly clones the source bubble's appearance.
          */
         fun forPaintMode(): StyleApplyOptions = StyleApplyOptions(
             outlineSize = true,
@@ -76,7 +79,9 @@ data class StyleApplyOptions(
             hyphenWrap = true,
             fontAndStyle = true,
             alignment = true,
-            colors = true
+            colors = true,
+            jitter = true,
+            flowMode = true
         )
     }
 }
@@ -99,6 +104,9 @@ data class EditableRenderBlock(
     val customLineSpacingMultiplier: Float? = null,
     val customLetterSpacing: Float? = null,
     val customHyphenWrap: Boolean? = null,
+    val customJitterAmount: Float? = null,
+    val customJitterSeed: Int? = null,
+    val customFlowMode: TextFlowMode? = null,
     val isVertical: Boolean = false,
     val language: Language? = null,
     val fgColor: IntArray = intArrayOf(0, 0, 0),
@@ -269,9 +277,26 @@ data class EditableRenderBlock(
             )
     }
 
+    fun effectiveJitterAmount(): Float {
+        return customJitterAmount?.let(TextBlock::clampJitterAmount) ?: TextBlock.DEFAULT_JITTER_AMOUNT
+    }
+
+    fun effectiveFlowMode(): TextFlowMode {
+        return customFlowMode ?: TextFlowMode.NORMAL
+    }
+
+    fun effectiveJitterSeed(): Int {
+        return customJitterSeed ?: TextBlock.computeAutoJitterSeed(originalText, translatedText)
+    }
+
+    fun rerollJitterSeed(): EditableRenderBlock {
+        val current = effectiveJitterSeed()
+        return copy(customJitterSeed = TextBlock.nextRandomJitterSeed(current))
+    }
+
     /**
      * Copies selected style properties from [source] without altering text content,
-     * manual font size, box bounds, rotation, or vertical orientation.
+     * manual font size, box bounds, rotation, vertical orientation, or target seed.
      */
     fun applyStyleFrom(
         source: EditableRenderBlock,
@@ -289,13 +314,15 @@ data class EditableRenderBlock(
             customAlignment = if (options.alignment) source.customAlignment else customAlignment,
             customTextColor = if (options.colors) source.customTextColor else customTextColor,
             customBgColor = if (options.colors) source.customBgColor else customBgColor,
-            customOutlineColor = if (options.colors) source.customOutlineColor else customOutlineColor
+            customOutlineColor = if (options.colors) source.customOutlineColor else customOutlineColor,
+            customJitterAmount = if (options.jitter) source.customJitterAmount else customJitterAmount,
+            customFlowMode = if (options.flowMode) source.customFlowMode else customFlowMode
         )
     }
 
     /**
      * Applies [preset] while always preserving text content, manual font size, bounds,
-     * rotation angle, and orientation. Colors are only updated when `preset.includeColors` is true.
+     * rotation angle, seed, and orientation. Colors are only updated when `preset.includeColors` is true.
      */
     fun applyPreset(preset: TypesetStylePreset): EditableRenderBlock {
         return copy(
@@ -308,6 +335,8 @@ data class EditableRenderBlock(
             customLineSpacingMultiplier = preset.lineSpacingMultiplier?.let(TextBlock::clampLineSpacingMultiplier),
             customLetterSpacing = preset.letterSpacing?.let(TextBlock::clampLetterSpacing),
             customHyphenWrap = preset.hyphenWrap,
+            customJitterAmount = preset.jitterAmount?.let(TextBlock::clampJitterAmount),
+            customFlowMode = preset.resolvedFlowMode(),
             customTextColor = if (preset.includeColors) preset.textColor else customTextColor,
             customBgColor = if (preset.includeColors) preset.bgColor else customBgColor,
             customOutlineColor = if (preset.includeColors) preset.outlineColor else customOutlineColor
@@ -334,7 +363,9 @@ data class EditableRenderBlock(
             outlineWidthRatio = customOutlineWidthRatio,
             lineSpacingMultiplier = customLineSpacingMultiplier,
             letterSpacing = customLetterSpacing,
-            hyphenWrap = customHyphenWrap
+            hyphenWrap = customHyphenWrap,
+            jitterAmount = customJitterAmount,
+            flowMode = customFlowMode?.name
         )
     }
 
@@ -396,6 +427,9 @@ data class EditableRenderBlock(
             customLineSpacingMultiplier = customLineSpacingMultiplier,
             customLetterSpacing = customLetterSpacing,
             customHyphenWrap = customHyphenWrap,
+            customJitterAmount = customJitterAmount,
+            customJitterSeed = customJitterSeed,
+            customFlowMode = customFlowMode,
             bubbleBounds = lines.firstNotNullOfOrNull { it.bubbleBounds }
         )
     }
@@ -434,6 +468,9 @@ data class EditableRenderBlock(
                     a.customLineSpacingMultiplier != b.customLineSpacingMultiplier ||
                     a.customLetterSpacing != b.customLetterSpacing ||
                     a.customHyphenWrap != b.customHyphenWrap ||
+                    a.customJitterAmount != b.customJitterAmount ||
+                    a.customJitterSeed != b.customJitterSeed ||
+                    a.customFlowMode != b.customFlowMode ||
                     a.isVertical != b.isVertical ||
                     abs(a.angle - b.angle) > 0.01f
                 ) {
@@ -509,6 +546,9 @@ data class EditableRenderBlock(
                 customLineSpacingMultiplier = block.customLineSpacingMultiplier,
                 customLetterSpacing = block.customLetterSpacing,
                 customHyphenWrap = block.customHyphenWrap,
+                customJitterAmount = block.customJitterAmount,
+                customJitterSeed = block.customJitterSeed,
+                customFlowMode = block.customFlowMode,
                 isVertical = block.isVertical,
                 language = block.language,
                 fgColor = block.fgColor,
