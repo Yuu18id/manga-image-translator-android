@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +34,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
 import com.yuu18id.mangatranslator.domain.model.BatchFolderNoticeType
 import com.yuu18id.mangatranslator.domain.model.BatchPageItem
 import com.yuu18id.mangatranslator.domain.model.BatchPageStatus
@@ -107,7 +109,7 @@ fun BatchScreen(
         val notice = uiState.folderNotice ?: return@LaunchedEffect
         val folderLabel = notice.folderName ?: context.getString(R.string.batch_source_folder_fallback_name)
         val message = when (notice.type) {
-            BatchFolderNoticeType.ADDED_FROM_FOLDER -> context.getString(R.string.batch_folder_added_msg, notice.count, folderLabel)
+            BatchFolderNoticeType.ADDED_FROM_FOLDER -> context.resources.getQuantityString(R.plurals.batch_folder_added_msg, notice.count, notice.count, folderLabel)
             BatchFolderNoticeType.FOLDER_EMPTY -> context.getString(R.string.batch_folder_empty_msg)
             BatchFolderNoticeType.FOLDER_ALL_DUPLICATES -> context.getString(R.string.batch_folder_duplicates_msg)
             BatchFolderNoticeType.FOLDER_SCAN_FAILED -> context.getString(R.string.batch_folder_failed_msg)
@@ -703,7 +705,7 @@ private fun BatchBottomActionBar(
                             Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.batch_read_chapter, completedCount),
+                                text = pluralStringResource(R.plurals.batch_read_chapter, completedCount, completedCount),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -763,7 +765,7 @@ private fun BatchBottomActionBar(
                             Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.batch_start_btn, pendingCount),
+                                text = pluralStringResource(R.plurals.batch_start_btn, pendingCount, pendingCount),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -829,7 +831,7 @@ fun BatchPageCard(
             Surface(
                 shape = CircleShape,
                 color = when (item.status) {
-                    BatchPageStatus.COMPLETED -> Color(0xFF2E7D32)
+                    BatchPageStatus.COMPLETED -> StatusSuccessGreen
                     BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primary
                     BatchPageStatus.FAILED -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.secondaryContainer
@@ -907,7 +909,7 @@ fun BatchPageCard(
                     text = statusText,
                     style = MaterialTheme.typography.labelSmall,
                     color = when (item.status) {
-                        BatchPageStatus.COMPLETED -> Color(0xFF2E7D32)
+                        BatchPageStatus.COMPLETED -> StatusSuccessGreen
                         BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primary
                         BatchPageStatus.FAILED -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.onSurfaceVariant

@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -58,6 +59,7 @@ import kotlin.math.abs
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.ui.gallery.CollectMediaExportEvents
 import com.yuu18id.mangatranslator.ui.gallery.rememberMediaExportLaunchers
 import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
 import com.yuu18id.mangatranslator.ui.theme.clampViewportOffset
@@ -83,35 +85,11 @@ fun ReaderScreen(
         onWriteConsentResult = viewModel::onWriteConsentResult
     )
 
-    LaunchedEffect(Unit) {
-        viewModel.exportEvents.collect { event ->
-            when (event) {
-                is ReaderExportEvent.Success -> {
-                    val msg = if (event.count == 1) {
-                        context.getString(R.string.gallery_save_success_single)
-                    } else {
-                        context.getString(R.string.gallery_save_success_multiple, event.count)
-                    }
-                    snackbarHostState.showSnackbar(msg)
-                }
-                is ReaderExportEvent.NeedsWriteConsent -> {
-                    exportLaunchers.launchWriteConsent(event.intentSender)
-                }
-                ReaderExportEvent.ConsentDenied -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_replace_denied))
-                }
-                ReaderExportEvent.ReadPermissionRequired -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_read_permission_required))
-                }
-                ReaderExportEvent.OverwriteBlockedByProtectedFile -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_protected_overwrite_blocked))
-                }
-                is ReaderExportEvent.Error -> {
-                    snackbarHostState.showSnackbar(event.message)
-                }
-            }
-        }
-    }
+    CollectMediaExportEvents(
+        exportEvents = viewModel.exportEvents,
+        exportLaunchers = exportLaunchers,
+        snackbarHostState = snackbarHostState
+    )
 
     var showUi by remember { mutableStateOf(true) }
     var showOriginal by remember { mutableStateOf(false) }
@@ -198,7 +176,7 @@ fun ReaderScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(stringResource(R.string.reader_save_chapter_prompt, uiState.totalPages))
+                        Text(pluralStringResource(R.plurals.reader_save_chapter_prompt, uiState.totalPages, uiState.totalPages))
                     }
                 }
             },

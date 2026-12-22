@@ -3,7 +3,6 @@ package com.yuu18id.mangatranslator.data.translation
 import android.util.Log
 import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
-import com.yuu18id.mangatranslator.data.textline.DictionaryFilter
 import com.yuu18id.mangatranslator.data.textline.PostTranslationVerifier
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.TextBlock
@@ -23,7 +22,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class TranslationBlockProcessor @Inject constructor(
-    private val dictionaryFilter: DictionaryFilter,
     private val textPostProcessor: TextPostProcessor,
     private val postTranslationVerifier: PostTranslationVerifier
 ) {
@@ -56,7 +54,7 @@ class TranslationBlockProcessor @Inject constructor(
                 )
             } else {
                 block.copy(
-                    text = dictionaryFilter.applyRules(block.text, emptyMap()),
+                    text = block.text,
                     translatedText = "",
                     customFontSize = if (clearCustomFontSize) null else block.customFontSize
                 )
@@ -114,10 +112,9 @@ class TranslationBlockProcessor @Inject constructor(
                 val postProcessedText = textPostProcessor.process(block.translatedText, originalText = block.text)
                 val verification = postTranslationVerifier.verify(block.text, postProcessedText, config.targetLang)
                 if (verification.isValid) {
-                    val finalTranslatedText = dictionaryFilter.applyRules(postProcessedText, emptyMap())
-                    safeLogInfo { "   Block $index Result: Valid=true, Translated=\"$finalTranslatedText\"" }
+                    safeLogInfo { "   Block $index Result: Valid=true, Translated=\"$postProcessedText\"" }
                     block.copy(
-                        translatedText = finalTranslatedText,
+                        translatedText = postProcessedText,
                         language = config.targetLang
                     )
                 } else {

@@ -160,6 +160,13 @@ class SettingsRepositoryImpl @Inject constructor(
         return settingsDataStore.saveApiKey(translatorType.name, key)
     }
 
+    override fun hasUnencryptedApiKeys(): Flow<Boolean> {
+        val apiKeyServices = TranslatorType.entries
+            .filter { it.requiresApiKey }
+            .map { it.name }
+        return settingsDataStore.hasUnencryptedApiKeys(apiKeyServices)
+    }
+
     override fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>> {
         return settingsDataStore.preferencesFlow.map { prefs ->
             val result = mutableMapOf<TranslatorType, StoredApiKeyVerification>()

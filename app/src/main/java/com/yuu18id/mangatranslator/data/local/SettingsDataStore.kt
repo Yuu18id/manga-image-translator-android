@@ -86,4 +86,19 @@ class SettingsDataStore @Inject constructor(
             com.yuu18id.mangatranslator.data.security.SecurityCrypto.decrypt(stored)
         }
     }
+
+    fun hasUnencryptedApiKeys(services: Iterable<String>): Flow<Boolean> {
+        return dataStore.data.map { preferences ->
+            containsUnencryptedApiKey(services.map { service -> preferences[stringPreferencesKey("api_key_$service")] })
+        }
+    }
+
+    companion object {
+        internal fun containsUnencryptedApiKey(storedValues: Iterable<String?>): Boolean {
+            return storedValues.any { stored ->
+                !stored.isNullOrBlank() &&
+                    !com.yuu18id.mangatranslator.data.security.SecurityCrypto.isEncrypted(stored)
+            }
+        }
+    }
 }

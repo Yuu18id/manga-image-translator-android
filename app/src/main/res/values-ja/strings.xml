@@ -3,24 +3,19 @@
     <string name="app_name">Manga Translator</string>
 
     <!-- Navigation &amp; Common -->
-    <string name="nav_home">ホーム</string>
     <string name="nav_gallery">ギャラリー</string>
     <string name="nav_translate">翻訳</string>
-    <string name="nav_reader">リーダー</string>
     <string name="nav_settings">設定</string>
     <string name="action_back">戻る</string>
     <string name="action_close">閉じる</string>
     <string name="action_cancel">キャンセル</string>
     <string name="action_delete">削除</string>
-    <string name="action_clear">消去</string>
     <string name="action_clear_all">すべて削除</string>
     <string name="action_retry">再試行</string>
     <string name="action_share">共有</string>
     <string name="action_select_all">すべて選択</string>
-    <string name="action_deselect_all">選択解除</string>
     <string name="action_apply">適用</string>
     <string name="action_save">保存</string>
-    <string name="action_edit">編集</string>
     <string name="action_typeset">写植</string>
     <string name="action_remove">削除</string>
     <string name="action_move_up">上へ移動</string>
@@ -30,8 +25,6 @@
     <string name="action_expand">展開</string>
 
     <!-- Home Screen -->
-    <string name="home_hero_title">マンガ画像を選択</string>
-    <string name="home_hero_subtitle">端末のギャラリーから画像を開く</string>
     <string name="home_single_title">単一ページ</string>
     <string name="home_single_subtitle">1ページのマンガを翻訳</string>
     <string name="home_batch_title">一括チャプター翻訳</string>
@@ -46,14 +39,11 @@
     <string name="translate_title">マンガ翻訳</string>
     <string name="translate_edit_title">編集と再翻訳</string>
     <string name="translate_no_image">画像が選択されていません</string>
-    <string name="translate_source_lang">翻訳元言語</string>
     <string name="translate_target_lang">翻訳先言語</string>
-    <string name="translate_japanese_fixed">日本語</string>
     <string name="translate_engine">翻訳エンジン</string>
-    <string name="translate_engine_label">エンジン: %1$s</string>
     <string name="translate_review_mode">検出プレビュー</string>
     <string name="translate_select_target">翻訳先言語を選択</string>
-    <string name="translate_search_language">言語を検索...</string>
+    <string name="translate_search_language">言語を検索…</string>
     <string name="translate_select_engine">翻訳エンジンを選択</string>
     <string name="translate_engine_requires_key">設定でAPIキーが必要</string>
     <string name="translate_engine_free">無料 / 標準</string>
@@ -61,12 +51,10 @@
     <string name="translate_toggle_translated">翻訳後</string>
     <string name="translate_action_btn">翻訳する</string>
     <string name="translate_action_review_btn">検出確認＆翻訳</string>
-    <string name="translate_open_in_reader">リーダーで開く</string>
     <string name="translate_edit_typeset">写植を編集</string>
     <string name="translate_retranslate_text">テキスト再翻訳</string>
     <string name="translate_retry_translation">翻訳のみ再試行</string>
     <string name="translate_retry_checkpoint_hint">スキャン保存済み。設定変更や再試行ができます。</string>
-    <string name="translate_rescan">再スキャン</string>
     <string name="translate_full_rescan">完全再スキャン</string>
     <string name="translate_full_rescan_menu">完全再スキャン…</string>
     <string name="translate_full_rescan_dialog_title">完全再スキャンを実行しますか？</string>
@@ -79,29 +67,26 @@
     <string name="typeset_unsaved_dialog_msg">未保存の編集があります。保存するか、破棄して戻りますか？</string>
     <string name="typeset_unsaved_pending_strokes_note">注意：適用されていないインペイントのストロークは保存されません。</string>
     <string name="typeset_discard_changes_btn">破棄</string>
-    <string name="translate_initializing">準備中...</string>
-    <string name="translate_complete">翻訳が完了しました</string>
     <string name="translate_cancelled">キャンセルされました</string>
-    <string name="translate_stage_detection">テキストを検出中...</string>
-    <string name="translate_stage_ocr">文字認識中 (OCR)...</string>
-    <string name="translate_stage_translation">テキストを翻訳中...</string>
-    <string name="translate_stage_inpainting">元画像を修復中...</string>
-    <string name="translate_stage_rendering">翻訳テキストを描画中...</string>
+    <string name="translate_stage_detection">テキストを検出中…</string>
+    <string name="translate_stage_ocr">文字認識中 (OCR)…</string>
+    <string name="translate_stage_translation">テキストを翻訳中…</string>
+    <string name="translate_stage_inpainting">元画像を修復中…</string>
+    <string name="translate_stage_rendering">翻訳テキストを描画中…</string>
 
     <!-- Detection Review Editor Dialog -->
     <string name="editor_review_title">吹き出しの確認</string>
-    <string name="editor_bubbles_detected">%1$d 個の吹き出しを検出</string>
     <string name="editor_selected_bubble">選択中の吹き出し</string>
     <string name="editor_delete_sfx">削除 / 効果音を無視</string>
-    <string name="editor_continue_translate">翻訳を続行 (%1$d 個)</string>
+    <plurals name="editor_continue_translate">
+        <item quantity="other">翻訳を続行 (%1$d 個)</item>
+    </plurals>
     <string name="editor_action_add_box">枠を追加</string>
-    <string name="editor_action_delete_box">枠を削除</string>
     <string name="editor_action_reset">リセット</string>
     <string name="editor_reset_rotation">回転をリセット</string>
 
     <!-- Render Typeset Editor Dialog -->
     <string name="typeset_title">写植とレンダリング編集</string>
-    <string name="typeset_bubbles_count">%1$d 個の吹き出し</string>
     <string name="typeset_empty_bubble">(空の吹き出し)</string>
     <string name="typeset_edit_text_btn">テキスト編集</string>
     <string name="typeset_decrease_font">フォント縮小</string>
@@ -122,11 +107,9 @@
     <string name="typeset_color_pick_from_image">画像から色を抽出 (スポイト)</string>
     <string name="typeset_show_original">原本を表示</string>
     <string name="typeset_show_translated">翻訳を表示</string>
-    <string name="typeset_original_crop_label">元のマンガ文字</string>
     <string name="typeset_alignment_label">文字揃え</string>
     <string name="typeset_eyedropper_hint">画像をドラッグして色を抽出します</string>
     <string name="typeset_eyedropper_apply">この色を使用</string>
-    <string name="typeset_color_preview">プレビュー</string>
     <string name="typeset_color_hex">Hexコード</string>
     <string name="typeset_color_reset_default">デフォルトに戻す</string>
     <string name="typeset_color_black">黒</string>
@@ -141,13 +124,13 @@
     <string name="typeset_color_purple">紫</string>
     <string name="typeset_color_cyan">シアン / 水色</string>
     <string name="typeset_color_magenta">マゼンタ / ピンク</string>
-    <string name="typeset_style_normal">標準</string>
     <string name="typeset_hint_idle">吹き出しをタップして移動・変形・上ハンドル回転・テキスト編集ができます</string>
-    <string name="typeset_save_apply">保存して適用 (%1$d 個)</string>
+    <plurals name="typeset_save_apply">
+        <item quantity="other">保存して適用 (%1$d 個)</item>
+    </plurals>
     <string name="typeset_dialog_edit_title">吹き出し #%1$d のテキスト編集</string>
     <string name="typeset_ocr_label">原文 (OCR):</string>
     <string name="typeset_translated_label">翻訳テキスト</string>
-    <string name="typeset_action_add_box">テキストボックス追加</string>
     <string name="typeset_tool_add_box_short">枠を追加</string>
     <string name="typeset_tool_inpaint_short">消去修正</string>
     <string name="typeset_hint_add">画像上をドラッグまたはタップしてテキストボックスを追加します。</string>
@@ -185,7 +168,7 @@
     <string name="typeset_spacing_auto">自動</string>
     <string name="typeset_reset_default_value">初期値に戻す</string>
     <string name="typeset_action_inpaint_mode">消去修正モード</string>
-    <string name="typeset_inpaint_applying">修正を適用中...</string>
+    <string name="typeset_inpaint_applying">修正を適用中…</string>
     <string name="typeset_inpaint_tool_clean">消去</string>
     <string name="typeset_inpaint_tool_restore">復元</string>
     <string name="typeset_inpaint_tool_brush">ブラシ</string>
@@ -203,18 +186,22 @@
 
     <!-- Gallery Screen -->
     <string name="gallery_title">ギャラリー</string>
-    <string name="gallery_item_count">%1$d 件</string>
-    <string name="gallery_selected_count">%1$d 件選択中</string>
+    <plurals name="gallery_selected_count">
+        <item quantity="other">%1$d 件選択中</item>
+    </plurals>
     <string name="gallery_menu_clear_all">すべての履歴を削除</string>
     <string name="gallery_empty_title">翻訳履歴がありません</string>
     <string name="gallery_empty_subtitle">翻訳した画像はここに自動保存されます。</string>
     <string name="gallery_dialog_clear_title">すべての履歴を削除しますか\?</string>
     <string name="gallery_dialog_clear_msg">すべての翻訳画像が端末のストレージから完全に削除されます。</string>
-    <string name="gallery_dialog_delete_title">%1$d 件のアイテムを削除しますか\?</string>
+    <plurals name="gallery_dialog_delete_title">
+        <item quantity="other">%1$d 件のアイテムを削除しますか\?</item>
+    </plurals>
     <string name="gallery_dialog_delete_msg">選択したアイテムは履歴とストレージから完全に削除されます。</string>
     <string name="gallery_retranslate_btn">再翻訳</string>
-    <string name="gallery_album_badge">%1$d ページ</string>
-    <string name="gallery_album_type">チャプターアルバム</string>
+    <plurals name="gallery_album_badge">
+        <item quantity="other">%1$d ページ</item>
+    </plurals>
     <string name="gallery_no_image">画像なし</string>
     <string name="gallery_selected_badge">選択中</string>
     <string name="gallery_single_page_title">単一ページ</string>
@@ -225,7 +212,6 @@
     <string name="reader_dialog_delete_msg">この翻訳画像を履歴とストレージから削除してもよろしいですか\?</string>
     <string name="reader_show_original">原文</string>
     <string name="reader_show_translated">翻訳後</string>
-    <string name="reader_not_found">画像が見つかりません</string>
     <string name="reader_page_indicator">ページ %1$d / %2$d</string>
     <string name="reader_prev_page">前のページ</string>
     <string name="reader_next_page">次のページ</string>
@@ -234,12 +220,15 @@
     <string name="gallery_save_album">アルバムを保存</string>
     <string name="gallery_save_page">このページを保存</string>
     <string name="gallery_save_success_single">Pictures/MangaTranslator に保存しました</string>
-    <string name="gallery_save_success_multiple">%1$d 枚の画像を Pictures/MangaTranslator に保存しました</string>
-    <string name="gallery_save_failed">ストレージへの保存に失敗しました</string>
+    <plurals name="gallery_save_success_multiple">
+        <item quantity="other">%1$d 枚の画像を Pictures/MangaTranslator に保存しました</item>
+    </plurals>
     <string name="gallery_save_replace_denied">既存の画像を上書きする権限が拒否されました</string>
     <string name="gallery_save_read_permission_required">Pictures/MangaTranslator 内の既存ファイルを上書きするには設定で写真へのアクセスを許可してください</string>
     <string name="gallery_save_protected_overwrite_blocked">.nomedia フォルダ内にある別インストール作成の既存ファイルは上書きできません</string>
-    <string name="reader_save_chapter_prompt">チャプター全体を保存 (%1$d ページ)</string>
+    <plurals name="reader_save_chapter_prompt">
+        <item quantity="other">チャプター全体を保存 (%1$d ページ)</item>
+    </plurals>
     <string name="reader_save_options_title">端末に保存</string>
 
     <!-- Settings Screen -->
@@ -250,20 +239,15 @@
     <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (多言語 CJK+EN・INT8)</string>
     <string name="settings_api_keys">APIキー</string>
     <string name="settings_api_keys_subtitle">翻訳プロバイダーのAPIキーを設定します。キーはローカルストレージに安全に保管されます。</string>
+    <string name="settings_key_unencrypted_warning">この端末ではAndroid KeyStore暗号化を利用できないため、保存されたキーは暗号化されないローカルフォールバックに保存されています。</string>
     <string name="settings_key_active">有効</string>
-    <string name="settings_key_configured">キー設定済み (••••••••)</string>
     <string name="settings_key_none">未設定</string>
     <string name="settings_get_key">キーを取得</string>
-    <string name="settings_paste_key_hint">APIキーをここに貼り付け...</string>
+    <string name="settings_paste_key_hint">APIキーをここに貼り付け…</string>
     <string name="settings_clear_key">キーを消去</string>
-    <string name="settings_preset_models">人気のプリセットモデル:</string>
     <string name="settings_hide_key">非表示</string>
     <string name="settings_show_key">表示</string>
     <string name="settings_active_model_label">使用中のモデル</string>
-    <string name="settings_fetching_models">取得中…</string>
-    <string name="settings_fetch_models_btn">モデルを取得</string>
-    <string name="settings_choose_from_models">%1$d 件のモデルから選択</string>
-    <string name="settings_custom_model_id">カスタムモデルIDを入力</string>
     <string name="settings_select_model_title">%1$s モデルを選択</string>
     <string name="settings_custom_base_url">エンドポイント Base URL</string>
     <string name="settings_custom_base_url_hint">例: http://localhost:11434/v1</string>
@@ -274,17 +258,18 @@
     <string name="settings_key_saved">認証情報を保存済み</string>
     <string name="settings_verify_prompt">「検証」をタップして確認</string>
     <string name="settings_custom_endpoint_unverified">「検証」をタップしてモデル読込</string>
-    <string name="settings_model_count_chip">%1$d 件</string>
+    <plurals name="settings_model_count_chip">
+        <item quantity="other">%1$d 件</item>
+    </plurals>
     <string name="settings_model_tap_to_choose">タップしてモデルを選択</string>
     <string name="settings_model_verify_to_load">キーを検証してモデルを読み込む</string>
-    <string name="settings_search_models_hint">モデルを検索...</string>
+    <string name="settings_search_models_hint">モデルを検索…</string>
     <string name="settings_no_models_loaded">モデル一覧がまだ読み込まれていません。APIキーまたはエンドポイントを検証してモデルを取得してください。</string>
     <string name="settings_use_custom_model_id">カスタムモデルIDを使用: \"%1$s\"</string>
     <string name="settings_no_models_matching">\"%1$s\" に一致するモデルはありません</string>
     <string name="settings_papago_hint">形式: clientId:clientSecret</string>
     <string name="settings_papago_format_error">形式 clientId:clientSecret を使用してください</string>
     <string name="settings_prompt_section_title">LLMシステムプロンプト</string>
-    <string name="settings_prompt_section_desc">AIモデルの役割、文体、トーンを設定します。</string>
     <string name="settings_prompt_switch_label">カスタムシステムプロンプト</string>
     <string name="settings_prompt_switch_inactive_desc">無効（組み込みのデフォルトプロンプトを使用）</string>
     <string name="settings_prompt_switch_active_desc">有効（下のカスタムプロンプトを使用）</string>
@@ -298,12 +283,16 @@
     <string name="settings_fonts_manage_subtitle">ローカルの .ttf / .otf ファイルを追加して、デフォルトや吹き出しごとのフォントに使えます。</string>
     <string name="settings_fonts_manage_empty">カスタムフォントなし</string>
     <string name="settings_fonts_manage_count_one">1 件のカスタムフォント</string>
-    <string name="settings_fonts_manage_count_many">%1$d 件のカスタムフォント</string>
+    <plurals name="settings_fonts_manage_count_many">
+        <item quantity="other">%1$d 件のカスタムフォント</item>
+    </plurals>
     <string name="settings_fonts_imported_empty">カスタムフォントはまだありません。.ttf または .otf ファイルを追加して、デフォルトや吹き出しエディタで使用できます。</string>
     <string name="settings_fonts_default_badge">デフォルト</string>
     <string name="font_import_action">フォントをインポート (.ttf / .otf)</string>
     <string name="font_import_success_single">%1$s をインポートしました</string>
-    <string name="font_import_success_multi">%1$d 件のフォントをインポートしました</string>
+    <plurals name="font_import_success_multi">
+        <item quantity="other">%1$d 件のフォントをインポートしました</item>
+    </plurals>
     <string name="font_import_error_generic">フォントのインポートに失敗しました</string>
     <string name="font_delete_action">フォントを削除</string>
     <string name="font_deleted_msg">%1$s を削除しました</string>
@@ -315,7 +304,6 @@
     <string name="settings_about">アプリについて</string>
     <string name="settings_version">バージョン %1$s</string>
     <string name="settings_developed_by">開発者: @%1$s</string>
-    <string name="settings_github">GitHub リポジトリ</string>
     <string name="settings_open_source_licenses">オープンソースライセンス</string>
     <string name="settings_licenses_subtitle">MLモデル、同梱フォント、サードパーティライブラリ</string>
     <string name="settings_licenses_tab_notices">一覧・通知</string>
@@ -323,13 +311,11 @@
 
     <!-- Batch Translation Screen -->
     <string name="batch_title">一括翻訳</string>
-    <string name="batch_hero_title">一括チャプター翻訳</string>
-    <string name="batch_hero_subtitle">複数のマンガページを選択して順次翻訳</string>
-    <string name="batch_page_count">%1$d ページ選択中</string>
     <string name="batch_sort_filename">ファイル名で並べ替え</string>
     <string name="batch_add_pages">ページを追加</string>
-    <string name="batch_start_btn">一括翻訳開始 (%1$d ページ)</string>
-    <string name="batch_processing_progress">%2$d ページ中 %1$d ページを処理中 (%3$d%%)</string>
+    <plurals name="batch_start_btn">
+        <item quantity="other">一括翻訳開始 (%1$d ページ)</item>
+    </plurals>
     <string name="batch_empty_title">ページが選択されていません</string>
     <string name="batch_empty_subtitle">フォルダまたはギャラリーから画像を選択してください。</string>
     <string name="batch_select_pages">画像を選択</string>
@@ -337,28 +323,28 @@
     <string name="batch_source_folder_title">フォルダ</string>
     <string name="batch_source_gallery_title">ギャラリー</string>
     <string name="batch_source_folder_fallback_name">フォルダ</string>
-    <string name="batch_scanning_folder">フォルダをスキャン中...</string>
-    <string name="batch_folder_added_msg">「%2$s」から %1$d ページ追加しました</string>
+    <string name="batch_scanning_folder">フォルダをスキャン中…</string>
+    <plurals name="batch_folder_added_msg">
+        <item quantity="other">「%2$s」から %1$d ページ追加しました</item>
+    </plurals>
     <string name="batch_folder_empty_msg">選択したフォルダ内に対応画像が見つかりません</string>
     <string name="batch_folder_duplicates_msg">このフォルダ内の画像はすべてキューに追加済みです</string>
     <string name="batch_folder_failed_msg">選択したフォルダを読み取れませんでした</string>
     <string name="batch_status_queued">待機中</string>
     <string name="batch_status_done">完了</string>
     <string name="batch_status_failed">失敗</string>
-    <string name="batch_read_chapter">チャプターを読む (%1$d ページ)</string>
+    <plurals name="batch_read_chapter">
+        <item quantity="other">チャプターを読む (%1$d ページ)</item>
+    </plurals>
     <string name="batch_preview_done">プレビュー (%1$d)</string>
     <string name="batch_new_batch">新規バッチ</string>
     <string name="batch_retry_failed">失敗したページを再試行 (%1$d)</string>
     <string name="batch_clear_dialog_title">一括リストをクリア</string>
     <string name="batch_clear_dialog_msg">現在のバッチ内のすべてのページをクリアしてもよろしいですか\?</string>
-    <string name="batch_status_in_progress">チャプターを翻訳中...</string>
+    <string name="batch_status_in_progress">チャプターを翻訳中…</string>
     <string name="batch_status_error">エラーで完了しました</string>
     <string name="batch_status_all_done">チャプター翻訳完了!</string>
-    <string name="batch_stage_detecting">テキストを検出中...</string>
-    <string name="batch_stage_completed">完了</string>
-    <string name="batch_stage_typeset_updated">写植を更新しました</string>
     <string name="album_name_label">アルバム名</string>
-    <string name="album_rename_title">アルバム名を設定</string>
     <string name="album_rename_edit">アルバム名を変更</string>
     <string name="album_rename_hint">チャプターまたはアルバム名を入力（例：第1話）</string>
     <string name="gallery_menu_rename_album">アルバム名を変更</string>
@@ -370,7 +356,9 @@
     <string name="notification_batch_progress">%1$d / %2$d ページ (%3$d%%)</string>
     <string name="notification_batch_progress_with_stage">%1$d / %2$d ページ (%3$d%%) • %4$s</string>
     <string name="notification_batch_complete_title">チャプター翻訳完了</string>
-    <string name="notification_batch_complete_msg">%1$d / %2$d ページの翻訳が完了しました</string>
+    <plurals name="notification_batch_complete_msg">
+        <item quantity="other">%1$d / %2$d ページの翻訳が完了しました</item>
+    </plurals>
 
     <!-- Typeset Style Actions & Presets -->
     <string name="typeset_tool_presets_short">プリセット</string>
@@ -383,7 +371,9 @@
     <string name="typeset_style_saved_default">全体のデフォルト書式として保存しました</string>
     <string name="typeset_paint_title">#%1$d からスタイルコピー中</string>
     <string name="typeset_paint_hint">他の吹き出しをタップして選択スタイルを適用</string>
-    <string name="typeset_paint_applied_count">%1$d 個の吹き出しに適用しました</string>
+    <plurals name="typeset_paint_applied_count">
+        <item quantity="other">%1$d 個の吹き出しに適用しました</item>
+    </plurals>
     <string name="typeset_opt_outline_size">縁取りサイズ</string>
     <string name="typeset_opt_outline_toggle">縁取りオン/オフ</string>
     <string name="typeset_opt_line_spacing">行間</string>
@@ -400,8 +390,12 @@
     <string name="typeset_apply_scope_same_font">同じフォント (%1$d)</string>
     <string name="typeset_apply_scope_horizontal">横書きのみ (%1$d)</string>
     <string name="typeset_apply_attrs_label">コピーする項目</string>
-    <string name="typeset_apply_confirm_btn">%1$d 個に適用</string>
-    <string name="typeset_apply_done_snackbar">%1$d 個の吹き出しにスタイルを適用しました</string>
+    <plurals name="typeset_apply_confirm_btn">
+        <item quantity="other">%1$d 個に適用</item>
+    </plurals>
+    <plurals name="typeset_apply_done_snackbar">
+        <item quantity="other">%1$d 個の吹き出しにスタイルを適用しました</item>
+    </plurals>
     <string name="typeset_action_undo">元に戻す</string>
     <string name="typeset_presets_title">スタイルプリセット</string>
     <string name="typeset_presets_save_current">現在を保存</string>
@@ -411,7 +405,6 @@
     <string name="typeset_preset_applied_snackbar">プリセット「%1$s」を適用しました</string>
     <string name="typeset_preset_saved_snackbar">プリセット「%1$s」を保存しました</string>
     <string name="typeset_preset_updated_snackbar">プリセット「%1$s」を更新しました</string>
-    <string name="typeset_preset_delete_desc">プリセットを削除</string>
     <string name="typeset_preset_more_desc">プリセット操作</string>
     <string name="typeset_preset_action_edit">プリセットを編集…</string>
     <string name="typeset_preset_action_update_from_bubble">この吹き出しで更新</string>

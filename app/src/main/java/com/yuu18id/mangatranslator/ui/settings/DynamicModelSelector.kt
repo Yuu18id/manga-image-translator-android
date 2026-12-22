@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +97,7 @@ fun DynamicModelSelector(
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Text(
-                                text = stringResource(R.string.settings_model_count_chip, availableModels.size),
+                                text = pluralStringResource(R.plurals.settings_model_count_chip, availableModels.size, availableModels.size),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -191,7 +192,7 @@ fun DynamicModelSelector(
                         )
                         if (availableModels.isNotEmpty()) {
                             Text(
-                                text = stringResource(R.string.settings_model_count_chip, availableModels.size),
+                                text = pluralStringResource(R.plurals.settings_model_count_chip, availableModels.size, availableModels.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

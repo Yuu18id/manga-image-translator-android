@@ -2,7 +2,6 @@ package com.yuu18id.mangatranslator.data.translation
 
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
-import com.yuu18id.mangatranslator.data.textline.DictionaryFilter
 import com.yuu18id.mangatranslator.data.textline.PostTranslationVerifier
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.Language
@@ -22,7 +21,6 @@ class TranslationBlockProcessorTest {
 
     private fun createProcessor(): TranslationBlockProcessor {
         return TranslationBlockProcessor(
-            dictionaryFilter = DictionaryFilter(),
             textPostProcessor = TextPostProcessor(),
             postTranslationVerifier = PostTranslationVerifier()
         )

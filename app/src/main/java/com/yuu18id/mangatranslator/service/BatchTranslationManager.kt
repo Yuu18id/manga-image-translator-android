@@ -11,6 +11,7 @@ import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
 import com.yuu18id.mangatranslator.data.storage.SafImageFolderScanner
+import com.yuu18id.mangatranslator.di.ApplicationScope
 import com.yuu18id.mangatranslator.domain.model.*
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
@@ -21,7 +22,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
@@ -48,10 +48,9 @@ class BatchTranslationManager @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val historyRepository: HistoryRepository,
     @ApplicationContext private val context: Context,
-    private val onnxModelManager: OnnxModelManager
+    private val onnxModelManager: OnnxModelManager,
+    @ApplicationScope private val managerScope: CoroutineScope
 ) {
-
-    private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _uiState = MutableStateFlow(BatchUiState())
     val uiState: StateFlow<BatchUiState> = _uiState.asStateFlow()

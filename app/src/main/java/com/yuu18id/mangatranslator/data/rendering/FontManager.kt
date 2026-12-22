@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.yuu18id.mangatranslator.di.ApplicationScope
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.CustomFontStyle
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
@@ -26,8 +27,13 @@ import javax.inject.Singleton
 
 @Singleton
 class FontManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    @ApplicationScope private val backgroundScope: CoroutineScope
 ) {
+    constructor(context: Context) : this(
+        context = context,
+        backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    )
     companion object {
         private const val TAG = "FontManager"
         private const val CUSTOM_FONTS_DIR = "custom_fonts"
@@ -71,7 +77,6 @@ class FontManager @Inject constructor(
     private val importedTypefaces = ConcurrentHashMap<String, Typeface>()
     private val styledTypefaceCache = ConcurrentHashMap<TypefaceCacheKey, Typeface>()
     private val refreshLock = Any()
-    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val cjkBoldBaseTypeface: Typeface by lazy {
         Typeface.create(Typeface.DEFAULT, Typeface.BOLD)

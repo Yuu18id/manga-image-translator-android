@@ -3,24 +3,19 @@
     <string name="app_name">Manga Translator</string>
 
     <!-- Navigation &amp; Common Actions -->
-    <string name="nav_home">Home</string>
     <string name="nav_gallery">Gallery</string>
     <string name="nav_translate">Translate</string>
-    <string name="nav_reader">Reader</string>
     <string name="nav_settings">Settings</string>
     <string name="action_back">Back</string>
     <string name="action_close">Close</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
-    <string name="action_clear">Clear</string>
     <string name="action_clear_all">Clear All</string>
     <string name="action_retry">Retry</string>
     <string name="action_share">Share</string>
     <string name="action_select_all">Select All</string>
-    <string name="action_deselect_all">Deselect All</string>
     <string name="action_apply">Apply</string>
     <string name="action_save">Save</string>
-    <string name="action_edit">Edit</string>
     <string name="action_typeset">Typeset</string>
     <string name="action_remove">Remove</string>
     <string name="action_move_up">Move Up</string>
@@ -30,8 +25,6 @@
     <string name="action_expand">Expand</string>
 
     <!-- Home Screen -->
-    <string name="home_hero_title">Select Manga Image</string>
-    <string name="home_hero_subtitle">Open an image from your device gallery</string>
     <string name="home_single_title">Single Page</string>
     <string name="home_single_subtitle">Translate 1 manga page</string>
     <string name="home_batch_title">Batch Chapter</string>
@@ -46,14 +39,11 @@
     <string name="translate_title">Translate Manga</string>
     <string name="translate_edit_title">Edit &amp; Re-Translate</string>
     <string name="translate_no_image">No Image Selected</string>
-    <string name="translate_source_lang">Source Language</string>
     <string name="translate_target_lang">Target Language</string>
-    <string name="translate_japanese_fixed">Japanese</string>
     <string name="translate_engine">Translator</string>
-    <string name="translate_engine_label">Translator: %1$s</string>
     <string name="translate_review_mode">Review Text Areas</string>
     <string name="translate_select_target">Select Target Language</string>
-    <string name="translate_search_language">Search language...</string>
+    <string name="translate_search_language">Search language…</string>
     <string name="translate_select_engine">Select Translator</string>
     <string name="translate_engine_requires_key">Requires API Key in Settings</string>
     <string name="translate_engine_free">Free / Built-in</string>
@@ -61,12 +51,10 @@
     <string name="translate_toggle_translated">Translated</string>
     <string name="translate_action_btn">Translate</string>
     <string name="translate_action_review_btn">Review &amp; Translate</string>
-    <string name="translate_open_in_reader">Open in Reader</string>
     <string name="translate_edit_typeset">Edit Text &amp; Bubbles</string>
     <string name="translate_retranslate_text">Re-Translate</string>
     <string name="translate_retry_translation">Retry Translation</string>
     <string name="translate_retry_checkpoint_hint">Scan saved. Switch provider or retry.</string>
-    <string name="translate_rescan">Rescan</string>
     <string name="translate_full_rescan">Full Rescan</string>
     <string name="translate_full_rescan_menu">Full rescan…</string>
     <string name="translate_full_rescan_dialog_title">Run full rescan?</string>
@@ -79,29 +67,27 @@
     <string name="typeset_unsaved_dialog_msg">You have unsaved edits in this page. Save them now or discard and go back?</string>
     <string name="typeset_unsaved_pending_strokes_note">Note: Unapplied inpaint brush strokes will be discarded unless you apply them first.</string>
     <string name="typeset_discard_changes_btn">Discard</string>
-    <string name="translate_initializing">Initializing AI models...</string>
-    <string name="translate_complete">Translation complete</string>
     <string name="translate_cancelled">Cancelled</string>
-    <string name="translate_stage_detection">Detecting text bubbles...</string>
-    <string name="translate_stage_ocr">Reading text (OCR)...</string>
-    <string name="translate_stage_translation">Translating text...</string>
-    <string name="translate_stage_inpainting">Cleaning original text...</string>
-    <string name="translate_stage_rendering">Rendering translated text...</string>
+    <string name="translate_stage_detection">Detecting text bubbles…</string>
+    <string name="translate_stage_ocr">Reading text (OCR)…</string>
+    <string name="translate_stage_translation">Translating text…</string>
+    <string name="translate_stage_inpainting">Cleaning original text…</string>
+    <string name="translate_stage_rendering">Rendering translated text…</string>
 
     <!-- Detection Review Editor Dialog -->
     <string name="editor_review_title">Review Text Bubbles</string>
-    <string name="editor_bubbles_detected">%1$d bubbles detected</string>
     <string name="editor_selected_bubble">Selected Bubble</string>
     <string name="editor_delete_sfx">Delete / Ignore SFX</string>
-    <string name="editor_continue_translate">Continue Translation (%1$d Bubbles)</string>
+    <plurals name="editor_continue_translate">
+        <item quantity="one">Continue Translation (%1$d Bubble)</item>
+        <item quantity="other">Continue Translation (%1$d Bubbles)</item>
+    </plurals>
     <string name="editor_action_add_box">Add Box</string>
-    <string name="editor_action_delete_box">Delete Box</string>
     <string name="editor_action_reset">Reset Initial</string>
     <string name="editor_reset_rotation">Reset rotation</string>
 
     <!-- Render Typeset Editor Dialog -->
     <string name="typeset_title">Customize Comic Text</string>
-    <string name="typeset_bubbles_count">%1$d text bubbles</string>
     <string name="typeset_empty_bubble">(Empty Bubble)</string>
     <string name="typeset_edit_text_btn">Edit Text</string>
     <string name="typeset_decrease_font">Decrease Font</string>
@@ -122,11 +108,9 @@
     <string name="typeset_color_pick_from_image">Pick from Image</string>
     <string name="typeset_show_original">Show Original</string>
     <string name="typeset_show_translated">Show Translated</string>
-    <string name="typeset_original_crop_label">Original Manga Text</string>
     <string name="typeset_alignment_label">Text Alignment</string>
     <string name="typeset_eyedropper_hint">Touch and drag to sample color from image</string>
     <string name="typeset_eyedropper_apply">Apply Sampled Color</string>
-    <string name="typeset_color_preview">Preview</string>
     <string name="typeset_color_hex">Hex Code</string>
     <string name="typeset_color_reset_default">Reset Default</string>
     <string name="typeset_color_black">Black</string>
@@ -141,13 +125,14 @@
     <string name="typeset_color_purple">Purple</string>
     <string name="typeset_color_cyan">Cyan</string>
     <string name="typeset_color_magenta">Magenta / Pink</string>
-    <string name="typeset_style_normal">Normal</string>
     <string name="typeset_hint_idle">Tap a text bubble to move, resize, rotate with top handle, or edit text.</string>
-    <string name="typeset_save_apply">Save Changes (%1$d Bubbles)</string>
+    <plurals name="typeset_save_apply">
+        <item quantity="one">Save Changes (%1$d Bubble)</item>
+        <item quantity="other">Save Changes (%1$d Bubbles)</item>
+    </plurals>
     <string name="typeset_dialog_edit_title">Edit Bubble Text #%1$d</string>
     <string name="typeset_ocr_label">Original Text (OCR):</string>
     <string name="typeset_translated_label">Translated Text</string>
-    <string name="typeset_action_add_box">Add Text Box</string>
     <string name="typeset_tool_add_box_short">Add Box</string>
     <string name="typeset_tool_inpaint_short">Inpaint</string>
     <string name="typeset_hint_add">Drag or tap on the page to place a new text box.</string>
@@ -185,7 +170,7 @@
     <string name="typeset_spacing_auto">Auto</string>
     <string name="typeset_reset_default_value">Reset to default</string>
     <string name="typeset_action_inpaint_mode">Inpaint Touch-Up</string>
-    <string name="typeset_inpaint_applying">Applying touch-up...</string>
+    <string name="typeset_inpaint_applying">Applying touch-up…</string>
     <string name="typeset_inpaint_tool_clean">Clean</string>
     <string name="typeset_inpaint_tool_restore">Restore</string>
     <string name="typeset_inpaint_tool_brush">Brush</string>
@@ -203,18 +188,25 @@
 
     <!-- Gallery Screen -->
     <string name="gallery_title">Gallery</string>
-    <string name="gallery_item_count">%1$d items</string>
-    <string name="gallery_selected_count">%1$d selected</string>
+    <plurals name="gallery_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="gallery_menu_clear_all">Clear All History</string>
     <string name="gallery_empty_title">No Translations Yet</string>
     <string name="gallery_empty_subtitle">Manga pages you translate will automatically appear here.</string>
     <string name="gallery_dialog_clear_title">Clear All History\?</string>
     <string name="gallery_dialog_clear_msg">All translated images will be permanently deleted from device storage.</string>
-    <string name="gallery_dialog_delete_title">Delete %1$d Item(s)\?</string>
+    <plurals name="gallery_dialog_delete_title">
+        <item quantity="one">Delete %1$d Item\?</item>
+        <item quantity="other">Delete %1$d Items\?</item>
+    </plurals>
     <string name="gallery_dialog_delete_msg">Selected items will be permanently deleted from history and storage.</string>
     <string name="gallery_retranslate_btn">Re-translate</string>
-    <string name="gallery_album_badge">%1$d Pages</string>
-    <string name="gallery_album_type">Chapter Album</string>
+    <plurals name="gallery_album_badge">
+        <item quantity="one">%1$d Page</item>
+        <item quantity="other">%1$d Pages</item>
+    </plurals>
     <string name="gallery_no_image">No Image</string>
     <string name="gallery_selected_badge">Selected</string>
     <string name="gallery_single_page_title">Single Page</string>
@@ -225,7 +217,6 @@
     <string name="reader_dialog_delete_msg">Are you sure you want to delete this translation from history and storage\?</string>
     <string name="reader_show_original">Original</string>
     <string name="reader_show_translated">Translated</string>
-    <string name="reader_not_found">Translation not found</string>
     <string name="reader_page_indicator">Page %1$d / %2$d</string>
     <string name="reader_prev_page">Previous Page</string>
     <string name="reader_next_page">Next Page</string>
@@ -234,12 +225,17 @@
     <string name="gallery_save_album">Save Album to Device</string>
     <string name="gallery_save_page">Save Current Page</string>
     <string name="gallery_save_success_single">Saved to Pictures/MangaTranslator</string>
-    <string name="gallery_save_success_multiple">Saved %1$d images to Pictures/MangaTranslator</string>
-    <string name="gallery_save_failed">Failed to save images to storage</string>
+    <plurals name="gallery_save_success_multiple">
+        <item quantity="one">Saved %1$d image to Pictures/MangaTranslator</item>
+        <item quantity="other">Saved %1$d images to Pictures/MangaTranslator</item>
+    </plurals>
     <string name="gallery_save_replace_denied">Permission denied to replace existing images</string>
     <string name="gallery_save_read_permission_required">Allow photo access in Settings to replace existing files in Pictures/MangaTranslator</string>
     <string name="gallery_save_protected_overwrite_blocked">Cannot overwrite existing file created outside this install inside a .nomedia folder</string>
-    <string name="reader_save_chapter_prompt">Save Entire Chapter (%1$d Pages)</string>
+    <plurals name="reader_save_chapter_prompt">
+        <item quantity="one">Save Entire Chapter (%1$d Page)</item>
+        <item quantity="other">Save Entire Chapter (%1$d Pages)</item>
+    </plurals>
     <string name="reader_save_options_title">Save to Device</string>
 
     <!-- Settings Screen -->
@@ -250,18 +246,13 @@
     <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (Multilingual CJK+EN, INT8)</string>
     <string name="settings_api_keys">API Keys</string>
     <string name="settings_api_keys_subtitle">Configure API keys for translation providers. Keys are stored securely in local app storage.</string>
+    <string name="settings_key_unencrypted_warning">Android KeyStore encryption is unavailable on this device; saved keys use unencrypted local fallback storage.</string>
     <string name="settings_key_active">ACTIVE</string>
-    <string name="settings_key_configured">Key configured (••••••••)</string>
     <string name="settings_key_none">No key set</string>
     <string name="settings_get_key">Get Key</string>
-    <string name="settings_paste_key_hint">Paste your API key here...</string>
+    <string name="settings_paste_key_hint">Paste your API key here…</string>
     <string name="settings_clear_key">Clear key</string>
-    <string name="settings_preset_models">Popular Preset Models:</string>
     <string name="settings_active_model_label">Active Model</string>
-    <string name="settings_fetching_models">Fetching...</string>
-    <string name="settings_fetch_models_btn">Fetch Models</string>
-    <string name="settings_choose_from_models">Choose from %1$d Models</string>
-    <string name="settings_custom_model_id">Enter Custom Model ID</string>
     <string name="settings_select_model_title">Select %1$s Model</string>
     <string name="settings_custom_base_url">Endpoint Base URL</string>
     <string name="settings_custom_base_url_hint">e.g. http://localhost:11434/v1</string>
@@ -274,10 +265,13 @@
     <string name="settings_key_saved">Credentials saved</string>
     <string name="settings_verify_prompt">Tap Verify to validate key</string>
     <string name="settings_custom_endpoint_unverified">Tap Verify to load models</string>
-    <string name="settings_model_count_chip">%1$d models</string>
+    <plurals name="settings_model_count_chip">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
     <string name="settings_model_tap_to_choose">Tap to choose model</string>
     <string name="settings_model_verify_to_load">Verify key to load available models</string>
-    <string name="settings_search_models_hint">Search models...</string>
+    <string name="settings_search_models_hint">Search models…</string>
     <string name="settings_no_models_loaded">No models loaded yet. Verify your API key or endpoint to fetch available models.</string>
     <string name="settings_use_custom_model_id">Use custom model ID: \"%1$s\"</string>
     <string name="settings_no_models_matching">No models matching \"%1$s\"</string>
@@ -286,12 +280,11 @@
 
     <!-- Custom System Prompt Settings -->
     <string name="settings_prompt_section_title">LLM System Prompt</string>
-    <string name="settings_prompt_section_desc">Configure persona, style, and tone for AI models.</string>
     <string name="settings_prompt_switch_label">Custom System Prompt</string>
     <string name="settings_prompt_switch_inactive_desc">Disabled (using built-in default prompt)</string>
     <string name="settings_prompt_switch_active_desc">Enabled (using custom prompt below)</string>
     <string name="settings_prompt_input_label">Custom System Prompt</string>
-    <string name="settings_prompt_input_placeholder">e.g. Translate with natural conversational tone into {target_lang}...</string>
+    <string name="settings_prompt_input_placeholder">e.g. Translate with natural conversational tone into {target_lang}…</string>
     <string name="settings_prompt_load_template">Reset to Default Template</string>
     <string name="settings_prompt_placeholder_hint">Tip: Use {target_lang} as a dynamic variable for the selected target language.</string>
 
@@ -302,12 +295,18 @@
     <string name="settings_fonts_manage_subtitle">Import local .ttf or .otf fonts to use as defaults or per bubble.</string>
     <string name="settings_fonts_manage_empty">No custom fonts imported</string>
     <string name="settings_fonts_manage_count_one">1 custom font imported</string>
-    <string name="settings_fonts_manage_count_many">%1$d custom fonts imported</string>
+    <plurals name="settings_fonts_manage_count_many">
+        <item quantity="one">%1$d custom font imported</item>
+        <item quantity="other">%1$d custom fonts imported</item>
+    </plurals>
     <string name="settings_fonts_imported_empty">No custom fonts imported yet. Add .ttf or .otf files to use them as defaults or in the bubble editor.</string>
     <string name="settings_fonts_default_badge">DEFAULT</string>
     <string name="font_import_action">Import Font (.ttf / .otf)</string>
     <string name="font_import_success_single">Imported %1$s</string>
-    <string name="font_import_success_multi">Imported %1$d fonts</string>
+    <plurals name="font_import_success_multi">
+        <item quantity="one">Imported %1$d font</item>
+        <item quantity="other">Imported %1$d fonts</item>
+    </plurals>
     <string name="font_import_error_generic">Failed to import font</string>
     <string name="font_delete_action">Remove font</string>
     <string name="font_deleted_msg">Removed %1$s</string>
@@ -320,7 +319,6 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_developed_by">Developed by @%1$s</string>
-    <string name="settings_github">GitHub Repository</string>
     <string name="settings_open_source_licenses">Open Source Licenses</string>
     <string name="settings_licenses_subtitle">ML models, bundled fonts, and third-party libraries</string>
     <string name="settings_licenses_tab_notices">Notices</string>
@@ -328,13 +326,12 @@
 
     <!-- Batch Translation Screen -->
     <string name="batch_title">Batch Translate</string>
-    <string name="batch_hero_title">Translate Chapter</string>
-    <string name="batch_hero_subtitle">Select multiple manga pages and translate sequentially</string>
-    <string name="batch_page_count">%1$d pages selected</string>
     <string name="batch_sort_filename">Auto-Sort by Name</string>
     <string name="batch_add_pages">Add Pages</string>
-    <string name="batch_start_btn">Start Batch (%1$d Pages)</string>
-    <string name="batch_processing_progress">Processing %1$d of %2$d pages (%3$d%%)</string>
+    <plurals name="batch_start_btn">
+        <item quantity="one">Start Batch (%1$d Page)</item>
+        <item quantity="other">Start Batch (%1$d Pages)</item>
+    </plurals>
     <string name="batch_empty_title">No Pages Selected</string>
     <string name="batch_empty_subtitle">Choose a folder or pick images from your gallery.</string>
     <string name="batch_select_pages">Select Manga Pages</string>
@@ -342,28 +339,30 @@
     <string name="batch_source_folder_title">Folder</string>
     <string name="batch_source_gallery_title">Gallery</string>
     <string name="batch_source_folder_fallback_name">Folder</string>
-    <string name="batch_scanning_folder">Scanning folder...</string>
-    <string name="batch_folder_added_msg">Added %1$d pages from "%2$s"</string>
+    <string name="batch_scanning_folder">Scanning folder…</string>
+    <plurals name="batch_folder_added_msg">
+        <item quantity="one">Added %1$d page from "%2$s"</item>
+        <item quantity="other">Added %1$d pages from "%2$s"</item>
+    </plurals>
     <string name="batch_folder_empty_msg">No supported images found inside the selected folder</string>
     <string name="batch_folder_duplicates_msg">All images in that folder are already queued</string>
     <string name="batch_folder_failed_msg">Failed to read the selected folder</string>
     <string name="batch_status_queued">Queued</string>
     <string name="batch_status_done">Done</string>
     <string name="batch_status_failed">Failed</string>
-    <string name="batch_read_chapter">Read Chapter (%1$d Pages)</string>
+    <plurals name="batch_read_chapter">
+        <item quantity="one">Read Chapter (%1$d Page)</item>
+        <item quantity="other">Read Chapter (%1$d Pages)</item>
+    </plurals>
     <string name="batch_preview_done">Preview (%1$d)</string>
     <string name="batch_new_batch">New Batch</string>
     <string name="batch_retry_failed">Retry Failed (%1$d)</string>
     <string name="batch_clear_dialog_title">Clear Batch</string>
     <string name="batch_clear_dialog_msg">Are you sure you want to clear all pages in the current batch\?</string>
-    <string name="batch_status_in_progress">Translating Chapter...</string>
+    <string name="batch_status_in_progress">Translating Chapter…</string>
     <string name="batch_status_error">Batch Completed with Errors</string>
     <string name="batch_status_all_done">Chapter Translation Completed!</string>
-    <string name="batch_stage_detecting">Detecting text bubbles...</string>
-    <string name="batch_stage_completed">Completed</string>
-    <string name="batch_stage_typeset_updated">Layout updated</string>
     <string name="album_name_label">Chapter Name</string>
-    <string name="album_rename_title">Set Chapter Name</string>
     <string name="album_rename_edit">Edit Chapter Name</string>
     <string name="album_rename_hint">Enter chapter name (e.g. Chapter 1)</string>
     <string name="gallery_menu_rename_album">Rename Chapter</string>
@@ -375,7 +374,10 @@
     <string name="notification_batch_progress">Page %1$d of %2$d (%3$d%%)</string>
     <string name="notification_batch_progress_with_stage">Page %1$d of %2$d (%3$d%%) • %4$s</string>
     <string name="notification_batch_complete_title">Chapter Translation Completed</string>
-    <string name="notification_batch_complete_msg">%1$d of %2$d pages successfully translated</string>
+    <plurals name="notification_batch_complete_msg">
+        <item quantity="one">%1$d of %2$d page successfully translated</item>
+        <item quantity="other">%1$d of %2$d pages successfully translated</item>
+    </plurals>
 
     <!-- Typeset Style Actions & Presets -->
     <string name="typeset_tool_presets_short">Presets</string>
@@ -388,7 +390,10 @@
     <string name="typeset_style_saved_default">Saved as global default typography</string>
     <string name="typeset_paint_title">Painting from #%1$d</string>
     <string name="typeset_paint_hint">Tap other bubbles to copy selected style</string>
-    <string name="typeset_paint_applied_count">Applied to %1$d bubble(s)</string>
+    <plurals name="typeset_paint_applied_count">
+        <item quantity="one">Applied to %1$d bubble</item>
+        <item quantity="other">Applied to %1$d bubbles</item>
+    </plurals>
     <string name="typeset_opt_outline_size">Outline size</string>
     <string name="typeset_opt_outline_toggle">Outline on/off</string>
     <string name="typeset_opt_line_spacing">Line spacing</string>
@@ -405,8 +410,14 @@
     <string name="typeset_apply_scope_same_font">Same font (%1$d)</string>
     <string name="typeset_apply_scope_horizontal">Horizontal (%1$d)</string>
     <string name="typeset_apply_attrs_label">Properties to copy</string>
-    <string name="typeset_apply_confirm_btn">Apply to %1$d bubble(s)</string>
-    <string name="typeset_apply_done_snackbar">Applied style to %1$d bubble(s)</string>
+    <plurals name="typeset_apply_confirm_btn">
+        <item quantity="one">Apply to %1$d bubble</item>
+        <item quantity="other">Apply to %1$d bubbles</item>
+    </plurals>
+    <plurals name="typeset_apply_done_snackbar">
+        <item quantity="one">Applied style to %1$d bubble</item>
+        <item quantity="other">Applied style to %1$d bubbles</item>
+    </plurals>
     <string name="typeset_action_undo">Undo</string>
     <string name="typeset_presets_title">Style presets</string>
     <string name="typeset_presets_save_current">Save current</string>
@@ -416,7 +427,6 @@
     <string name="typeset_preset_applied_snackbar">Applied preset "%1$s"</string>
     <string name="typeset_preset_saved_snackbar">Saved preset "%1$s"</string>
     <string name="typeset_preset_updated_snackbar">Updated preset "%1$s"</string>
-    <string name="typeset_preset_delete_desc">Delete preset</string>
     <string name="typeset_preset_more_desc">Preset options</string>
     <string name="typeset_preset_action_edit">Edit preset…</string>
     <string name="typeset_preset_action_update_from_bubble">Update from bubble</string>

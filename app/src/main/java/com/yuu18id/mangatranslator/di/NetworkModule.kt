@@ -9,12 +9,43 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import javax.inject.Qualifier
 import javax.inject.Singleton
 import java.util.concurrent.TimeUnit
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ImageHttpClient
 
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+
+    private fun buildLoggingInterceptor(): HttpLoggingInterceptor =
+        HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+            redactHeader("Authorization")
+            redactHeader("x-api-key")
+            redactHeader("x-goog-api-key")
+            redactHeader("X-Naver-Client-Secret")
+        }
+
+    // Enforce HTTPS for all public internet traffic while permitting cleartext HTTP
+    // strictly for local self-hosted models (Ollama, LM Studio on localhost / LAN IPs).
+    // Registered as both an application and network interceptor so redirects cannot downgrade
+    // public HTTPS requests to cleartext HTTP or SSRF into private/localhost targets.
+    private val cleartextSecurityInterceptor = okhttp3.Interceptor { chain ->
+        val currentUrl = chain.request().url
+        val initialUrl = chain.call().request().url
+        validateRequestOrRedirect(initialUrl, currentUrl)?.let { reason ->
+            throw java.io.IOException(reason)
+        }
+        chain.proceed(chain.request())
+    }
 
     @Provides
     @Singleton
@@ -29,30 +60,7 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BODY
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
-            redactHeader("Authorization")
-            redactHeader("x-api-key")
-            redactHeader("x-goog-api-key")
-            redactHeader("X-Naver-Client-Secret")
-        }
-
-        // Enforce HTTPS for all public internet traffic while permitting cleartext HTTP
-        // strictly for local self-hosted models (Ollama, LM Studio on localhost / LAN IPs).
-        // Registered as both an application and network interceptor so redirects cannot downgrade
-        // public HTTPS requests to cleartext HTTP or SSRF into private/localhost targets.
-        val cleartextSecurityInterceptor = okhttp3.Interceptor { chain ->
-            val currentUrl = chain.request().url
-            val initialUrl = chain.call().request().url
-            validateRequestOrRedirect(initialUrl, currentUrl)?.let { reason ->
-                throw java.io.IOException(reason)
-            }
-            chain.proceed(chain.request())
-        }
+        val loggingInterceptor = buildLoggingInterceptor()
 
         // Intelligent retry with exponential backoff for HTTP 429 (Too Many Requests),
         // 503 (Service Unavailable), and 504 (Gateway Timeout).
@@ -105,6 +113,26 @@ object NetworkModule {
             .addInterceptor(rateLimitRetryInterceptor)
             .addNetworkInterceptor(cleartextSecurityInterceptor)
             .addInterceptor(loggingInterceptor)
+            .build()
+    }
+
+    /**
+     * Lightweight HTTP client for Coil image loading with short timeouts and without
+     * blocking LLM rate-limit sleep interceptors.
+     */
+    @Provides
+    @Singleton
+    @ImageHttpClient
+    fun provideImageOkHttpClient(apiClient: OkHttpClient): OkHttpClient {
+        return OkHttpClient.Builder()
+            .connectionPool(apiClient.connectionPool)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .addInterceptor(cleartextSecurityInterceptor)
+            .addNetworkInterceptor(cleartextSecurityInterceptor)
             .build()
     }
 

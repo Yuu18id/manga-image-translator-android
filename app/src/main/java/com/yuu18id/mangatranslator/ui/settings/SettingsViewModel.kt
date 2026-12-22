@@ -43,7 +43,8 @@ data class SettingsUiState(
     val isFetchingModels: Map<TranslatorType, Boolean> = emptyMap(),
     val fetchError: Map<TranslatorType, String?> = emptyMap(),
     val customBaseUrl: String = "http://localhost:11434/v1",
-    val importedFonts: List<ImportedFontInfo> = emptyList()
+    val importedFonts: List<ImportedFontInfo> = emptyList(),
+    val hasUnencryptedKeyWarning: Boolean = false
 ) {
     fun getKeyStatus(provider: TranslatorType): ApiKeyStatus {
         return SettingsViewModel.resolveKeyStatus(
@@ -91,6 +92,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.getApiKeyVerifications().collect { verifications ->
                 _uiState.update { it.copy(savedVerifications = verifications) }
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.hasUnencryptedApiKeys().collect { hasPlaintext ->
+                _uiState.update { it.copy(hasUnencryptedKeyWarning = hasPlaintext) }
             }
         }
         loadSettings()
@@ -266,6 +272,7 @@ class SettingsViewModel @Inject constructor(
                 val isEncrypted = settingsRepository.saveApiKey(translatorType, cleanKey)
                 if (!isEncrypted && cleanKey.isNotBlank()) {
                     android.util.Log.w("SettingsViewModel", "API key for $translatorType was saved unencrypted due to KeyStore hardware unavailability")
+                    _uiState.update { it.copy(hasUnencryptedKeyWarning = true) }
                 }
                 settingsRepository.saveApiKeyVerification(translatorType, null)
             }
@@ -344,6 +351,7 @@ class SettingsViewModel @Inject constructor(
             val isEncrypted = settingsRepository.saveApiKey(provider, effectiveKey)
             if (!isEncrypted && effectiveKey.isNotBlank()) {
                 android.util.Log.w("SettingsViewModel", "API key for $provider was saved unencrypted due to KeyStore hardware unavailability")
+                _uiState.update { it.copy(hasUnencryptedKeyWarning = true) }
             }
             if (provider == TranslatorType.CUSTOM) {
                 settingsRepository.saveCustomBaseUrl(effectiveBaseUrl)

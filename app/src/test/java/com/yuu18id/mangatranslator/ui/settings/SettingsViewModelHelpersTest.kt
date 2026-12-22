@@ -1,12 +1,15 @@
 package com.yuu18id.mangatranslator.ui.settings
 
+import com.yuu18id.mangatranslator.data.local.SettingsDataStore
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
 import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationHelper
 import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsViewModelHelpersTest {
@@ -138,5 +141,11 @@ class SettingsViewModelHelpersTest {
                 fetchedModels = listOf(AiModelInfo(id = "gemini-2.5-flash"))
             )
         )
+    }
+
+    @Test
+    fun containsUnencryptedApiKey_detectsFallbackPlaintextWhileIgnoringEncryptedAndBlank() {
+        assertFalse(SettingsDataStore.containsUnencryptedApiKey(listOf(null, "", "   ", "enc:v1:abc123==")))
+        assertTrue(SettingsDataStore.containsUnencryptedApiKey(listOf("enc:v1:abc123==", "sk-plaintext-fallback")))
     }
 }

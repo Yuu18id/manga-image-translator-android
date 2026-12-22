@@ -1,39 +1,30 @@
 package com.yuu18id.mangatranslator.ui.reader
 
-import android.content.IntentSender
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
-import com.yuu18id.mangatranslator.data.storage.MediaExportOutcome
+import com.yuu18id.mangatranslator.data.storage.MediaExportCoordinator
+import com.yuu18id.mangatranslator.data.storage.MediaExportEvent
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-
-sealed interface ReaderExportEvent {
-    data class Success(val count: Int) : ReaderExportEvent
-    data class NeedsWriteConsent(val intentSender: IntentSender) : ReaderExportEvent
-    data object ConsentDenied : ReaderExportEvent
-    data object ReadPermissionRequired : ReaderExportEvent
-    data object OverwriteBlockedByProtectedFile : ReaderExportEvent
-    data class Error(val message: String) : ReaderExportEvent
-}
 
 @Immutable
 data class ReaderUiState(
@@ -50,15 +41,19 @@ data class ReaderUiState(
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val historyRepository: HistoryRepository,
-    private val mediaExporter: MediaExporter
+    mediaExporter: MediaExporter
 ) : ViewModel() {
 
-    private val _exportEvents = MutableSharedFlow<ReaderExportEvent>()
-    val exportEvents: SharedFlow<ReaderExportEvent> = _exportEvents.asSharedFlow()
+    private val exportCoordinator = MediaExportCoordinator<String>(mediaExporter, viewModelScope)
 
-    private val _isExporting = MutableStateFlow(false)
-    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
-    private var pendingConsentRequests: List<ExportImageRequest>? = null
+    val exportEvents: SharedFlow<MediaExportEvent> = exportCoordinator.exportEvents
+    val isExporting: StateFlow<Boolean> = exportCoordinator.exportingKeys
+        .map { it.isNotEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false
+        )
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -144,7 +139,6 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun saveCurrentPage() {
-        if (_isExporting.value) return
         val state = _uiState.value
         if (state.pages.isEmpty()) return
         val currentItem = state.pages[state.currentPageIndex]
@@ -156,11 +150,10 @@ class ReaderViewModel @Inject constructor(
             val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(currentItem.timestamp))
             "MangaTranslator_$dateStr"
         }
-        executeExportRequests(listOf(ExportImageRequest(sourcePath, fileName, subFolder)))
+        exportCoordinator.startExport(setOf("reader_single_${currentItem.id}"), listOf(ExportImageRequest(sourcePath, fileName, subFolder)))
     }
 
     fun saveEntireChapter() {
-        if (_isExporting.value) return
         val state = _uiState.value
         if (state.pages.isEmpty()) return
         val firstItem = state.pages.first()
@@ -173,52 +166,11 @@ class ReaderViewModel @Inject constructor(
                 subFolder = subFolder
             )
         }
-        executeExportRequests(requests)
+        exportCoordinator.startExport(setOf("reader_chapter_$subFolder"), requests)
     }
 
     fun onWriteConsentResult(granted: Boolean) {
-        val pending = pendingConsentRequests ?: return
-        pendingConsentRequests = null
-        if (!granted) {
-            viewModelScope.launch {
-                _exportEvents.emit(ReaderExportEvent.ConsentDenied)
-            }
-            return
-        }
-        executeExportRequests(pending)
-    }
-
-    private fun executeExportRequests(requests: List<ExportImageRequest>) {
-        if (_isExporting.value || requests.isEmpty()) return
-        _isExporting.value = true
-        viewModelScope.launch {
-            try {
-                when (val outcome = mediaExporter.exportRequests(requests)) {
-                    is MediaExportOutcome.Success -> {
-                        pendingConsentRequests = null
-                        _exportEvents.emit(ReaderExportEvent.Success(outcome.exportedCount))
-                    }
-                    is MediaExportOutcome.NeedsConsent -> {
-                        pendingConsentRequests = requests
-                        _exportEvents.emit(ReaderExportEvent.NeedsWriteConsent(outcome.intentSender))
-                    }
-                    MediaExportOutcome.ReadPermissionRequired -> {
-                        pendingConsentRequests = null
-                        _exportEvents.emit(ReaderExportEvent.ReadPermissionRequired)
-                    }
-                    MediaExportOutcome.OverwriteBlockedByProtectedFile -> {
-                        pendingConsentRequests = null
-                        _exportEvents.emit(ReaderExportEvent.OverwriteBlockedByProtectedFile)
-                    }
-                    is MediaExportOutcome.Failure -> {
-                        pendingConsentRequests = null
-                        _exportEvents.emit(ReaderExportEvent.Error(outcome.message))
-                    }
-                }
-            } finally {
-                _isExporting.value = false
-            }
-        }
+        exportCoordinator.onWriteConsentResult(granted)
     }
 
     fun deleteCurrentItem(onDeleted: () -> Unit) {

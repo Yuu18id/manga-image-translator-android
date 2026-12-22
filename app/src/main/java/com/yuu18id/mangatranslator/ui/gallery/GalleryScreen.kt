@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,35 +101,11 @@ fun GalleryScreen(
         onWriteConsentResult = viewModel::onWriteConsentResult
     )
 
-    LaunchedEffect(Unit) {
-        viewModel.exportEvents.collect { event ->
-            when (event) {
-                is ExportEvent.Success -> {
-                    val msg = if (event.count == 1) {
-                        context.getString(R.string.gallery_save_success_single)
-                    } else {
-                        context.getString(R.string.gallery_save_success_multiple, event.count)
-                    }
-                    snackbarHostState.showSnackbar(msg)
-                }
-                is ExportEvent.NeedsWriteConsent -> {
-                    exportLaunchers.launchWriteConsent(event.intentSender)
-                }
-                ExportEvent.ConsentDenied -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_replace_denied))
-                }
-                ExportEvent.ReadPermissionRequired -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_read_permission_required))
-                }
-                ExportEvent.OverwriteBlockedByProtectedFile -> {
-                    snackbarHostState.showSnackbar(context.getString(R.string.gallery_save_protected_overwrite_blocked))
-                }
-                is ExportEvent.Error -> {
-                    snackbarHostState.showSnackbar(event.message)
-                }
-            }
-        }
-    }
+    CollectMediaExportEvents(
+        exportEvents = viewModel.exportEvents,
+        exportLaunchers = exportLaunchers,
+        snackbarHostState = snackbarHostState
+    )
 
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
@@ -209,7 +186,7 @@ fun GalleryScreen(
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
             icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.gallery_dialog_delete_title, selectedKeys.size)) },
+            title = { Text(pluralStringResource(R.plurals.gallery_dialog_delete_title, selectedKeys.size, selectedKeys.size)) },
             text = { Text(stringResource(R.string.gallery_dialog_delete_msg)) },
             confirmButton = {
                 Button(
@@ -238,7 +215,7 @@ fun GalleryScreen(
         AlertDialog(
             onDismissRequest = { itemToDelete = null },
             icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.gallery_dialog_delete_title, 1)) },
+            title = { Text(pluralStringResource(R.plurals.gallery_dialog_delete_title, 1, 1)) },
             text = { Text(stringResource(R.string.gallery_dialog_delete_msg)) },
             confirmButton = {
                 Button(
@@ -268,7 +245,7 @@ fun GalleryScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = stringResource(R.string.gallery_selected_count, selectedKeys.size),
+                            text = pluralStringResource(R.plurals.gallery_selected_count, selectedKeys.size, selectedKeys.size),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -647,7 +624,7 @@ internal fun HistoryAlbumBadge(
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = stringResource(R.string.gallery_album_badge, pageCount),
+                text = pluralStringResource(R.plurals.gallery_album_badge, pageCount, pageCount),
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = Color.White,
                     fontWeight = FontWeight.Medium

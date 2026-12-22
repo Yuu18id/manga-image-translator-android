@@ -11,6 +11,7 @@ import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
 import com.yuu18id.mangatranslator.data.ml.detection.OgkaluDetector
 import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
 import com.yuu18id.mangatranslator.data.ml.ocr.HayaiOcrEngine
+import com.yuu18id.mangatranslator.di.ImageHttpClient
 import dagger.hilt.android.HiltAndroidApp
 import org.opencv.android.OpenCVLoader
 import javax.inject.Inject
@@ -21,6 +22,7 @@ import okhttp3.OkHttpClient
 class MangaTranslatorApp : Application(), ImageLoaderFactory {
 
     @Inject
+    @ImageHttpClient
     lateinit var okHttpClientProvider: Provider<OkHttpClient>
 
     @Inject

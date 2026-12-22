@@ -170,7 +170,7 @@ class BatchTranslationService : Service() {
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_badge)
                 .setContentTitle(context.getString(R.string.notification_batch_complete_title))
-                .setContentText(context.getString(R.string.notification_batch_complete_msg, completed, total))
+                .setContentText(context.resources.getQuantityString(R.plurals.notification_batch_complete_msg, total, completed, total))
                 .setContentIntent(contentPendingIntent)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)

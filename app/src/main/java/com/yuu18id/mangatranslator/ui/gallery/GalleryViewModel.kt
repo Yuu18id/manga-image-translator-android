@@ -1,54 +1,33 @@
 package com.yuu18id.mangatranslator.ui.gallery
 
-import android.content.IntentSender
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
-import com.yuu18id.mangatranslator.data.storage.MediaExportOutcome
+import com.yuu18id.mangatranslator.data.storage.MediaExportCoordinator
+import com.yuu18id.mangatranslator.data.storage.MediaExportEvent
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-sealed interface ExportEvent {
-    data class Success(val count: Int) : ExportEvent
-    data class NeedsWriteConsent(val intentSender: IntentSender) : ExportEvent
-    data object ConsentDenied : ExportEvent
-    data object ReadPermissionRequired : ExportEvent
-    data object OverwriteBlockedByProtectedFile : ExportEvent
-    data class Error(val message: String) : ExportEvent
-}
-
-private data class PendingGalleryExport(
-    val keys: Set<String>,
-    val requests: List<ExportImageRequest>
-)
-
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
-    private val mediaExporter: MediaExporter
+    mediaExporter: MediaExporter
 ) : ViewModel() {
 
-    private val _exportEvents = MutableSharedFlow<ExportEvent>()
-    val exportEvents: SharedFlow<ExportEvent> = _exportEvents.asSharedFlow()
+    private val exportCoordinator = MediaExportCoordinator<String>(mediaExporter, viewModelScope)
 
-    private val _exportingKeys = MutableStateFlow<Set<String>>(emptySet())
-    val exportingKeys: StateFlow<Set<String>> = _exportingKeys.asStateFlow()
-
-    private var pendingConsentExport: PendingGalleryExport? = null
+    val exportEvents: SharedFlow<MediaExportEvent> = exportCoordinator.exportEvents
+    val exportingKeys: StateFlow<Set<String>> = exportCoordinator.exportingKeys
 
     val galleryItems: StateFlow<List<TranslationHistoryGroup>> = historyRepository.getAllTranslations()
         .map { items ->
@@ -62,19 +41,15 @@ class GalleryViewModel @Inject constructor(
 
     fun saveSingleItem(item: TranslationHistoryItem) {
         val key = "single_${item.id}"
-        if (_exportingKeys.value.contains(key)) return
-        executeExportRequests(setOf(key), listOf(buildSingleExportRequest(item)))
+        exportCoordinator.startExport(setOf(key), listOf(buildSingleExportRequest(item)))
     }
 
     fun saveAlbum(album: TranslationHistoryGroup.Album) {
-        val key = album.key
-        if (_exportingKeys.value.contains(key)) return
-        executeExportRequests(setOf(key), buildAlbumExportRequests(album))
+        exportCoordinator.startExport(setOf(album.key), buildAlbumExportRequests(album))
     }
 
     fun saveSelectedItems(selectedKeys: Set<String>) {
         if (selectedKeys.isEmpty()) return
-        if (_exportingKeys.value.any { it in selectedKeys }) return
         val currentItems = galleryItems.value.filter { it.key in selectedKeys }
         val requests = currentItems.flatMap { uiItem ->
             when (uiItem) {
@@ -82,53 +57,11 @@ class GalleryViewModel @Inject constructor(
                 is TranslationHistoryGroup.Album -> buildAlbumExportRequests(uiItem)
             }
         }
-        if (requests.isEmpty()) return
-        executeExportRequests(selectedKeys, requests)
+        exportCoordinator.startExport(selectedKeys, requests)
     }
 
     fun onWriteConsentResult(granted: Boolean) {
-        val pending = pendingConsentExport ?: return
-        pendingConsentExport = null
-        if (!granted) {
-            viewModelScope.launch {
-                _exportEvents.emit(ExportEvent.ConsentDenied)
-            }
-            return
-        }
-        executeExportRequests(pending.keys, pending.requests)
-    }
-
-    private fun executeExportRequests(keys: Set<String>, requests: List<ExportImageRequest>) {
-        if (_exportingKeys.value.any { it in keys }) return
-        _exportingKeys.value = _exportingKeys.value + keys
-        viewModelScope.launch {
-            try {
-                when (val outcome = mediaExporter.exportRequests(requests)) {
-                    is MediaExportOutcome.Success -> {
-                        pendingConsentExport = null
-                        _exportEvents.emit(ExportEvent.Success(outcome.exportedCount))
-                    }
-                    is MediaExportOutcome.NeedsConsent -> {
-                        pendingConsentExport = PendingGalleryExport(keys, requests)
-                        _exportEvents.emit(ExportEvent.NeedsWriteConsent(outcome.intentSender))
-                    }
-                    MediaExportOutcome.ReadPermissionRequired -> {
-                        pendingConsentExport = null
-                        _exportEvents.emit(ExportEvent.ReadPermissionRequired)
-                    }
-                    MediaExportOutcome.OverwriteBlockedByProtectedFile -> {
-                        pendingConsentExport = null
-                        _exportEvents.emit(ExportEvent.OverwriteBlockedByProtectedFile)
-                    }
-                    is MediaExportOutcome.Failure -> {
-                        pendingConsentExport = null
-                        _exportEvents.emit(ExportEvent.Error(outcome.message))
-                    }
-                }
-            } finally {
-                _exportingKeys.value = _exportingKeys.value - keys
-            }
-        }
+        exportCoordinator.onWriteConsentResult(granted)
     }
 
     private fun buildSingleExportRequest(item: TranslationHistoryItem): ExportImageRequest {

@@ -23,6 +23,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
+import com.yuu18id.mangatranslator.ui.theme.EditorCanvasBackground
+import com.yuu18id.mangatranslator.ui.theme.EditorHandleActiveOrange
+import com.yuu18id.mangatranslator.ui.theme.EditorHandleGlyphDarkOrange
+import com.yuu18id.mangatranslator.ui.theme.EditorHandleIdleCyan
+import com.yuu18id.mangatranslator.ui.theme.EditorHandleOrange
+import com.yuu18id.mangatranslator.ui.theme.EditorHandleRotateAmber
+import com.yuu18id.mangatranslator.ui.theme.EditorNewBoxGreen
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -99,7 +106,7 @@ fun DetectionEditorCanvas(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Color(0xFF181818))
+            .background(EditorCanvasBackground)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -424,11 +431,11 @@ fun DetectionEditorCanvas(
                 boxPath.close()
 
                 // Fill color
-                val fillColor = if (isSelected) Color(0x55FF9800) else Color(0x3300E5FF)
+                val fillColor = if (isSelected) EditorHandleOrange.copy(alpha = 0.33f) else EditorHandleIdleCyan.copy(alpha = 0.2f)
                 drawPath(boxPath, color = fillColor)
 
                 // Outline stroke
-                val strokeColor = if (isSelected) Color(0xFFFF9800) else Color(0xFF00E5FF)
+                val strokeColor = if (isSelected) EditorHandleOrange else EditorHandleIdleCyan
                 drawPath(boxPath, color = strokeColor, style = if (isSelected) selectedStrokeStyle else normalStrokeStyle)
 
                 // Corner & rotation control handles for selected box
@@ -447,7 +454,7 @@ fun DetectionEditorCanvas(
                             center = screenPt
                         )
                         drawCircle(
-                            color = Color(0xFFFF6D00),
+                            color = EditorHandleActiveOrange,
                             radius = handleRadius,
                             center = screenPt,
                             style = cornerStrokeStyle
@@ -469,7 +476,7 @@ fun DetectionEditorCanvas(
                         strokeWidth = 4.dp.toPx()
                     )
                     drawLine(
-                        color = if (isRotatingThis) Color(0xFFFFAB00) else Color(0xFFFF9800),
+                        color = if (isRotatingThis) EditorHandleRotateAmber else EditorHandleOrange,
                         start = topMidScreen,
                         end = rotHandleScreen,
                         strokeWidth = 2.dp.toPx()
@@ -482,12 +489,12 @@ fun DetectionEditorCanvas(
                         center = rotHandleScreen
                     )
                     drawCircle(
-                        color = if (isRotatingThis) Color(0xFFFF6D00) else Color.White,
+                        color = if (isRotatingThis) EditorHandleActiveOrange else Color.White,
                         radius = knobRadius,
                         center = rotHandleScreen
                     )
                     drawCircle(
-                        color = Color(0xFFFF6D00),
+                        color = EditorHandleActiveOrange,
                         radius = knobRadius,
                         center = rotHandleScreen,
                         style = cornerStrokeStyle
@@ -495,7 +502,7 @@ fun DetectionEditorCanvas(
 
                     // Circular rotate glyph inside knob
                     val glyphRadius = 5.5.dp.toPx()
-                    val glyphColor = if (isRotatingThis) Color.White else Color(0xFFE65100)
+                    val glyphColor = if (isRotatingThis) Color.White else EditorHandleGlyphDarkOrange
                     drawArc(
                         color = glyphColor,
                         startAngle = -55f,
@@ -519,12 +526,12 @@ fun DetectionEditorCanvas(
                         val centerImg = box.center()
                         val centerScreen = imageToScreen(centerImg.x, centerImg.y)
                         drawCircle(
-                            color = Color(0xFFFF6D00),
+                            color = EditorHandleActiveOrange,
                             radius = 4.dp.toPx(),
                             center = centerScreen
                         )
                         drawLine(
-                            color = Color(0x99FFAB00),
+                            color = EditorHandleRotateAmber.copy(alpha = 0.6f),
                             start = centerScreen,
                             end = topMidScreen,
                             strokeWidth = 1.5.dp.toPx(),
@@ -575,12 +582,12 @@ fun DetectionEditorCanvas(
                 val rectH = max(s1.y, s2.y) - rectTop
 
                 drawRect(
-                    color = Color(0x444CAF50),
+                    color = EditorNewBoxGreen.copy(alpha = 0.27f),
                     topLeft = Offset(rectLeft, rectTop),
                     size = Size(rectW, rectH)
                 )
                 drawRect(
-                    color = Color(0xFF4CAF50),
+                    color = EditorNewBoxGreen,
                     topLeft = Offset(rectLeft, rectTop),
                     size = Size(rectW, rectH),
                     style = newBoxStrokeStyle

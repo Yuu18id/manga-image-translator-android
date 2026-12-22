@@ -273,4 +273,35 @@ class NetworkModuleTest {
             // Expected streaming size guard
         }
     }
+
+    @Test
+    fun testImageHttpClientIsolatesCoilFromRateLimitSleepAndLongLlmTimeouts() {
+        val apiClient = NetworkModule.provideOkHttpClient()
+        val imageClient = NetworkModule.provideImageOkHttpClient(apiClient)
+
+        assertEquals(apiClient.connectionPool, imageClient.connectionPool)
+        assertTrue(imageClient.connectTimeoutMillis < apiClient.connectTimeoutMillis)
+        assertTrue(imageClient.readTimeoutMillis < apiClient.readTimeoutMillis)
+        assertTrue(imageClient.callTimeoutMillis < apiClient.callTimeoutMillis)
+
+        var callCount = 0
+        val testImageClient = imageClient.newBuilder()
+            .addInterceptor { chain ->
+                callCount++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Too Many Requests")
+                    .body("rate limited".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val response = testImageClient.newCall(
+            Request.Builder().url("https://example.com/page.png").build()
+        ).execute()
+        assertEquals(429, response.code)
+        assertEquals("Image client must not sleep/retry via LLM rateLimitRetryInterceptor", 1, callCount)
+    }
 }

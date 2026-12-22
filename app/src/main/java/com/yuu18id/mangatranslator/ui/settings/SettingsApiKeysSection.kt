@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -38,6 +39,8 @@ import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
 import com.yuu18id.mangatranslator.domain.model.ApiKeyStatus
 import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
+import com.yuu18id.mangatranslator.ui.theme.StatusWarningAmber
 import kotlinx.coroutines.delay
 
 @Composable
@@ -69,6 +72,32 @@ fun ApiKeysSettingsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
+
+            if (uiState.hasUnencryptedKeyWarning) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_key_unencrypted_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
 
             // Providers list
             val providers = remember {
@@ -197,8 +226,8 @@ fun ProviderApiKeyCard(
         }
     }
 
-    val successGreen = Color(0xFF2E7D32)
-    val pendingAmber = Color(0xFFED6C02)
+    val successGreen = StatusSuccessGreen
+    val pendingAmber = StatusWarningAmber
     val isPapagoSaved = providerType == TranslatorType.PAPAGO &&
         localKey.isNotBlank() &&
         keyStatus.state != ApiKeyVerificationState.INVALID
@@ -409,7 +438,7 @@ fun ProviderApiKeyCard(
                                         Icons.Default.CheckCircle,
                                         successGreen,
                                         if (providerType.isLlm && availableModels.isNotEmpty()) {
-                                            "${stringResource(R.string.settings_key_verified)} • ${stringResource(R.string.settings_model_count_chip, availableModels.size)}"
+                                            "${stringResource(R.string.settings_key_verified)} • ${pluralStringResource(R.plurals.settings_model_count_chip, availableModels.size, availableModels.size)}"
                                         } else {
                                             stringResource(R.string.settings_key_verified)
                                         }

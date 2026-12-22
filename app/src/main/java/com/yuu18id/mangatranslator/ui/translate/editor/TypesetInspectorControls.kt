@@ -95,7 +95,7 @@ internal fun FontFamilyDropdown(
                             val msg = if (imported.size == 1) {
                                 context.getString(R.string.font_import_success_single, imported.first().displayName)
                             } else {
-                                context.getString(R.string.font_import_success_multi, imported.size)
+                                context.resources.getQuantityString(R.plurals.font_import_success_multi, imported.size, imported.size)
                             }
                             onFontImportFeedback(msg)
                         }

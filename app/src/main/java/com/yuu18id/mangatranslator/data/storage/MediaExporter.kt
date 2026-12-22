@@ -45,10 +45,14 @@ sealed interface MediaExportOutcome {
 private class DuplicateFileRenameException(fileName: String) :
     IllegalStateException("Existing file blocked overwrite without permission: $fileName")
 
+interface MediaExportGateway {
+    suspend fun exportRequests(requests: List<ExportImageRequest>): MediaExportOutcome
+}
+
 @Singleton
 class MediaExporter @Inject constructor(
     @ApplicationContext private val context: Context
-) {
+) : MediaExportGateway {
 
     internal data class MediaStoreImageRecord(
         val id: Long,
@@ -79,7 +83,7 @@ class MediaExporter @Inject constructor(
             get() = normalizePathKey(relativeSubPath, sanitizedFileName)
     }
 
-    suspend fun exportRequests(requests: List<ExportImageRequest>): MediaExportOutcome = withContext(Dispatchers.IO) {
+    override suspend fun exportRequests(requests: List<ExportImageRequest>): MediaExportOutcome = withContext(Dispatchers.IO) {
         if (requests.isEmpty()) {
             return@withContext MediaExportOutcome.Failure("No images to export")
         }
@@ -550,6 +554,19 @@ class MediaExporter @Inject constructor(
         private const val MEDIA_TYPE_IMAGE_COMPAT = 1
 
         @android.annotation.SuppressLint("InlinedApi")
+        fun requiredExportPermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> {
+            return when {
+                sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                )
+                sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+                sdkInt >= Build.VERSION_CODES.Q -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                else -> arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+
+        @android.annotation.SuppressLint("InlinedApi")
         fun requiredExportPermission(sdkInt: Int = Build.VERSION.SDK_INT): String {
             return when {
                 sdkInt >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_IMAGES
@@ -558,12 +575,23 @@ class MediaExporter @Inject constructor(
             }
         }
 
+        @android.annotation.SuppressLint("InlinedApi")
         fun hasReadPermissionForExport(
             context: Context,
             sdkInt: Int = Build.VERSION.SDK_INT
         ): Boolean {
-            val permission = requiredExportPermission(sdkInt)
-            return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+            val primaryGranted = ContextCompat.checkSelfPermission(
+                context,
+                requiredExportPermission(sdkInt)
+            ) == PackageManager.PERMISSION_GRANTED
+            if (primaryGranted) return true
+            if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+            return false
         }
 
         internal fun normalizeRelativePath(subFolder: String?): String {

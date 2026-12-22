@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +101,7 @@ fun CustomFontsSettingsSection(
                         feedbackMessage = if (imported.size == 1) {
                             context.getString(R.string.font_import_success_single, imported.first().displayName)
                         } else {
-                            context.getString(R.string.font_import_success_multi, imported.size)
+                            context.resources.getQuantityString(R.plurals.font_import_success_multi, imported.size, imported.size)
                         }
                     }
                     .onFailure { err ->
@@ -254,7 +255,7 @@ fun CustomFontsSettingsSection(
             val manageSummary = when (importedCount) {
                 0 -> stringResource(R.string.settings_fonts_manage_empty)
                 1 -> stringResource(R.string.settings_fonts_manage_count_one)
-                else -> stringResource(R.string.settings_fonts_manage_count_many, importedCount)
+                else -> pluralStringResource(R.plurals.settings_fonts_manage_count_many, importedCount, importedCount)
             }
 
             Row(

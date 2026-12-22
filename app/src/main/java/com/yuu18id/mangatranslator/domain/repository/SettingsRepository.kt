@@ -14,6 +14,7 @@ interface SettingsRepository {
     
     fun getApiKey(translatorType: TranslatorType): Flow<String>
     suspend fun saveApiKey(translatorType: TranslatorType, key: String): Boolean
+    fun hasUnencryptedApiKeys(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
 
     fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>>
     suspend fun saveApiKeyVerification(
