@@ -68,6 +68,7 @@
     <string name="typeset_unsaved_pending_strokes_note">注意：適用されていないインペイントのストロークは保存されません。</string>
     <string name="typeset_discard_changes_btn">破棄</string>
     <string name="translate_cancelled">キャンセルされました</string>
+    <string name="translate_error_out_of_memory">画像を読み込むためのメモリが不足しています。解像度の低い画像をお試しください。</string>
     <string name="translate_stage_detection">テキストを検出中…</string>
     <string name="translate_stage_ocr">文字認識中 (OCR)…</string>
     <string name="translate_stage_translation">テキストを翻訳中…</string>

@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.data.ml.TextDetector
@@ -313,6 +314,7 @@ class OgkaluDetector @Inject constructor(
         if (tiles.isEmpty()) {
             return@withContext TextDetector.DetectionResult(emptyList())
         }
+        OpenCvInitializer.ensureLoaded()
 
         val env = modelManager.ortEnvironment
         val allRawDetections = mutableListOf<RawBoxDetection>()

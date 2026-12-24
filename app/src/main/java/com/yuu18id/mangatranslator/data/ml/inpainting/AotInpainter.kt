@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
@@ -215,6 +216,7 @@ class AotInpainter @Inject constructor(
         if (origW <= 0 || origH <= 0) {
             return@withContext image.copy(Bitmap.Config.ARGB_8888, false)
         }
+        OpenCvInitializer.ensureLoaded()
 
         val maskMat = Mat()
         val maskGray = Mat()
@@ -254,6 +256,7 @@ class AotInpainter @Inject constructor(
         if (origW <= 0 || origH <= 0 || binaryMask.empty()) {
             return@withContext image.copy(Bitmap.Config.ARGB_8888, false)
         }
+        OpenCvInitializer.ensureLoaded()
         if (binaryMask.cols() != origW || binaryMask.rows() != origH) {
             val resizedMask = Mat()
             try {

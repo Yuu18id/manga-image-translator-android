@@ -1,10 +1,14 @@
 package com.yuu18id.mangatranslator.ui.batch
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -84,6 +88,23 @@ fun BatchScreen(
     ) { treeUri: Uri? ->
         if (treeUri != null) {
             viewModel.addFolder(treeUri)
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Proceed with foreground batch translation regardless of notification grant outcome.
+        viewModel.startBatchTranslation()
+    }
+
+    val startBatchWithNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.startBatchTranslation()
         }
     }
 
@@ -214,9 +235,9 @@ fun BatchScreen(
                         totalCount = uiState.pages.size,
                         completedCount = uiState.completedCount,
                         failedCount = uiState.failedCount,
-                        onStartBatch = viewModel::startBatchTranslation,
+                        onStartBatch = startBatchWithNotificationPermission,
                         onCancel = viewModel::cancelBatchTranslation,
-                        onRetryFailed = viewModel::startBatchTranslation,
+                        onRetryFailed = startBatchWithNotificationPermission,
                         onReadChapter = { openReader(0) },
                         onNewBatch = viewModel::clearAll
                     )

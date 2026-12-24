@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.mask
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.Log
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import kotlinx.coroutines.currentCoroutineContext
@@ -127,6 +128,7 @@ class MaskRefinement @Inject constructor(
         if (textlines.isEmpty() || imgW <= 0 || imgH <= 0) {
             return null
         }
+        OpenCvInitializer.ensureLoaded()
 
         val refinedMat = Mat.zeros(imgH, imgW, CvType.CV_8UC1)
         var srcGray: Mat? = null

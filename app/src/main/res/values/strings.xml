@@ -68,6 +68,7 @@
     <string name="typeset_unsaved_pending_strokes_note">Note: Unapplied inpaint brush strokes will be discarded unless you apply them first.</string>
     <string name="typeset_discard_changes_btn">Discard</string>
     <string name="translate_cancelled">Cancelled</string>
+    <string name="translate_error_out_of_memory">Not enough memory to load this image. Please try an image with lower resolution.</string>
     <string name="translate_stage_detection">Detecting text bubbles…</string>
     <string name="translate_stage_ocr">Reading text (OCR)…</string>
     <string name="translate_stage_translation">Translating text…</string>

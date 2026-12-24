@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
 import com.yuu18id.mangatranslator.domain.model.PipelineState
@@ -172,7 +173,7 @@ class TranslateViewModel @Inject constructor(
                 if (t is CancellationException) throw t
                 if (t is OutOfMemoryError) {
                     System.gc()
-                    _uiState.update { it.copy(error = "Memori tidak mencukupi untuk memuat gambar (Out of Memory). Gunakan gambar dengan resolusi lebih kecil.") }
+                    _uiState.update { it.copy(error = context.getString(R.string.translate_error_out_of_memory)) }
                 } else {
                     _uiState.update { it.copy(error = "Failed to load image: ${t.message ?: "Unknown error"}") }
                 }

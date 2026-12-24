@@ -69,6 +69,7 @@
     <string name="typeset_unsaved_pending_strokes_note">注意：尚未套用的修補筆刷筆跡若未先套用，將會一併捨棄。</string>
     <string name="typeset_discard_changes_btn">捨棄</string>
     <string name="translate_cancelled">已取消</string>
+    <string name="translate_error_out_of_memory">記憶體不足，無法載入此圖片。請嘗試使用較低解析度的圖片。</string>
     <string name="translate_stage_detection">正在偵測文字氣泡…</string>
     <string name="translate_stage_ocr">正在辨識文字 (OCR)…</string>
     <string name="translate_stage_translation">正在翻譯文字…</string>

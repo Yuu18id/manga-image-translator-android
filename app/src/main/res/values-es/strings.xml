@@ -69,6 +69,7 @@
     <string name="typeset_unsaved_pending_strokes_note">Nota: los trazos de pincel de retoque sin aplicar se perderán si no los aplicas primero.</string>
     <string name="typeset_discard_changes_btn">Descartar</string>
     <string name="translate_cancelled">Cancelado</string>
+    <string name="translate_error_out_of_memory">No hay suficiente memoria para cargar esta imagen. Intenta usar una imagen con menor resolución.</string>
     <string name="translate_stage_detection">Detectando globos de texto…</string>
     <string name="translate_stage_ocr">Leyendo texto (OCR)…</string>
     <string name="translate_stage_translation">Traduciendo texto…</string>

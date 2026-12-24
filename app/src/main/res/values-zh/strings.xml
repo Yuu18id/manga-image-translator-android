@@ -68,6 +68,7 @@
     <string name="typeset_unsaved_pending_strokes_note">注意：尚未应用的修复笔触不会被保存。</string>
     <string name="typeset_discard_changes_btn">丢弃</string>
     <string name="translate_cancelled">已取消</string>
+    <string name="translate_error_out_of_memory">内存不足，无法加载此图片。请尝试使用较低分辨率的图片。</string>
     <string name="translate_stage_detection">正在检测文本气泡…</string>
     <string name="translate_stage_ocr">正在识别文本 (OCR)…</string>
     <string name="translate_stage_translation">正在翻译文本…</string>

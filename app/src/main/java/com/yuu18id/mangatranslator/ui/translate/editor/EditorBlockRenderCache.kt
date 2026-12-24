@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.Choreographer
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTouchUpHelper
 import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.FontManager
@@ -234,8 +235,12 @@ internal class CachedBlockRenderEntry(
             tileOutlineWidthRatio == block.effectiveOutlineWidthRatio(defaultRenderConfig)
     }
 
-    fun clearTile(): Int {
+    fun clearTile(retiredSink: MutableList<Bitmap>? = null): Int {
         val freed = tileBytes
+        val oldBmp = tileBitmap
+        if (oldBmp != null && !oldBmp.isRecycled) {
+            retiredSink?.add(oldBmp)
+        }
         tileBitmap = null
         tileBytes = 0
         tileScale = 0f
@@ -247,15 +252,42 @@ internal class CachedBlockRenderEntry(
     }
 }
 
+internal fun recycleBitmapsAfterTwoFrames(bitmaps: List<Bitmap>) {
+    if (bitmaps.isEmpty()) return
+    val doRecycle = {
+        for (bmp in bitmaps) {
+            if (!bmp.isRecycled) {
+                runCatching { bmp.recycle() }
+            }
+        }
+    }
+    runCatching {
+        val choreographer = Choreographer.getInstance()
+        choreographer.postFrameCallback {
+            choreographer.postFrameCallback { doRecycle() }
+        }
+    }.onFailure {
+        doRecycle()
+    }
+}
+
 internal class EditorBlockRenderCache(
     private val maxTileBytes: Int = 20 * 1024 * 1024
 ) {
     private val entries = LinkedHashMap<Int, CachedBlockRenderEntry>()
+    private val retiredBitmaps = ArrayList<Bitmap>()
     private var totalTileBytes: Int = 0
     private var stampCounter: Long = 0L
     private val retainedIds = HashSet<Int>()
 
     fun nextStamp(): Long = ++stampCounter
+
+    fun drainRetiredBitmaps(): List<Bitmap> {
+        if (retiredBitmaps.isEmpty()) return emptyList()
+        val copy = ArrayList(retiredBitmaps)
+        retiredBitmaps.clear()
+        return copy
+    }
 
     fun pruneToActiveBlocks(blocks: List<EditableRenderBlock>) {
         if (entries.isEmpty()) return
@@ -265,7 +297,7 @@ internal class EditorBlockRenderCache(
         while (iter.hasNext()) {
             val e = iter.next()
             if (e.key !in retainedIds) {
-                totalTileBytes -= e.value.clearTile()
+                totalTileBytes -= e.value.clearTile(retiredBitmaps)
                 iter.remove()
             }
         }
@@ -285,7 +317,7 @@ internal class EditorBlockRenderCache(
             return existing
         }
         if (existing != null) {
-            totalTileBytes -= existing.clearTile()
+            totalTileBytes -= existing.clearTile(retiredBitmaps)
         }
 
         val b = block.bounds
@@ -413,7 +445,7 @@ internal class EditorBlockRenderCache(
     ) {
         if (entry.matchesTileAppearance(block, desiredTileScale, defaultRenderConfig)) return
 
-        val oldBytes = entry.clearTile()
+        val oldBytes = entry.clearTile(retiredBitmaps)
         totalTileBytes -= oldBytes
 
         val b = block.bounds
@@ -444,7 +476,7 @@ internal class EditorBlockRenderCache(
                 }
             }
             if (oldestEntry == null) break
-            totalTileBytes -= oldestEntry.clearTile()
+            totalTileBytes -= oldestEntry.clearTile(retiredBitmaps)
         }
 
         val bmp = try {
@@ -529,9 +561,13 @@ internal class EditorBlockRenderCache(
         totalTileBytes += actualBytes
     }
 
-    fun clear() {
+    fun clear(): List<Bitmap> {
+        for (entry in entries.values) {
+            entry.clearTile(retiredBitmaps)
+        }
         entries.clear()
         totalTileBytes = 0
+        return drainRetiredBitmaps()
     }
 }
 
@@ -540,6 +576,7 @@ internal class StagedMaskBitmapCache {
     private var cachedTintColor: Int = 0
     private var cachedImageW: Int = 0
     private var cachedImageH: Int = 0
+    private val retiredBitmaps = ArrayList<Bitmap>()
     var bitmap: Bitmap? = null
         private set
     var boundsLeft: Float = 0f
@@ -550,6 +587,21 @@ internal class StagedMaskBitmapCache {
         private set
     var boundsBottom: Float = 0f
         private set
+
+    fun drainRetiredBitmaps(): List<Bitmap> {
+        if (retiredBitmaps.isEmpty()) return emptyList()
+        val copy = ArrayList(retiredBitmaps)
+        retiredBitmaps.clear()
+        return copy
+    }
+
+    private fun retireCurrentBitmap() {
+        val prev = bitmap
+        if (prev != null && !prev.isRecycled) {
+            retiredBitmaps.add(prev)
+        }
+        bitmap = null
+    }
 
     private fun strokesMatch(current: List<StagedMaskStroke>): Boolean {
         if (cachedStrokes.size != current.size) return false
@@ -621,6 +673,7 @@ internal class StagedMaskBitmapCache {
         )
         runCatching { nextBmp.prepareToDraw() }
 
+        retireCurrentBitmap()
         cachedStrokes = strokes.toList()
         cachedTintColor = tintColor
         cachedImageW = imageWidth
@@ -633,9 +686,10 @@ internal class StagedMaskBitmapCache {
         return nextBmp
     }
 
-    fun clear() {
+    fun clear(): List<Bitmap> {
         cachedStrokes = emptyList()
-        bitmap = null
+        retireCurrentBitmap()
+        return drainRetiredBitmaps()
     }
 }
 

@@ -2,20 +2,15 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
@@ -53,8 +48,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -736,148 +729,78 @@ fun RenderEditorDialog(
 
         Scaffold(
             topBar = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = stringResource(
-                                    if (isInpaintMode) R.string.typeset_action_inpaint_mode
-                                    else R.string.typeset_title
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(
-                                enabled = !isApplyingInpaint,
-                                onClick = { handleBackNavigation() }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.action_back)
-                                )
-                            }
-                        },
-                        actions = {
-                            if (originalBitmap != null) {
-                                IconButton(
-                                    onClick = { showOriginalImage = !showOriginalImage }
-                                ) {
-                                    Icon(
-                                        imageVector = if (showOriginalImage) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        contentDescription = if (showOriginalImage) stringResource(R.string.typeset_show_translated) else stringResource(R.string.typeset_show_original),
-                                        tint = if (showOriginalImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            if (!isInpaintMode) {
-                                IconButton(
-                                    enabled = blockHistory.canUndo && !isApplyingInpaint,
-                                    onClick = {
-                                        blockHistory.undo(blocks)?.let { restored ->
-                                            blocks = restored
-                                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
-                                                selectedBlockId = null
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Undo,
-                                        contentDescription = stringResource(R.string.typeset_inpaint_undo)
-                                    )
-                                }
-
-                                IconButton(
-                                    enabled = blockHistory.canRedo && !isApplyingInpaint,
-                                    onClick = {
-                                        blockHistory.redo(blocks)?.let { restored ->
-                                            blocks = restored
-                                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
-                                                selectedBlockId = null
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Redo,
-                                        contentDescription = stringResource(R.string.typeset_inpaint_redo)
-                                    )
-                                }
-
-                                IconButton(
-                                    enabled = hasBlockChanges,
-                                    onClick = { showResetBlocksDialog = true }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = stringResource(R.string.action_reset)
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    )
-
-                    AnimatedVisibility(
-                        visible = !isInpaintMode && !isEyedropperActive && paintSourceBlock == null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        EditorToolStrip(
-                            isAddBoxMode = isAddBoxMode,
-                            canEnterInpaintMode = canEnterInpaintMode,
-                            hasSelection = selectedBlock != null,
-                            enabled = !isApplyingInpaint,
-                            onToggleAddBox = {
-                                val next = !isAddBoxMode
-                                isAddBoxMode = next
-                                if (next) {
-                                    isInpaintMode = false
-                                    selectedBlockId = null
-                                    isEyedropperActive = false
-                                    eyedropperSampledColor = null
-                                    showColorPicker = false
-                                    paintSourceBlockId = null
-                                }
-                            },
-                            onEnterInpaint = {
-                                isInpaintMode = true
-                                inpaintErrorMessage = null
+                RenderEditorTopBar(
+                    isInpaintMode = isInpaintMode,
+                    isEyedropperActive = isEyedropperActive,
+                    isPaintStyleMode = paintSourceBlock != null,
+                    isApplyingInpaint = isApplyingInpaint,
+                    hasOriginalBitmap = originalBitmap != null,
+                    showOriginalImage = showOriginalImage,
+                    canUndoBlocks = blockHistory.canUndo,
+                    canRedoBlocks = blockHistory.canRedo,
+                    hasBlockChanges = hasBlockChanges,
+                    isAddBoxMode = isAddBoxMode,
+                    canEnterInpaintMode = canEnterInpaintMode,
+                    hasSelection = selectedBlock != null,
+                    onBackClick = { handleBackNavigation() },
+                    onToggleShowOriginal = { showOriginalImage = !showOriginalImage },
+                    onUndoBlocks = {
+                        blockHistory.undo(blocks)?.let { restored ->
+                            blocks = restored
+                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
                                 selectedBlockId = null
-                                isAddBoxMode = false
-                                isEyedropperActive = false
-                                eyedropperSampledColor = null
-                                showColorPicker = false
-                                paintSourceBlockId = null
-                                if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
-                                    inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
-                                }
-                            },
-                            onOpenPresets = { showPresetsSheet = true },
-                            onDeleteSelected = {
-                                val deletedId = selectedBlockId
-                                commitBlockChange(blocks.filter { it.id != deletedId })
-                                if (paintSourceBlockId == deletedId) {
-                                    paintSourceBlockId = null
-                                    paintAppliedCount = 0
-                                    paintUndoStack.clear()
-                                    lastPaintedBlockId = null
-                                }
-                                selectedBlockId = null
-                                pendingNewBlockId = null
-                                isAddBoxMode = false
                             }
-                        )
+                        }
+                    },
+                    onRedoBlocks = {
+                        blockHistory.redo(blocks)?.let { restored ->
+                            blocks = restored
+                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
+                                selectedBlockId = null
+                            }
+                        }
+                    },
+                    onRequestResetBlocks = { showResetBlocksDialog = true },
+                    onToggleAddBox = {
+                        val next = !isAddBoxMode
+                        isAddBoxMode = next
+                        if (next) {
+                            isInpaintMode = false
+                            selectedBlockId = null
+                            isEyedropperActive = false
+                            eyedropperSampledColor = null
+                            showColorPicker = false
+                            paintSourceBlockId = null
+                        }
+                    },
+                    onEnterInpaint = {
+                        isInpaintMode = true
+                        inpaintErrorMessage = null
+                        selectedBlockId = null
+                        isAddBoxMode = false
+                        isEyedropperActive = false
+                        eyedropperSampledColor = null
+                        showColorPicker = false
+                        paintSourceBlockId = null
+                        if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
+                            inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
+                        }
+                    },
+                    onOpenPresets = { showPresetsSheet = true },
+                    onDeleteSelected = {
+                        val deletedId = selectedBlockId
+                        commitBlockChange(blocks.filter { it.id != deletedId })
+                        if (paintSourceBlockId == deletedId) {
+                            paintSourceBlockId = null
+                            paintAppliedCount = 0
+                            paintUndoStack.clear()
+                            lastPaintedBlockId = null
+                        }
+                        selectedBlockId = null
+                        pendingNewBlockId = null
+                        isAddBoxMode = false
                     }
-                }
+                )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
@@ -1046,222 +969,166 @@ fun RenderEditorDialog(
             }
         }
 
-        if (showDiscardConfirmDialog) {
-            RenderEditorDiscardDialog(
-                hasPendingInpaintStrokes = hasPendingInpaintStrokes,
-                onDismiss = { showDiscardConfirmDialog = false },
-                onSaveAndClose = {
-                    showDiscardConfirmDialog = false
-                    saveAndClose()
-                },
-                onDiscard = {
-                    showDiscardConfirmDialog = false
-                    onDismiss()
-                }
-            )
-        }
-
-        if (showResetBlocksDialog) {
-            RenderEditorResetDialog(
-                onDismiss = { showResetBlocksDialog = false },
-                onConfirmReset = {
-                    commitBlockChange(baselineBlocks)
-                    nextBlockId = initialBlocks.size + 1
-                    selectedBlockId = null
-                    pendingNewBlockId = null
-                    isAddBoxMode = false
-                    paintSourceBlockId = null
-                    paintAppliedCount = 0
-                    paintUndoStack.clear()
-                    lastPaintedBlockId = null
-                    showResetBlocksDialog = false
-                }
-            )
-        }
-
-        if (isEditingTextContent && selectedBlock != null) {
-            RenderEditorTextEditDialog(
-                block = selectedBlock,
-                textEditingDraft = textEditingDraft,
-                onDraftChange = { textEditingDraft = it },
-                onApply = {
-                    val cleanText = TextPostProcessor.processText(textEditingDraft)
-                    if (cleanText.isBlank() && pendingNewBlockId == selectedBlock.id) {
-                        closeTextEditDialog(discardPendingNew = true)
-                    } else {
-                        val updated = selectedBlock.copy(translatedText = cleanText)
-                        commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
-                        closeTextEditDialog(discardPendingNew = false)
-                    }
-                },
-                onDismiss = { closeTextEditDialog(discardPendingNew = true) }
-            )
-        }
-
-        if (showColorPicker && selectedBlock != null) {
-            val autoContrastStroke = TextBlock.computeContrastingStrokeColor(selectedBlock.getEffectiveTextColor())
-            TypesetColorPickerDialog(
-                currentColor = when (colorEditTarget) {
-                    ColorEditTarget.BACKGROUND -> selectedBlock.customBgColor
-                    ColorEditTarget.OUTLINE -> selectedBlock.customOutlineColor
-                    ColorEditTarget.TEXT -> selectedBlock.customTextColor
-                },
-                target = colorEditTarget,
-                autoFallbackColor = if (colorEditTarget == ColorEditTarget.OUTLINE) autoContrastStroke else null,
-                onDismiss = { showColorPicker = false },
-                onStartEyedropper = {
-                    showColorPicker = false
-                    eyedropperTarget = colorEditTarget
-                    eyedropperSampledColor = null
-                    isEyedropperActive = true
-                },
-                onColorSelected = { picked ->
-                    val updated = when (colorEditTarget) {
-                        ColorEditTarget.BACKGROUND -> selectedBlock.copy(customBgColor = picked)
-                        ColorEditTarget.OUTLINE -> selectedBlock.copy(
-                            customOutlineColor = picked,
-                            isOutlineEnabled = if (picked != null) true else selectedBlock.isOutlineEnabled
-                        )
-                        ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = picked)
-                    }
-                    commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
-                    showColorPicker = false
-                }
-            )
-        }
-
-        if (showApplyStyleSheet && selectedBlock != null) {
-            ApplyStyleBottomSheet(
-                sourceBlock = selectedBlock,
-                allBlocks = blocks,
-                isVerticalPredicate = { isBlockEffectiveVertical(it, inspectorLanguageDetector) },
-                onDismiss = { showApplyStyleSheet = false },
-                onApply = { scope, options ->
-                    val snapshot = blocks
-                    val (updated, count) = EditableRenderBlock.applyStyleToBlocks(
-                        blocks = blocks,
-                        source = selectedBlock,
-                        scope = scope,
-                        options = options,
-                        isVerticalPredicate = { isBlockEffectiveVertical(it, inspectorLanguageDetector) }
+        RenderEditorModalOverlays(
+            blocks = blocks,
+            selectedBlock = selectedBlock,
+            pendingNewBlockId = pendingNewBlockId,
+            defaultRenderConfig = defaultRenderConfig,
+            fontManager = fontManager,
+            inspectorLanguageDetector = inspectorLanguageDetector,
+            stylePresets = stylePresets,
+            hasPendingInpaintStrokes = hasPendingInpaintStrokes,
+            showDiscardConfirmDialog = showDiscardConfirmDialog,
+            showResetBlocksDialog = showResetBlocksDialog,
+            isEditingTextContent = isEditingTextContent,
+            textEditingDraft = textEditingDraft,
+            showColorPicker = showColorPicker,
+            colorEditTarget = colorEditTarget,
+            showApplyStyleSheet = showApplyStyleSheet,
+            showPresetsSheet = showPresetsSheet,
+            editingPreset = editingPreset,
+            showSavePresetDialog = showSavePresetDialog,
+            onDismissDiscardDialog = { showDiscardConfirmDialog = false },
+            onSaveAndClose = { saveAndClose() },
+            onDiscardAndClose = onDismiss,
+            onDismissResetDialog = { showResetBlocksDialog = false },
+            onConfirmResetBlocks = {
+                commitBlockChange(baselineBlocks)
+                nextBlockId = initialBlocks.size + 1
+                selectedBlockId = null
+                pendingNewBlockId = null
+                isAddBoxMode = false
+                paintSourceBlockId = null
+                paintAppliedCount = 0
+                paintUndoStack.clear()
+                lastPaintedBlockId = null
+                showResetBlocksDialog = false
+            },
+            onTextDraftChange = { textEditingDraft = it },
+            onApplyTextEdit = { cleanText ->
+                val target = selectedBlock ?: return@RenderEditorModalOverlays
+                val updated = target.copy(translatedText = cleanText)
+                commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
+            },
+            onCloseTextEdit = { discardPendingNew -> closeTextEditDialog(discardPendingNew) },
+            onDismissColorPicker = { showColorPicker = false },
+            onStartEyedropper = {
+                showColorPicker = false
+                eyedropperTarget = colorEditTarget
+                eyedropperSampledColor = null
+                isEyedropperActive = true
+            },
+            onColorPicked = { picked ->
+                val target = selectedBlock ?: return@RenderEditorModalOverlays
+                val updated = when (colorEditTarget) {
+                    ColorEditTarget.BACKGROUND -> target.copy(customBgColor = picked)
+                    ColorEditTarget.OUTLINE -> target.copy(
+                        customOutlineColor = picked,
+                        isOutlineEnabled = if (picked != null) true else target.isOutlineEnabled
                     )
-                    showApplyStyleSheet = false
-                    if (count > 0) {
-                        commitBlockChange(updated)
-                        showUndoSnackbar(
-                            message = context.resources.getQuantityString(R.plurals.typeset_apply_done_snackbar, count, count),
-                            snapshot = snapshot
-                        )
-                    }
+                    ColorEditTarget.TEXT -> target.copy(customTextColor = picked)
                 }
-            )
-        }
-
-        if (showPresetsSheet) {
-            StylePresetsBottomSheet(
-                presets = stylePresets,
-                hasSelectedBlock = selectedBlock != null,
-                fontManager = fontManager,
-                defaultRenderConfig = defaultRenderConfig,
-                onDismiss = { showPresetsSheet = false },
-                onApplyPreset = { preset ->
-                    val target = selectedBlock ?: return@StylePresetsBottomSheet
-                    val snapshot = blocks
-                    commitBlockChange(blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b })
-                    showPresetsSheet = false
+                commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
+                showColorPicker = false
+            },
+            onDismissApplyStyleSheet = { showApplyStyleSheet = false },
+            onApplyStyleScope = { scope, options ->
+                val source = selectedBlock ?: return@RenderEditorModalOverlays
+                val snapshot = blocks
+                val (updated, count) = EditableRenderBlock.applyStyleToBlocks(
+                    blocks = blocks,
+                    source = source,
+                    scope = scope,
+                    options = options,
+                    isVerticalPredicate = { isBlockEffectiveVertical(it, inspectorLanguageDetector) }
+                )
+                showApplyStyleSheet = false
+                if (count > 0) {
+                    commitBlockChange(updated)
                     showUndoSnackbar(
-                        message = context.getString(R.string.typeset_preset_applied_snackbar, preset.name),
+                        message = context.resources.getQuantityString(R.plurals.typeset_apply_done_snackbar, count, count),
                         snapshot = snapshot
                     )
-                },
-                onSaveCurrentClick = {
-                    showPresetsSheet = false
-                    showSavePresetDialog = true
-                },
-                onEditPreset = { preset ->
-                    showPresetsSheet = false
-                    editingPreset = preset
-                },
-                onUpdatePresetFromCurrent = { preset ->
-                    val source = selectedBlock ?: return@StylePresetsBottomSheet
-                    val updatedPreset = source.toStylePreset(
-                        id = preset.id,
-                        name = preset.name,
-                        includeColors = preset.includeColors
+                }
+            },
+            onDismissPresetsSheet = { showPresetsSheet = false },
+            onApplyPreset = { preset ->
+                val target = selectedBlock ?: return@RenderEditorModalOverlays
+                val snapshot = blocks
+                commitBlockChange(blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b })
+                showPresetsSheet = false
+                showUndoSnackbar(
+                    message = context.getString(R.string.typeset_preset_applied_snackbar, preset.name),
+                    snapshot = snapshot
+                )
+            },
+            onOpenSavePresetFromSheet = {
+                showPresetsSheet = false
+                showSavePresetDialog = true
+            },
+            onEditPresetFromSheet = { preset ->
+                showPresetsSheet = false
+                editingPreset = preset
+            },
+            onUpdatePresetFromCurrent = { preset ->
+                val source = selectedBlock ?: return@RenderEditorModalOverlays
+                val updatedPreset = source.toStylePreset(
+                    id = preset.id,
+                    name = preset.name,
+                    includeColors = preset.includeColors
+                )
+                val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
+                coroutineScope.launch {
+                    settingsRepository?.saveTypesetStylePresets(updatedList)
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
+                        duration = SnackbarDuration.Short
                     )
-                    val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
-                    coroutineScope.launch {
-                        settingsRepository?.saveTypesetStylePresets(updatedList)
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar(
-                            context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
-                            duration = SnackbarDuration.Short
-                        )
-                    }
-                },
-                onDeletePreset = { preset ->
-                    val updated = stylePresets.filterNot { it.id == preset.id }
-                    coroutineScope.launch {
-                        settingsRepository?.saveTypesetStylePresets(updated)
-                    }
-                },
-                onRestoreDefaults = {
-                    val restored = TypesetStylePreset.restoreBuiltInDefaults(stylePresets)
-                    coroutineScope.launch {
-                        settingsRepository?.saveTypesetStylePresets(restored)
-                    }
                 }
-            )
-        }
-
-        val currentEditingPreset = editingPreset
-        if (currentEditingPreset != null) {
-            EditStylePresetBottomSheet(
-                preset = currentEditingPreset,
-                fontManager = fontManager,
-                defaultRenderConfig = defaultRenderConfig,
-                onDismiss = {
-                    editingPreset = null
-                    showPresetsSheet = true
-                },
-                onSave = { updatedPreset ->
-                    val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
-                    editingPreset = null
-                    showPresetsSheet = true
-                    coroutineScope.launch {
-                        settingsRepository?.saveTypesetStylePresets(updatedList)
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar(
-                            context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
-                            duration = SnackbarDuration.Short
-                        )
-                    }
+            },
+            onDeletePreset = { preset ->
+                val updated = stylePresets.filterNot { it.id == preset.id }
+                coroutineScope.launch {
+                    settingsRepository?.saveTypesetStylePresets(updated)
                 }
-            )
-        }
-
-        if (showSavePresetDialog && selectedBlock != null) {
-            SaveStylePresetDialog(
-                defaultName = stringResource(R.string.typeset_save_preset_default_name, stylePresets.size + 1),
-                onDismiss = { showSavePresetDialog = false },
-                onSave = { name, includeColors ->
-                    val newPreset = selectedBlock.toStylePreset(
-                        id = "custom_${UUID.randomUUID()}",
-                        name = name,
-                        includeColors = includeColors
+            },
+            onRestoreDefaultPresets = {
+                val restored = TypesetStylePreset.restoreBuiltInDefaults(stylePresets)
+                coroutineScope.launch {
+                    settingsRepository?.saveTypesetStylePresets(restored)
+                }
+            },
+            onDismissEditPreset = {
+                editingPreset = null
+                showPresetsSheet = true
+            },
+            onSaveEditedPreset = { updatedPreset ->
+                val updatedList = TypesetStylePreset.replacePreset(stylePresets, updatedPreset)
+                editingPreset = null
+                showPresetsSheet = true
+                coroutineScope.launch {
+                    settingsRepository?.saveTypesetStylePresets(updatedList)
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.typeset_preset_updated_snackbar, updatedPreset.name),
+                        duration = SnackbarDuration.Short
                     )
-                    val updated = stylePresets + newPreset
-                    showSavePresetDialog = false
-                    coroutineScope.launch {
-                        settingsRepository?.saveTypesetStylePresets(updated)
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar(
-                            context.getString(R.string.typeset_preset_saved_snackbar, newPreset.name),
-                            duration = SnackbarDuration.Short
-                        )
-                    }
                 }
-            )
-        }
+            },
+            onDismissSavePreset = { showSavePresetDialog = false },
+            onSaveNewPreset = { newPreset ->
+                val updated = stylePresets + newPreset
+                showSavePresetDialog = false
+                coroutineScope.launch {
+                    settingsRepository?.saveTypesetStylePresets(updated)
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.typeset_preset_saved_snackbar, newPreset.name),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            }
+        )
     }
 }

@@ -175,7 +175,7 @@ internal fun TypesetBlockInspectorCard(
                 Box {
                     IconButton(
                         onClick = { showStyleActionsMenu = true },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.FormatPaint,
@@ -351,7 +351,7 @@ internal fun TypesetBlockInspectorCard(
                                             val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                             applySelectedEdit { copy(customFontSize = (cur - 2f).coerceAtLeast(8f)) }
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
                                     }
@@ -368,7 +368,7 @@ internal fun TypesetBlockInspectorCard(
                                             val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                             applySelectedEdit { copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE)) }
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
                                     }
@@ -464,7 +464,7 @@ internal fun TypesetBlockInspectorCard(
                                         onClick = {
                                             onActivateEyedropper(ColorEditTarget.TEXT)
                                         },
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Colorize,
@@ -725,7 +725,7 @@ internal fun TypesetBlockInspectorCard(
                                     applySelectedEdit { rerollJitterSeed() }
                                 },
                                 enabled = jitterValue > 0.001f || currentFlow == TextFlowMode.CASCADE,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Casino,

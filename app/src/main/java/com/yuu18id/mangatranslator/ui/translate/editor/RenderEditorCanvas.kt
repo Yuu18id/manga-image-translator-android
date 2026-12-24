@@ -83,6 +83,13 @@ fun RenderEditorCanvas(
     val languageDetector = remember { LanguageDetector() }
     val blockRenderCache = remember { EditorBlockRenderCache() }
     val stagedMaskCache = remember { StagedMaskBitmapCache() }
+
+    DisposableEffect(blockRenderCache, stagedMaskCache) {
+        onDispose {
+            val allCleared = blockRenderCache.clear() + stagedMaskCache.clear()
+            recycleBitmapsAfterTwoFrames(allCleared)
+        }
+    }
     val baseLayerScratch = remember { RenderBaseLayerScratch() }
     val overlayScratch = remember { OverlayDrawScratch() }
     val nativeInpaintedBitmap = remember(inpaintedBitmap) { inpaintedBitmap.asAndroidBitmap() }
@@ -823,6 +830,11 @@ fun RenderEditorCanvas(
                     layoutEngine = layoutEngine,
                     scratch = baseLayerScratch
                 )
+            }
+            val retiredTiles = blockRenderCache.drainRetiredBitmaps()
+            val retiredMasks = stagedMaskCache.drainRetiredBitmaps()
+            if (retiredTiles.isNotEmpty() || retiredMasks.isNotEmpty()) {
+                recycleBitmapsAfterTwoFrames(retiredTiles + retiredMasks)
             }
         }
 

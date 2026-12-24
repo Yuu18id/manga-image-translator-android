@@ -69,6 +69,7 @@
     <string name="typeset_unsaved_pending_strokes_note">Remarque : les traits de pinceau de retouche non appliqués seront perdus si vous ne les appliquez pas d’abord.</string>
     <string name="typeset_discard_changes_btn">Ignorer</string>
     <string name="translate_cancelled">Annulé</string>
+    <string name="translate_error_out_of_memory">Mémoire insuffisante pour charger cette image. Veuillez essayer une image de résolution inférieure.</string>
     <string name="translate_stage_detection">Détection des bulles…</string>
     <string name="translate_stage_ocr">Lecture du texte (OCR)…</string>
     <string name="translate_stage_translation">Traduction du texte…</string>

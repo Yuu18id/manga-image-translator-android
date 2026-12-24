@@ -68,6 +68,7 @@
     <string name="typeset_unsaved_pending_strokes_note">Catatan: Goresan kuas inpaint yang belum di-Apply tidak akan ikut tersimpan.</string>
     <string name="typeset_discard_changes_btn">Buang</string>
     <string name="translate_cancelled">Dibatalkan</string>
+    <string name="translate_error_out_of_memory">Memori tidak mencukupi untuk memuat gambar ini. Silakan gunakan gambar dengan resolusi lebih kecil.</string>
     <string name="translate_stage_detection">Mendeteksi balon teks…</string>
     <string name="translate_stage_ocr">Membaca teks (OCR)…</string>
     <string name="translate_stage_translation">Menerjemahkan teks…</string>

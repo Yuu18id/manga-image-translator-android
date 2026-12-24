@@ -9,6 +9,7 @@ import android.util.Log
 import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
 import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
@@ -480,6 +481,7 @@ class HayaiOcrEngine @Inject constructor(
             pageBitmap = pageBitmap,
             cropRectInPage = cropRectInPage
         ) ?: return null
+        OpenCvInitializer.ensureLoaded()
         val rowSumMat = Mat()
         val colSumMat = Mat()
         val chunks = try {

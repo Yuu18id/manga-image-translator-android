@@ -3,6 +3,7 @@ package com.yuu18id.mangatranslator.data.ml.ocr
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import org.opencv.android.Utils
@@ -505,6 +506,7 @@ class OcrPreProcessor @Inject constructor() {
         if (cropW <= 0 || cropH <= 0) {
             return createWhiteEmptyCropBitmap()
         }
+        OpenCvInitializer.ensureLoaded()
 
         var roiBmp: Bitmap? = null
         var cropRoi: Mat? = null

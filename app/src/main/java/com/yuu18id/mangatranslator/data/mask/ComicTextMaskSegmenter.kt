@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.Log
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.OpenCvInitializer
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
 import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import kotlinx.coroutines.CancellationException
@@ -191,11 +192,25 @@ class ComicTextMaskSegmenter @Inject constructor(
 
     private val inferenceMutex = Mutex()
     private val planeSize = INPUT_SIZE * INPUT_SIZE
-    private val inputUint8Buffer = ByteBuffer.allocateDirect(3 * planeSize).order(ByteOrder.nativeOrder())
-    private val planarInputBytes = ByteArray(3 * planeSize)
-    private var scaledRgbScratch = ByteArray(3 * planeSize)
-    private val fullProbOutput = FloatArray(planeSize)
+    private var inputUint8Buffer: ByteBuffer? = null
+    private var planarInputBytes: ByteArray? = null
+    private var scaledRgbScratch = ByteArray(0)
+    private var fullProbOutput: FloatArray? = null
     private var fullProbMat: Mat? = null
+
+    private fun ensureInputUint8Buffer(): ByteBuffer {
+        return inputUint8Buffer ?: ByteBuffer.allocateDirect(3 * planeSize)
+            .order(ByteOrder.nativeOrder())
+            .also { inputUint8Buffer = it }
+    }
+
+    private fun ensurePlanarInputBytes(): ByteArray {
+        return planarInputBytes ?: ByteArray(3 * planeSize).also { planarInputBytes = it }
+    }
+
+    private fun ensureFullProbOutput(): FloatArray {
+        return fullProbOutput ?: FloatArray(planeSize).also { fullProbOutput = it }
+    }
 
     private fun pruneBucketsLocked(maxPages: Int = 2) {
         for (idx in cachedPageBuckets.size - 1 downTo 0) {
@@ -238,7 +253,10 @@ class ComicTextMaskSegmenter @Inject constructor(
         clearPageMaskCache()
         if (inferenceMutex.tryLock()) {
             try {
+                inputUint8Buffer = null
+                planarInputBytes = null
                 scaledRgbScratch = ByteArray(0)
+                fullProbOutput = null
                 fullProbMat?.release()
                 fullProbMat = null
             } finally {
@@ -263,6 +281,7 @@ class ComicTextMaskSegmenter @Inject constructor(
         if (!modelManager.isModelAvailable(OnnxModelManager.ModelType.COMIC_TEXT_MASK)) {
             return null
         }
+        if (!OpenCvInitializer.ensureLoaded()) return null
         val rgba = Mat()
         val rgb = Mat()
         return try {
@@ -357,6 +376,7 @@ class ComicTextMaskSegmenter @Inject constructor(
         if (!modelManager.isModelAvailable(OnnxModelManager.ModelType.COMIC_TEXT_MASK)) {
             return null
         }
+        if (!OpenCvInitializer.ensureLoaded()) return null
 
         val imgW = srcRgb.cols()
         val imgH = srcRgb.rows()
@@ -396,12 +416,12 @@ class ComicTextMaskSegmenter @Inject constructor(
                     scaledW = letterbox.scaledWidth,
                     scaledH = letterbox.scaledHeight
                 )
-                runSegmentationOnnx()
+                val probOut = runSegmentationOnnx()
 
                 val baseProbMat = fullProbMat ?: Mat(INPUT_SIZE, INPUT_SIZE, CvType.CV_32FC1).also {
                     fullProbMat = it
                 }
-                baseProbMat.put(0, 0, fullProbOutput)
+                baseProbMat.put(0, 0, probOut)
                 probSmallSub = baseProbMat.submat(0, letterbox.scaledHeight, 0, letterbox.scaledWidth)
                 Imgproc.resize(
                     probSmallSub!!,
@@ -465,7 +485,8 @@ class ComicTextMaskSegmenter @Inject constructor(
         scaledW: Int,
         scaledH: Int
     ) {
-        planarInputBytes.fill(0)
+        val planar = ensurePlanarInputBytes()
+        planar.fill(0)
         val planeG = planeSize
         val planeB = 2 * planeSize
         for (y in 0 until scaledH) {
@@ -474,17 +495,20 @@ class ComicTextMaskSegmenter @Inject constructor(
             for (x in 0 until scaledW) {
                 val srcIdx = rowSrc + x * 3
                 val dstIdx = rowDst + x
-                planarInputBytes[dstIdx] = scaledRgbBytes[srcIdx]
-                planarInputBytes[planeG + dstIdx] = scaledRgbBytes[srcIdx + 1]
-                planarInputBytes[planeB + dstIdx] = scaledRgbBytes[srcIdx + 2]
+                planar[dstIdx] = scaledRgbBytes[srcIdx]
+                planar[planeG + dstIdx] = scaledRgbBytes[srcIdx + 1]
+                planar[planeB + dstIdx] = scaledRgbBytes[srcIdx + 2]
             }
         }
-        inputUint8Buffer.clear()
-        inputUint8Buffer.put(planarInputBytes)
-        inputUint8Buffer.position(0)
+        val buf = ensureInputUint8Buffer()
+        buf.clear()
+        buf.put(planar)
+        buf.position(0)
     }
 
-    private fun runSegmentationOnnx() {
+    private fun runSegmentationOnnx(): FloatArray {
+        val probOut = ensureFullProbOutput()
+        val buf = ensureInputUint8Buffer()
         modelManager.acquireSession(OnnxModelManager.ModelType.COMIC_TEXT_MASK, useNnapi = false).use { sessionLease ->
             val session = sessionLease.session
             val env = modelManager.ortEnvironment
@@ -495,17 +519,18 @@ class ComicTextMaskSegmenter @Inject constructor(
             try {
                 inputTensor = OnnxTensor.createTensor(
                     env,
-                    inputUint8Buffer,
+                    buf,
                     longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong()),
                     OnnxJavaType.UINT8
                 )
                 result = session.run(mapOf(inputName to inputTensor))
                 val probTensor = (result.get("prob").orElse(result[0])) as OnnxTensor
-                probTensor.floatBuffer.get(fullProbOutput)
+                probTensor.floatBuffer.get(probOut)
             } finally {
                 result?.close()
                 inputTensor?.close()
             }
         }
+        return probOut
     }
 }

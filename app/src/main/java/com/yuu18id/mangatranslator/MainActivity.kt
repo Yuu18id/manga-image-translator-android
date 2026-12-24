@@ -1,20 +1,15 @@
 package com.yuu18id.mangatranslator
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.yuu18id.mangatranslator.service.BatchTranslationManager
 import com.yuu18id.mangatranslator.service.BatchTranslationService
@@ -33,10 +28,6 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var batchTranslationManager: Lazy<BatchTranslationManager>
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* Result handled */ }
-
     private val sharedImageRequestState = mutableStateOf<Pair<Uri, Long>?>(null)
     private var nextShareToken = 0L
     private val readerDeepLinkState = mutableStateOf<Pair<List<Long>, Long>?>(null)
@@ -46,7 +37,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        requestNotificationPermissionIfNeeded()
         handleIntent(intent)
 
         setContent {
@@ -120,14 +110,6 @@ class MainActivity : ComponentActivity() {
             return appProtectedDirs.none { dir ->
                 val protectedPath = runCatching { dir.canonicalPath }.getOrNull() ?: return@none false
                 canonicalPath == protectedPath || canonicalPath.startsWith(protectedPath + File.separator)
-            }
-        }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
