@@ -227,6 +227,10 @@ class BatchTranslationManager @Inject constructor(
         _uiState.update { it.copy(folderNotice = null) }
     }
 
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
     fun movePageUp(index: Int) {
         _uiState.update { current ->
             if (current.isProcessing || index <= 0 || index >= current.pages.size) return@update current

@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -116,8 +118,15 @@ fun RenderEditorDialog(
     }
     val baselineBlocks = remember(initialBlocks) { mapInitialBlocks() }
     var blocks by remember(initialBlocks) { mutableStateOf(baselineBlocks) }
+    val blockHistory = remember(initialBlocks) { EditorHistoryStack<List<EditableRenderBlock>>() }
     val hasBlockChanges = remember(blocks, baselineBlocks) {
         EditableRenderBlock.hasVisualChanges(blocks, baselineBlocks)
+    }
+
+    fun commitBlockChange(nextBlocks: List<EditableRenderBlock>) {
+        if (nextBlocks == blocks) return
+        blockHistory.pushSnapshot(blocks)
+        blocks = nextBlocks
     }
     var showResetBlocksDialog by remember { mutableStateOf(false) }
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
@@ -369,103 +378,31 @@ fun RenderEditorDialog(
 
         val editorControlPanel: @Composable () -> Unit = {
             if (isEyedropperActive) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        tonalElevation = 8.dp,
-                        shadowElevation = 12.dp,
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(
-                                    WindowInsets.safeDrawing.only(
-                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                                    )
+                RenderEditorEyedropperPanel(
+                    eyedropperTarget = eyedropperTarget,
+                    eyedropperSampledColor = eyedropperSampledColor,
+                    selectedBlock = selectedBlock,
+                    onCancel = {
+                        isEyedropperActive = false
+                        eyedropperSampledColor = null
+                    },
+                    onApply = { sampled ->
+                        if (selectedBlock != null) {
+                            val updated = when (eyedropperTarget) {
+                                ColorEditTarget.BACKGROUND -> selectedBlock.copy(customBgColor = sampled)
+                                ColorEditTarget.OUTLINE -> selectedBlock.copy(
+                                    customOutlineColor = sampled,
+                                    isOutlineEnabled = true
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val sampleCol = eyedropperSampledColor ?: when (eyedropperTarget) {
-                                    ColorEditTarget.BACKGROUND -> selectedBlock?.customBgColor ?: android.graphics.Color.WHITE
-                                    ColorEditTarget.OUTLINE -> selectedBlock?.getEffectiveStrokeColor() ?: android.graphics.Color.WHITE
-                                    ColorEditTarget.TEXT -> selectedBlock?.getEffectiveTextColor() ?: android.graphics.Color.BLACK
-                                }
-                                val sampleColorObj = Color(sampleCol)
-                                val lum = 0.299 * (sampleColorObj.red * 255) + 0.587 * (sampleColorObj.green * 255) + 0.114 * (sampleColorObj.blue * 255)
-                                val strokeColor = if (lum > 140) Color.Black else Color.White
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(sampleColorObj, CircleShape)
-                                        .border(2.dp, strokeColor, CircleShape)
-                                )
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val hexStr = String.format(Locale.US, "#%06X", (0xFFFFFF and sampleCol))
-                                    Text(
-                                        text = hexStr,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.typeset_eyedropper_hint),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = sampled)
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        isEyedropperActive = false
-                                        eyedropperSampledColor = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_cancel))
-                                }
-
-                                Button(
-                                    onClick = {
-                                        if (eyedropperSampledColor != null && selectedBlock != null) {
-                                            val updated = when (eyedropperTarget) {
-                                                ColorEditTarget.BACKGROUND -> selectedBlock.copy(customBgColor = eyedropperSampledColor)
-                                                ColorEditTarget.OUTLINE -> selectedBlock.copy(
-                                                    customOutlineColor = eyedropperSampledColor,
-                                                    isOutlineEnabled = true
-                                                )
-                                                ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = eyedropperSampledColor)
-                                            }
-                                            blocks = blocks.map { if (it.id == updated.id) updated else it }
-                                        }
-                                        isEyedropperActive = false
-                                        eyedropperSampledColor = null
-                                    },
-                                    modifier = Modifier.weight(1.5f),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.typeset_eyedropper_apply))
-                                }
-                            }
+                            commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
                         }
+                        isEyedropperActive = false
+                        eyedropperSampledColor = null
                     }
-                } else if (isInpaintMode) {
+                )
+            } else if (isInpaintMode) {
                     InpaintModeBottomPanel(
                         operation = inpaintOperation,
                         canUseAiClean = canUseAiClean,
@@ -686,7 +623,7 @@ fun RenderEditorDialog(
                                         boundW = inpaintedBitmap.width.toFloat(),
                                         boundH = inpaintedBitmap.height.toFloat()
                                     )
-                                    blocks = blocks.map { if (it.id == reset.id) reset else it }
+                                    commitBlockChange(blocks.map { if (it.id == reset.id) reset else it })
                                 },
                                 onStartStylePaint = {
                                     paintSourceBlockId = selectedBlock.id
@@ -840,6 +777,40 @@ fun RenderEditorDialog(
 
                             if (!isInpaintMode) {
                                 IconButton(
+                                    enabled = blockHistory.canUndo && !isApplyingInpaint,
+                                    onClick = {
+                                        blockHistory.undo(blocks)?.let { restored ->
+                                            blocks = restored
+                                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
+                                                selectedBlockId = null
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                                        contentDescription = stringResource(R.string.typeset_inpaint_undo)
+                                    )
+                                }
+
+                                IconButton(
+                                    enabled = blockHistory.canRedo && !isApplyingInpaint,
+                                    onClick = {
+                                        blockHistory.redo(blocks)?.let { restored ->
+                                            blocks = restored
+                                            if (selectedBlockId != null && restored.none { it.id == selectedBlockId }) {
+                                                selectedBlockId = null
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                                        contentDescription = stringResource(R.string.typeset_inpaint_redo)
+                                    )
+                                }
+
+                                IconButton(
                                     enabled = hasBlockChanges,
                                     onClick = { showResetBlocksDialog = true }
                                 ) {
@@ -893,7 +864,7 @@ fun RenderEditorDialog(
                             onOpenPresets = { showPresetsSheet = true },
                             onDeleteSelected = {
                                 val deletedId = selectedBlockId
-                                blocks = blocks.filter { it.id != deletedId }
+                                commitBlockChange(blocks.filter { it.id != deletedId })
                                 if (paintSourceBlockId == deletedId) {
                                     paintSourceBlockId = null
                                     paintAppliedCount = 0
@@ -970,7 +941,7 @@ fun RenderEditorDialog(
                         }
                     },
                     onUpdateBlock = { updated ->
-                        blocks = blocks.map { if (it.id == updated.id) updated else it }
+                        commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
                     },
                     isAddBoxMode = isAddBoxMode,
                     onAddNewBox = { rect ->
@@ -985,7 +956,7 @@ fun RenderEditorDialog(
                             customFontFamily = defaultRenderConfig.defaultFontFamily,
                             customImportedFontId = defaultRenderConfig.defaultImportedFontId
                         )
-                        blocks = blocks + newBlock
+                        commitBlockChange(blocks + newBlock)
                         selectedBlockId = newBlock.id
                         isAddBoxMode = false
                         pendingNewBlockId = newBlock.id
@@ -1003,6 +974,10 @@ fun RenderEditorDialog(
                         if (!isApplyingInpaint) {
                             stagedMaskStrokes.add(stroke)
                             undoneMaskStrokes.clear()
+                            appliedRedoStack.forEach { entry ->
+                                if (!entry.patchBitmap.isRecycled) runCatching { entry.patchBitmap.recycle() }
+                            }
+                            appliedRedoStack.clear()
                             inpaintErrorMessage = null
                         }
                     },
@@ -1090,7 +1065,7 @@ fun RenderEditorDialog(
             RenderEditorResetDialog(
                 onDismiss = { showResetBlocksDialog = false },
                 onConfirmReset = {
-                    blocks = baselineBlocks
+                    commitBlockChange(baselineBlocks)
                     nextBlockId = initialBlocks.size + 1
                     selectedBlockId = null
                     pendingNewBlockId = null
@@ -1115,7 +1090,7 @@ fun RenderEditorDialog(
                         closeTextEditDialog(discardPendingNew = true)
                     } else {
                         val updated = selectedBlock.copy(translatedText = cleanText)
-                        blocks = blocks.map { if (it.id == updated.id) updated else it }
+                        commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
                         closeTextEditDialog(discardPendingNew = false)
                     }
                 },
@@ -1149,7 +1124,7 @@ fun RenderEditorDialog(
                         )
                         ColorEditTarget.TEXT -> selectedBlock.copy(customTextColor = picked)
                     }
-                    blocks = blocks.map { if (it.id == updated.id) updated else it }
+                    commitBlockChange(blocks.map { if (it.id == updated.id) updated else it })
                     showColorPicker = false
                 }
             )
@@ -1172,7 +1147,7 @@ fun RenderEditorDialog(
                     )
                     showApplyStyleSheet = false
                     if (count > 0) {
-                        blocks = updated
+                        commitBlockChange(updated)
                         showUndoSnackbar(
                             message = context.resources.getQuantityString(R.plurals.typeset_apply_done_snackbar, count, count),
                             snapshot = snapshot
@@ -1192,7 +1167,7 @@ fun RenderEditorDialog(
                 onApplyPreset = { preset ->
                     val target = selectedBlock ?: return@StylePresetsBottomSheet
                     val snapshot = blocks
-                    blocks = blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b }
+                    commitBlockChange(blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b })
                     showPresetsSheet = false
                     showUndoSnackbar(
                         message = context.getString(R.string.typeset_preset_applied_snackbar, preset.name),

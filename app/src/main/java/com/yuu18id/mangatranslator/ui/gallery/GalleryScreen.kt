@@ -326,7 +326,7 @@ fun GalleryScreen(
                         if (items.isNotEmpty()) {
                             Box {
                                 IconButton(onClick = { showMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.gallery_item_more_desc))
                                 }
                                 DropdownMenu(
                                     expanded = showMenu,
@@ -731,7 +731,7 @@ private fun GalleryHistoryCard(
                         Box {
                             IconButton(
                                 onClick = { showCardMenu = true },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,

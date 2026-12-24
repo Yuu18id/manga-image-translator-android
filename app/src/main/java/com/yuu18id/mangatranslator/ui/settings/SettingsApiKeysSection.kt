@@ -346,7 +346,7 @@ fun ProviderApiKeyCard(
                                     context.startActivity(intent)
                                 }
                             },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.OpenInNew,
@@ -358,7 +358,7 @@ fun ProviderApiKeyCard(
                     }
                     IconButton(
                         onClick = onToggleExpand,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -623,6 +623,12 @@ fun CustomSystemPromptSection(
         )
     }
 
+    LaunchedEffect(localCustomText, isCustomActive) {
+        if (!isCustomActive || localCustomText == currentSavedPrompt) return@LaunchedEffect
+        delay(350L)
+        viewModel.updateCustomSystemPrompt(localCustomText)
+    }
+
     SettingsSection(
         title = stringResource(R.string.settings_prompt_section_title),
         icon = Icons.Default.Psychology
@@ -686,7 +692,6 @@ fun CustomSystemPromptSection(
                         value = localCustomText,
                         onValueChange = {
                             localCustomText = it
-                            viewModel.updateCustomSystemPrompt(it)
                         },
                         label = { Text(stringResource(R.string.settings_prompt_input_label)) },
                         placeholder = { Text(stringResource(R.string.settings_prompt_input_placeholder)) },

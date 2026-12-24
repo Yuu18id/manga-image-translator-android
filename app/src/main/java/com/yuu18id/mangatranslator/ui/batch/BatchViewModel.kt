@@ -26,6 +26,8 @@ class BatchViewModel @Inject constructor(
 
     fun clearFolderNotice() = batchTranslationManager.clearFolderNotice()
 
+    fun clearError() = batchTranslationManager.clearError()
+
     fun movePageUp(index: Int) = batchTranslationManager.movePageUp(index)
 
     fun movePageDown(index: Int) = batchTranslationManager.movePageDown(index)

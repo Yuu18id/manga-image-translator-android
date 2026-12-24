@@ -10,7 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.RotateLeft
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,14 +42,47 @@ fun DetectionEditorDialog(
 ) {
     BackHandler(onBack = onDismiss)
 
-    var boxes by remember(initialDetections) {
-        mutableStateOf(
-            initialDetections.mapIndexed { idx, q -> EditableBox.fromQuadrilateral(idx + 1, q) }
+    val initialBoxes = remember(initialDetections) {
+        initialDetections.mapIndexed { idx, q -> EditableBox.fromQuadrilateral(idx + 1, q) }
+    }
+    var boxes by remember(initialDetections) { mutableStateOf(initialBoxes) }
+    val historyStack = remember(initialDetections) { EditorHistoryStack<List<EditableBox>>() }
+    var selectedBoxId by remember(initialDetections) { mutableStateOf<Int?>(null) }
+    var isAddBoxMode by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var nextBoxId by remember(initialDetections) { mutableIntStateOf(initialDetections.size + 1) }
+
+    fun applyBoxMutation(next: List<EditableBox>) {
+        if (next == boxes) return
+        historyStack.pushSnapshot(boxes)
+        boxes = next
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            icon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(stringResource(R.string.typeset_reset_dialog_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.typeset_reset_dialog_msg)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        applyBoxMutation(initialBoxes)
+                        selectedBoxId = null
+                        isAddBoxMode = false
+                        showResetConfirmDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.action_reset))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
     }
-    var selectedBoxId by remember { mutableStateOf<Int?>(null) }
-    var isAddBoxMode by remember { mutableStateOf(false) }
-    var nextBoxId by remember(initialDetections) { mutableIntStateOf(initialDetections.size + 1) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -113,7 +148,7 @@ fun DetectionEditorDialog(
                                         boundW = imageBitmap.width.toFloat(),
                                         boundH = imageBitmap.height.toFloat()
                                     )
-                                    boxes = boxes.map { if (it.id == reset.id) reset else it }
+                                    applyBoxMutation(boxes.map { if (it.id == reset.id) reset else it })
                                 },
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer
@@ -144,7 +179,7 @@ fun DetectionEditorDialog(
 
                     OutlinedButton(
                         onClick = {
-                            boxes = boxes.filter { it.id != selectedBoxId }
+                            applyBoxMutation(boxes.filter { it.id != selectedBoxId })
                             selectedBoxId = null
                         },
                         colors = ButtonDefaults.outlinedButtonColors(
@@ -210,6 +245,40 @@ fun DetectionEditorDialog(
                         }
                     },
                     actions = {
+                        IconButton(
+                            enabled = historyStack.canUndo,
+                            onClick = {
+                                historyStack.undo(boxes)?.let { restored ->
+                                    boxes = restored
+                                    if (selectedBoxId != null && restored.none { it.id == selectedBoxId }) {
+                                        selectedBoxId = null
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = stringResource(R.string.typeset_inpaint_undo)
+                            )
+                        }
+
+                        IconButton(
+                            enabled = historyStack.canRedo,
+                            onClick = {
+                                historyStack.redo(boxes)?.let { restored ->
+                                    boxes = restored
+                                    if (selectedBoxId != null && restored.none { it.id == selectedBoxId }) {
+                                        selectedBoxId = null
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = stringResource(R.string.typeset_inpaint_redo)
+                            )
+                        }
+
                         // Toggle Add Box Mode
                         FilledIconToggleButton(
                             checked = isAddBoxMode,
@@ -226,13 +295,8 @@ fun DetectionEditorDialog(
 
                         // Reset to original detections
                         IconButton(
-                            onClick = {
-                                boxes = initialDetections.mapIndexed { idx, q ->
-                                    EditableBox.fromQuadrilateral(idx + 1, q)
-                                }
-                                selectedBoxId = null
-                                isAddBoxMode = false
-                            }
+                            enabled = boxes != initialBoxes,
+                            onClick = { showResetConfirmDialog = true }
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.editor_action_reset))
                         }
@@ -291,11 +355,11 @@ fun DetectionEditorDialog(
                             if (id != null) isAddBoxMode = false
                         },
                         onUpdateBox = { updated ->
-                            boxes = boxes.map { if (it.id == updated.id) updated else it }
+                            applyBoxMutation(boxes.map { if (it.id == updated.id) updated else it })
                         },
                         onAddNewBox = { rect ->
                             val newBox = EditableBox.fromRect(nextBoxId++, rect)
-                            boxes = boxes + newBox
+                            applyBoxMutation(boxes + newBox)
                             selectedBoxId = newBox.id
                             isAddBoxMode = false
                         }

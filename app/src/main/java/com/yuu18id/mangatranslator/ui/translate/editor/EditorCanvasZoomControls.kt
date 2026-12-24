@@ -21,8 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yuu18id.mangatranslator.R
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -62,7 +64,7 @@ internal fun EditorZoomBadge(
             )
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.action_close),
                 tint = Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.size(13.dp)
             )

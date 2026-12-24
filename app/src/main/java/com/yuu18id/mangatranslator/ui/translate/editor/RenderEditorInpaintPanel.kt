@@ -194,7 +194,9 @@ internal fun InpaintModeBottomPanel(
                         ) {
                             Icon(
                                 imageVector = if (isEraser) Icons.Default.AutoFixOff else Icons.Default.Brush,
-                                contentDescription = stringResource(R.string.typeset_inpaint_tool_eraser),
+                                contentDescription = stringResource(
+                                    if (isEraser) R.string.typeset_inpaint_tool_eraser else R.string.typeset_inpaint_tool_brush
+                                ),
                                 tint = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp)
                             )
