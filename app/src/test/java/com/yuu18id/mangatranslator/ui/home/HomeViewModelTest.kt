@@ -4,7 +4,6 @@ import com.yuu18id.mangatranslator.domain.model.BatchPageItem
 import com.yuu18id.mangatranslator.domain.model.BatchPageStatus
 import com.yuu18id.mangatranslator.domain.model.BatchUiState
 import com.yuu18id.mangatranslator.domain.model.Language
-import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -49,7 +48,6 @@ class HomeViewModelTest {
 
         val state = HomeViewModel.buildUiState(
             history = batch12 + olderSingles,
-            config = TranslationConfig(),
             batchState = BatchUiState()
         )
 
@@ -71,7 +69,6 @@ class HomeViewModelTest {
 
         val running = HomeViewModel.buildUiState(
             history = emptyList(),
-            config = TranslationConfig(),
             batchState = BatchUiState(pages = samplePages, isProcessing = true, completedCount = 1)
         )
         assertNotNull(running.activeBatch)
@@ -80,7 +77,6 @@ class HomeViewModelTest {
 
         val finished = HomeViewModel.buildUiState(
             history = emptyList(),
-            config = TranslationConfig(),
             batchState = BatchUiState(
                 pages = samplePages.map { it.copy(status = BatchPageStatus.COMPLETED) },
                 isProcessing = false,

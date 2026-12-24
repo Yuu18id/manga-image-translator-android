@@ -4,6 +4,7 @@ import android.net.Uri
 import com.yuu18id.mangatranslator.BuildConfig
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.di.NetworkModule
+import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import kotlinx.coroutines.CancellationException
@@ -48,7 +49,7 @@ class GoogleTranslator @Inject constructor(
         }
     }
 
-    private fun translateSingleBlock(
+    private suspend fun translateSingleBlock(
         block: TextBlock,
         sourceLangCode: String,
         targetLangCode: String
@@ -70,7 +71,7 @@ class GoogleTranslator @Inject constructor(
             .build()
 
         val translatedText = try {
-            client.newCall(request).execute().use { response ->
+            NetworkModule.awaitCall(client, request).use { response ->
                 if (!response.isSuccessful) {
                     try {
                         if (BuildConfig.DEBUG) {
@@ -128,34 +129,34 @@ class GoogleTranslator @Inject constructor(
         }
     }
 
-    private fun toGoogleLanguageCode(lang: com.yuu18id.mangatranslator.domain.model.Language?): String {
+    private fun toGoogleLanguageCode(lang: Language?): String {
         if (lang == null) return "auto"
         return when (lang) {
-            com.yuu18id.mangatranslator.domain.model.Language.ENG -> "en"
-            com.yuu18id.mangatranslator.domain.model.Language.JPN -> "ja"
-            com.yuu18id.mangatranslator.domain.model.Language.CHS -> "zh-CN"
-            com.yuu18id.mangatranslator.domain.model.Language.CHT -> "zh-TW"
-            com.yuu18id.mangatranslator.domain.model.Language.KOR -> "ko"
-            com.yuu18id.mangatranslator.domain.model.Language.FRA -> "fr"
-            com.yuu18id.mangatranslator.domain.model.Language.DEU -> "de"
-            com.yuu18id.mangatranslator.domain.model.Language.ESP -> "es"
-            com.yuu18id.mangatranslator.domain.model.Language.IND -> "id"
-            com.yuu18id.mangatranslator.domain.model.Language.ITA -> "it"
-            com.yuu18id.mangatranslator.domain.model.Language.POR -> "pt"
-            com.yuu18id.mangatranslator.domain.model.Language.RUS -> "ru"
-            com.yuu18id.mangatranslator.domain.model.Language.VIE -> "vi"
-            com.yuu18id.mangatranslator.domain.model.Language.ARA -> "ar"
-            com.yuu18id.mangatranslator.domain.model.Language.THA -> "th"
-            com.yuu18id.mangatranslator.domain.model.Language.TUR -> "tr"
-            com.yuu18id.mangatranslator.domain.model.Language.UKR -> "uk"
-            com.yuu18id.mangatranslator.domain.model.Language.POL -> "pl"
-            com.yuu18id.mangatranslator.domain.model.Language.NLD -> "nl"
-            com.yuu18id.mangatranslator.domain.model.Language.CSY -> "cs"
-            com.yuu18id.mangatranslator.domain.model.Language.HUN -> "hu"
-            com.yuu18id.mangatranslator.domain.model.Language.ELL -> "el"
-            com.yuu18id.mangatranslator.domain.model.Language.SWE -> "sv"
-            com.yuu18id.mangatranslator.domain.model.Language.ROM -> "ro"
-            com.yuu18id.mangatranslator.domain.model.Language.HRV -> "hr"
+            Language.ENG -> "en"
+            Language.JPN -> "ja"
+            Language.CHS -> "zh-CN"
+            Language.CHT -> "zh-TW"
+            Language.KOR -> "ko"
+            Language.FRA -> "fr"
+            Language.DEU -> "de"
+            Language.ESP -> "es"
+            Language.IND -> "id"
+            Language.ITA -> "it"
+            Language.POR -> "pt"
+            Language.RUS -> "ru"
+            Language.VIE -> "vi"
+            Language.ARA -> "ar"
+            Language.THA -> "th"
+            Language.TUR -> "tr"
+            Language.UKR -> "uk"
+            Language.POL -> "pl"
+            Language.NLD -> "nl"
+            Language.CSY -> "cs"
+            Language.HUN -> "hu"
+            Language.ELL -> "el"
+            Language.SWE -> "sv"
+            Language.ROM -> "ro"
+            Language.HRV -> "hr"
         }
     }
 

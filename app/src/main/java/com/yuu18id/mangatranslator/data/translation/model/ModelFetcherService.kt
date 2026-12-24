@@ -14,7 +14,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,10 +22,7 @@ class ModelFetcherService @Inject constructor(
     private val client: OkHttpClient
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val fetchClient = client.newBuilder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val fetchClient = NetworkModule.buildMetadataFetchClient(client)
 
     class ProviderHttpException(
         val statusCode: Int,
@@ -111,7 +107,7 @@ class ModelFetcherService @Inject constructor(
         }
     }
 
-    private fun executeGetJson(
+    private suspend fun executeGetJson(
         url: String,
         providerName: String,
         headers: Map<String, String> = emptyMap()
@@ -119,7 +115,7 @@ class ModelFetcherService @Inject constructor(
         val requestBuilder = Request.Builder().url(url).get()
         headers.forEach { (name, value) -> requestBuilder.addHeader(name, value) }
 
-        return fetchClient.newCall(requestBuilder.build()).execute().use { response ->
+        return NetworkModule.awaitCall(fetchClient, requestBuilder.build()).use { response ->
             val body = NetworkModule.readBoundedResponseBody(
                 response,
                 NetworkModule.MODEL_CATALOG_MAX_RESPONSE_BYTES
@@ -132,7 +128,7 @@ class ModelFetcherService @Inject constructor(
         }
     }
 
-    private fun verifyDeepLKey(apiKey: String) {
+    private suspend fun verifyDeepLKey(apiKey: String) {
         requireApiKey(TranslatorType.DEEPL, apiKey)
         executeGetJson(
             url = resolveDeepLUsageUrl(apiKey),
@@ -141,7 +137,7 @@ class ModelFetcherService @Inject constructor(
         )
     }
 
-    private fun fetchOpenRouterModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchOpenRouterModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.OPENROUTER, apiKey)
         val authHeaders = mapOf("Authorization" to "Bearer $apiKey")
         // Verify key scope first because /api/v1/models is a public endpoint
@@ -166,7 +162,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchOpenAiModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchOpenAiModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.OPENAI, apiKey)
         val body = executeGetJson(
             url = "https://api.openai.com/v1/models",
@@ -184,7 +180,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchGeminiModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchGeminiModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.GEMINI, apiKey)
         val body = executeGetJson(
             url = "https://generativelanguage.googleapis.com/v1beta/models",
@@ -208,7 +204,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchClaudeModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchClaudeModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.CLAUDE, apiKey)
         val body = executeGetJson(
             url = "https://api.anthropic.com/v1/models",
@@ -228,7 +224,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchGroqModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchGroqModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.GROQ, apiKey)
         val body = executeGetJson(
             url = "https://api.groq.com/openai/v1/models",
@@ -247,7 +243,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchDeepSeekModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchDeepSeekModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.DEEPSEEK, apiKey)
         val body = executeGetJson(
             url = "https://api.deepseek.com/models",
@@ -263,7 +259,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchGlmModels(apiKey: String): List<AiModelInfo> {
+    private suspend fun fetchGlmModels(apiKey: String): List<AiModelInfo> {
         requireApiKey(TranslatorType.GLM, apiKey)
         val body = executeGetJson(
             url = "https://open.bigmodel.cn/api/paas/v4/models",
@@ -279,7 +275,7 @@ class ModelFetcherService @Inject constructor(
         }.sortedBy { it.id }
     }
 
-    private fun fetchCustomModels(apiKey: String, baseUrl: String): List<AiModelInfo> {
+    private suspend fun fetchCustomModels(apiKey: String, baseUrl: String): List<AiModelInfo> {
         val url = NetworkModule.validateCustomEndpointUrl(resolveCustomModelsUrl(baseUrl)).toString()
         val headers = if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer $apiKey") else emptyMap()
         val body = executeGetJson(url = url, providerName = "Custom OpenAI", headers = headers)

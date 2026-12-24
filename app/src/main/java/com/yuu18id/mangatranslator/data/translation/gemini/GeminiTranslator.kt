@@ -9,7 +9,9 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -123,14 +125,16 @@ class GeminiTranslator @Inject constructor(
             .post(body)
             .build()
 
-        val content = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val errBody = NetworkModule.readBoundedResponseBody(response)
-                throw Exception(LlmErrorFormatter.formatHttpError("Gemini", response.code, errBody))
+        val content = withContext(Dispatchers.IO) {
+            NetworkModule.awaitCall(client, request).use { response ->
+                if (!response.isSuccessful) {
+                    val errBody = NetworkModule.readBoundedResponseBody(response)
+                    throw Exception(LlmErrorFormatter.formatHttpError("Gemini", response.code, errBody))
+                }
+                if (response.body == null) throw Exception("Gemini: Empty response")
+                val responseBody = NetworkModule.readBoundedResponseBody(response)
+                parseGeminiResponse(responseBody, DEFAULT_JSON)
             }
-            if (response.body == null) throw Exception("Gemini: Empty response")
-            val responseBody = NetworkModule.readBoundedResponseBody(response)
-            parseGeminiResponse(responseBody, DEFAULT_JSON)
         }
 
         return LlmResponseParser.applyToBlocksValidated(

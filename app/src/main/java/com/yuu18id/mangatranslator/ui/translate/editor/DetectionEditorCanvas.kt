@@ -67,6 +67,8 @@ fun DetectionEditorCanvas(
     val currentOnSelectBox by rememberUpdatedState(onSelectBox)
     val currentOnUpdateBox by rememberUpdatedState(onUpdateBox)
     val currentOnAddNewBox by rememberUpdatedState(onAddNewBox)
+    // Local draw-phase drag buffer: avoids 60-120Hz full-dialog recomposition while dragging/resizing/rotating.
+    var liveDraggedBox by remember { mutableStateOf<EditableBox?>(null) }
 
     val boxPath = remember { Path() }
     val arrowHeadPath = remember { Path() }
@@ -242,6 +244,10 @@ fun DetectionEditorCanvas(
                             offset = newOffset
 
                             event.changes.forEach { it.consume() }
+                            liveDraggedBox?.let { committed ->
+                                liveDraggedBox = null
+                                currentOnUpdateBox(committed)
+                            }
                             activeDragMode = DragMode.NONE
                             dragMode = DragMode.NONE
                             pendingSelectBoxId = null
@@ -289,13 +295,13 @@ fun DetectionEditorCanvas(
                                         (change.position.x - rotatePivotScreen.x).toDouble()
                                     )
                                     val deltaDeg = ((curAngleRad - rotateStartAngleRad) * 180.0 / PI).toFloat()
-                                    currentOnUpdateBox(capturedInit.rotatedBy(deltaDeg))
+                                    liveDraggedBox = capturedInit.rotatedBy(deltaDeg)
                                 } else if (capturedInit != null && dragTargetBoxId != null) {
                                     val totalDx = curImgPt.x - downImgPt.x
                                     val totalDy = curImgPt.y - downImgPt.y
 
                                     if (activeDragMode == DragMode.MOVE_BOX) {
-                                        currentOnUpdateBox(capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight))
+                                        liveDraggedBox = capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight)
                                     } else {
                                         val cornerIndex = when (activeDragMode) {
                                             DragMode.RESIZE_CORNER_0 -> 0
@@ -305,19 +311,23 @@ fun DetectionEditorCanvas(
                                             else -> null
                                         }
                                         if (cornerIndex != null) {
-                                            currentOnUpdateBox(
-                                                capturedInit.resizeCornerOriented(
-                                                    cornerIndex = cornerIndex,
-                                                    newPt = curImgPtUnclamped,
-                                                    boundW = imageWidth,
-                                                    boundH = imageHeight
-                                                )
+                                            liveDraggedBox = capturedInit.resizeCornerOriented(
+                                                cornerIndex = cornerIndex,
+                                                newPt = curImgPtUnclamped,
+                                                boundW = imageWidth,
+                                                boundH = imageHeight
                                             )
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    // Commit any live drag/resize/rotate edit once at pointer-up
+                    liveDraggedBox?.let { committed ->
+                        liveDraggedBox = null
+                        currentOnUpdateBox(committed)
                     }
 
                     // Handle Drag End for new box creation or Tap selection / Double tap to zoom
@@ -381,6 +391,7 @@ fun DetectionEditorCanvas(
             val viewWidth = size.width
             val viewHeight = size.height
             if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
+            if (nativeImageBitmap.isRecycled) return@Canvas
 
             val baseScale = min(viewWidth / imageWidth, viewHeight / imageHeight)
             val fitWidth = imageWidth * baseScale
@@ -403,6 +414,7 @@ fun DetectionEditorCanvas(
             val viewWidth = size.width
             val viewHeight = size.height
             if (viewWidth <= 0f || viewHeight <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
+            if (nativeImageBitmap.isRecycled) return@Canvas
 
             val baseScale = min(viewWidth / imageWidth, viewHeight / imageHeight)
             val fitWidth = imageWidth * baseScale
@@ -418,8 +430,11 @@ fun DetectionEditorCanvas(
             }
 
             // 2. Draw all bounding boxes (stroke styles cached per density)
+            val dragged = liveDraggedBox
 
-            for (box in boxes) {
+            for (rawBox in boxes) {
+                val box = if (dragged != null && rawBox.id == dragged.id) dragged else rawBox
+                if (box.pts.size < 4) continue
                 val isSelected = box.id == selectedBoxId
                 boxPath.reset()
                 val p0 = imageToScreen(box.pts[0].x, box.pts[0].y)

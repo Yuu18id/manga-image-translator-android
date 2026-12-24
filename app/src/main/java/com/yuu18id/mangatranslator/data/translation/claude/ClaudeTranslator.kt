@@ -2,12 +2,16 @@ package com.yuu18id.mangatranslator.data.translation.claude
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
 import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -68,7 +72,7 @@ class ClaudeTranslator @Inject constructor(
 
         val sourceLang = config.sourceLang?.displayName ?: "Auto"
         val targetLang = config.targetLang.displayName
-        val prompt = com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig.buildUserPrompt(
+        val prompt = LlmPromptConfig.buildUserPrompt(
             sourceLang,
             targetLang,
             textBlocks
@@ -79,7 +83,7 @@ class ClaudeTranslator @Inject constructor(
 
         val requestBody = ClaudeRequest(
             model = selectedModel,
-            system = com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt),
+            system = LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt),
             messages = listOf(Message(role = "user", content = prompt))
         )
 
@@ -91,17 +95,19 @@ class ClaudeTranslator @Inject constructor(
             .post(body)
             .build()
 
-        val content = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val errBody = NetworkModule.readBoundedResponseBody(response)
-                throw Exception(LlmErrorFormatter.formatHttpError("Claude", response.code, errBody))
+        val content = withContext(Dispatchers.IO) {
+            NetworkModule.awaitCall(client, request).use { response ->
+                if (!response.isSuccessful) {
+                    val errBody = NetworkModule.readBoundedResponseBody(response)
+                    throw Exception(LlmErrorFormatter.formatHttpError("Claude", response.code, errBody))
+                }
+                if (response.body == null) throw Exception("Claude: Empty response")
+                val responseBody = NetworkModule.readBoundedResponseBody(response)
+                parseClaudeResponse(responseBody, DEFAULT_JSON)
             }
-            if (response.body == null) throw Exception("Claude: Empty response")
-            val responseBody = NetworkModule.readBoundedResponseBody(response)
-            parseClaudeResponse(responseBody, DEFAULT_JSON)
         }
 
-        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(
+        return LlmResponseParser.applyToBlocksValidated(
             content = content,
             textBlocks = textBlocks,
             providerName = "Claude"

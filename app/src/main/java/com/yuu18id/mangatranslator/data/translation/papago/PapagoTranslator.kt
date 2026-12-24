@@ -87,7 +87,7 @@ class PapagoTranslator @Inject constructor(
                             .post(formBody)
                             .build()
 
-                        val translatedText = client.newCall(request).execute().use { response ->
+                        val translatedText = NetworkModule.awaitCall(client, request).use { response ->
                             if (!response.isSuccessful) {
                                 val errBody = NetworkModule.readBoundedResponseBody(response)
                                 throw Exception(LlmErrorFormatter.formatHttpError("Papago", response.code, errBody))

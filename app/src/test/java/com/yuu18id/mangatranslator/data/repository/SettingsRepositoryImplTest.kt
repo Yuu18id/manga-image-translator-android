@@ -245,4 +245,43 @@ class SettingsRepositoryImplTest {
             dsScope.cancel()
         }
     }
+
+    @Test
+    fun cachedModels_storedInCacheDirAndMigratedOutOfDataStore() = runBlocking {
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dsFile = tempFolder.newFile("model_catalog_settings.preferences_pb")
+            val cacheDir = tempFolder.newFolder("model_catalogs")
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { dsFile }
+            )
+            // Seed legacy DataStore cached_models_OPENROUTER entry
+            dataStore.edit { prefs ->
+                prefs[stringPreferencesKey("cached_models_OPENROUTER")] =
+                    """[{"id":"legacy/model","displayName":"Legacy Model"}]"""
+            }
+
+            val repo = SettingsRepositoryImpl(SettingsDataStore(dataStore), cacheDir)
+            val migrated = repo.getCachedModels(TranslatorType.OPENROUTER).first()
+            assertEquals(1, migrated.size)
+            assertEquals("legacy/model", migrated.first().id)
+
+            // Legacy entry should be removed from DataStore and written to cacheDir file
+            val remainingLegacy = dataStore.data.first()[stringPreferencesKey("cached_models_OPENROUTER")]
+            assertEquals(null, remainingLegacy)
+
+            val freshModels = listOf(
+                com.yuu18id.mangatranslator.data.translation.model.AiModelInfo("openai/gpt-4o", "GPT-4o")
+            )
+            repo.saveCachedModels(TranslatorType.OPENROUTER, freshModels)
+            assertEquals(freshModels, repo.getCachedModels(TranslatorType.OPENROUTER).first())
+
+            // Reload from disk with a new repository instance
+            val repoReloaded = SettingsRepositoryImpl(SettingsDataStore(dataStore), cacheDir)
+            assertEquals(freshModels, repoReloaded.getCachedModels(TranslatorType.OPENROUTER).first())
+        } finally {
+            dsScope.cancel()
+        }
+    }
 }

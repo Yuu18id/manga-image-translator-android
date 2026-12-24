@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.data.repository
 
+import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -19,21 +20,47 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import javax.inject.Inject
 
-class SettingsRepositoryImpl @Inject constructor(
-    private val settingsDataStore: SettingsDataStore
+class SettingsRepositoryImpl internal constructor(
+    private val settingsDataStore: SettingsDataStore,
+    private val modelCatalogCacheDir: File?
 ) : SettingsRepository {
 
+    @Inject
+    constructor(
+        settingsDataStore: SettingsDataStore,
+        @ApplicationContext context: Context
+    ) : this(
+        settingsDataStore = settingsDataStore,
+        modelCatalogCacheDir = File(context.cacheDir, MODEL_CATALOG_CACHE_DIR_NAME)
+    )
+
+    internal constructor(settingsDataStore: SettingsDataStore) : this(
+        settingsDataStore = settingsDataStore,
+        modelCatalogCacheDir = null
+    )
+
     private val json = Json { ignoreUnknownKeys = true }
+    private val cachedModelsState = MutableStateFlow<Map<TranslatorType, List<AiModelInfo>>>(emptyMap())
+    private val modelCacheLock = Any()
 
     companion object {
+        private const val MODEL_CATALOG_CACHE_DIR_NAME = "model_catalogs"
         private val PREF_TRANSLATOR_TYPE = stringPreferencesKey("translator_type")
         private val LEGACY_PREF_SOURCE_LANG = stringPreferencesKey("source_lang")
         private val PREF_SOURCE_LANG = stringPreferencesKey("source_lang_v2")
@@ -212,29 +239,106 @@ class SettingsRepositoryImpl @Inject constructor(
         settingsDataStore.saveConfigString("model_${translatorType.name}", modelId.trim())
     }
 
-    override fun getCachedModels(translatorType: TranslatorType): Flow<List<AiModelInfo>> {
-        return settingsDataStore.getConfigString("cached_models_${translatorType.name}", "")
-            .distinctUntilChanged()
-            .map { jsonStr ->
-                if (jsonStr.isBlank()) {
-                    emptyList()
+    private fun decodeCachedModelsJson(jsonStr: String): List<AiModelInfo> {
+        if (jsonStr.isBlank()) return emptyList()
+        return runCatching {
+            val decoded = json.decodeFromString<List<AiModelInfo>>(jsonStr)
+            // Sanitize old presets with claims
+            if (decoded.any { it.displayName.contains("Recommended", ignoreCase = true) }) {
+                emptyList()
+            } else {
+                decoded
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun modelCacheFile(translatorType: TranslatorType): File? {
+        val dir = modelCatalogCacheDir ?: return null
+        return File(dir, "${translatorType.name}.json")
+    }
+
+    private suspend fun ensureModelCatalogLoaded(translatorType: TranslatorType) {
+        if (translatorType in cachedModelsState.value) return
+        val cacheFile = modelCacheFile(translatorType) ?: return
+        val loaded = withContext(Dispatchers.IO) {
+            val fromDisk = synchronized(modelCacheLock) {
+                if (cacheFile.exists() && cacheFile.length() > 0L) {
+                    runCatching { decodeCachedModelsJson(cacheFile.readText(Charsets.UTF_8)) }.getOrNull()
                 } else {
-                    runCatching {
-                        val decoded = json.decodeFromString<List<AiModelInfo>>(jsonStr)
-                        // Sanitize old presets with claims
-                        if (decoded.any { it.displayName.contains("Recommended", ignoreCase = true) }) {
-                            emptyList()
-                        } else {
-                            decoded
-                        }
-                    }.getOrDefault(emptyList())
+                    null
                 }
             }
+            if (fromDisk != null) {
+                fromDisk
+            } else {
+                // One-time migration from legacy Preferences DataStore entry to cacheDir file
+                val legacyKey = stringPreferencesKey("cached_models_${translatorType.name}")
+                val legacyRaw = settingsDataStore.preferencesFlow.first()[legacyKey].orEmpty()
+                val migrated = decodeCachedModelsJson(legacyRaw)
+                if (legacyRaw.isNotEmpty()) {
+                    if (migrated.isNotEmpty()) {
+                        writeModelCatalogFile(cacheFile, migrated)
+                    }
+                    settingsDataStore.editPreferences { prefs -> prefs.remove(legacyKey) }
+                }
+                migrated
+            }
+        }
+        cachedModelsState.update { current ->
+            if (translatorType in current) current else current + (translatorType to loaded)
+        }
+    }
+
+    private fun writeModelCatalogFile(cacheFile: File, models: List<AiModelInfo>) {
+        synchronized(modelCacheLock) {
+            cacheFile.parentFile?.let { dir ->
+                if (!dir.exists()) dir.mkdirs()
+            }
+            val encoded = json.encodeToString(models)
+            val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+            try {
+                tmpFile.writeText(encoded, Charsets.UTF_8)
+                if (!tmpFile.renameTo(cacheFile)) {
+                    cacheFile.writeText(encoded, Charsets.UTF_8)
+                }
+            } finally {
+                if (tmpFile.exists()) tmpFile.delete()
+            }
+        }
+    }
+
+    override fun getCachedModels(translatorType: TranslatorType): Flow<List<AiModelInfo>> {
+        if (modelCatalogCacheDir == null) {
+            return settingsDataStore.getConfigString("cached_models_${translatorType.name}", "")
+                .distinctUntilChanged()
+                .map(::decodeCachedModelsJson)
+        }
+        return flow {
+            ensureModelCatalogLoaded(translatorType)
+            emitAll(
+                cachedModelsState
+                    .map { it[translatorType].orEmpty() }
+                    .distinctUntilChanged()
+            )
+        }
     }
 
     override suspend fun saveCachedModels(translatorType: TranslatorType, models: List<AiModelInfo>) {
-        val jsonStr = json.encodeToString(models)
-        settingsDataStore.saveConfigString("cached_models_${translatorType.name}", jsonStr)
+        val cacheFile = modelCacheFile(translatorType)
+        if (cacheFile == null) {
+            val jsonStr = json.encodeToString(models)
+            settingsDataStore.saveConfigString("cached_models_${translatorType.name}", jsonStr)
+            return
+        }
+        withContext(Dispatchers.IO) {
+            writeModelCatalogFile(cacheFile, models)
+            // Ensure no bulky legacy copy remains in Preferences DataStore
+            val legacyKey = stringPreferencesKey("cached_models_${translatorType.name}")
+            settingsDataStore.editPreferences { prefs ->
+                if (prefs.contains(legacyKey)) prefs.remove(legacyKey)
+            }
+        }
+        cachedModelsState.update { it + (translatorType to models) }
     }
 
     override fun getCustomBaseUrl(): Flow<String> {

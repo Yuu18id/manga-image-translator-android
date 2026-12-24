@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,11 +34,27 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 import com.yuu18id.mangatranslator.ui.translate.editor.StylePreviewBadge
 import com.yuu18id.mangatranslator.ui.translate.editor.TypographySliderRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+@Composable
+private fun rememberAsyncPreviewFontFamily(
+    vararg keys: Any?,
+    loader: () -> android.graphics.Typeface?
+): ComposeFontFamily {
+    val currentLoader by rememberUpdatedState(loader)
+    val fontFamily by produceState<ComposeFontFamily>(initialValue = ComposeFontFamily.Default, keys = keys) {
+        value = withContext(Dispatchers.IO) {
+            currentLoader()?.let { ComposeFontFamily(it) } ?: ComposeFontFamily.Default
+        }
+    }
+    return fontFamily
+}
 
 @Composable
 private fun FontPreviewBadge(
@@ -78,11 +96,18 @@ fun CustomFontsSettingsSection(
     val defaultImportedId = uiState.config.render.defaultImportedFontId
     val selectedImported = uiState.importedFonts.firstOrNull { it.id == defaultImportedId }
     val selectedLabel = selectedImported?.displayName ?: defaultFamily.displayName
-    val selectedTypeface = remember(defaultFamily, defaultImportedId, uiState.importedFonts) {
-        if (selectedImported != null) {
-            viewModel.getTypefaceForImportedFont(selectedImported.id)
-        } else {
-            viewModel.getTypefaceForFamily(defaultFamily)
+    val selectedTypeface by produceState<android.graphics.Typeface?>(
+        initialValue = null,
+        key1 = defaultFamily,
+        key2 = defaultImportedId,
+        key3 = selectedImported?.filePath
+    ) {
+        value = withContext(Dispatchers.IO) {
+            if (selectedImported != null) {
+                viewModel.getTypefaceForImportedFont(selectedImported.id)
+            } else {
+                viewModel.getTypefaceForFamily(defaultFamily)
+            }
         }
     }
     val selectedPreviewFamily = remember(selectedTypeface) {
@@ -172,9 +197,8 @@ fun CustomFontsSettingsSection(
                 ) {
                     CustomFontFamily.entries.forEach { family ->
                         val isSelected = selectedImported == null && family == defaultFamily
-                        val previewFamily = remember(family) {
-                            viewModel.getTypefaceForFamily(family)?.let { ComposeFontFamily(it) }
-                                ?: ComposeFontFamily.Default
+                        val previewFamily = rememberAsyncPreviewFontFamily(family) {
+                            viewModel.getTypefaceForFamily(family)
                         }
                         DropdownMenuItem(
                             leadingIcon = {
@@ -210,9 +234,8 @@ fun CustomFontsSettingsSection(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         uiState.importedFonts.forEach { imported ->
                             val isSelected = selectedImported?.id == imported.id
-                            val previewFamily = remember(imported.id, imported.filePath) {
-                                viewModel.getTypefaceForImportedFont(imported.id)?.let { ComposeFontFamily(it) }
-                                    ?: ComposeFontFamily.Default
+                            val previewFamily = rememberAsyncPreviewFontFamily(imported.id, imported.filePath) {
+                                viewModel.getTypefaceForImportedFont(imported.id)
                             }
                             DropdownMenuItem(
                                 leadingIcon = {
@@ -743,25 +766,32 @@ private fun ManageCustomFontsBottomSheet(
                     )
                 }
             } else {
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.48f, minDp = 120, maxDp = 360))
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.48f, minDp = 120, maxDp = 360)),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    importedFonts.forEach { imported ->
-                        key(imported.id) {
-                            val previewFamily = remember(imported.id, imported.filePath) {
+                    items(
+                        items = importedFonts,
+                        key = { it.id },
+                        contentType = { "imported_font_row" }
+                    ) { imported ->
+                        val previewFamily by produceState<ComposeFontFamily>(
+                            initialValue = ComposeFontFamily.Default,
+                            key1 = imported.id,
+                            key2 = imported.filePath
+                        ) {
+                            value = withContext(Dispatchers.IO) {
                                 resolvePreviewFamily(imported)
                             }
-                            ImportedFontManageRow(
-                                font = imported,
-                                previewFamily = previewFamily,
-                                isDefault = activeDefaultImportedId == imported.id,
-                                onDelete = { onDeleteFont(imported) }
-                            )
                         }
+                        ImportedFontManageRow(
+                            font = imported,
+                            previewFamily = previewFamily,
+                            isDefault = activeDefaultImportedId == imported.id,
+                            onDelete = { onDeleteFont(imported) }
+                        )
                     }
                 }
             }

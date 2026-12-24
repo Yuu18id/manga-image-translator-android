@@ -5,15 +5,22 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
+import java.io.IOException
 import java.net.InetAddress
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
@@ -75,51 +82,51 @@ object NetworkModule {
         }
     }
 
+    // Intelligent retry with exponential backoff for HTTP 429 (Too Many Requests),
+    // 503 (Service Unavailable), and 504 (Gateway Timeout).
+    private val rateLimitRetryInterceptor = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        var response = chain.proceed(request)
+        var attempt = 0
+        val maxRetries = 2
+
+        while ((response.code == 429 || response.code == 503 || response.code == 504) && attempt < maxRetries) {
+            attempt++
+            val retryAfterHeader = response.header("Retry-After")
+            val delayMs = if (retryAfterHeader != null) {
+                val seconds = retryAfterHeader.toLongOrNull()
+                if (seconds != null && seconds in 1..30) {
+                    seconds * 1000L
+                } else {
+                    1500L * attempt
+                }
+            } else {
+                1500L * attempt
+            }
+
+            try {
+                android.util.Log.w(
+                    "NetworkModule",
+                    "HTTP ${response.code} from ${request.url.host}. Backing off for ${delayMs}ms (attempt $attempt/$maxRetries)..."
+                )
+            } catch (_: Throwable) {}
+
+            response.close()
+            try {
+                Thread.sleep(delayMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw java.io.InterruptedIOException("Backoff sleep interrupted during HTTP retry")
+            }
+            response = chain.proceed(request)
+        }
+        response
+    }
+
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
         val loggingInterceptor = buildLoggingInterceptor()
-
-        // Intelligent retry with exponential backoff for HTTP 429 (Too Many Requests),
-        // 503 (Service Unavailable), and 504 (Gateway Timeout).
-        val rateLimitRetryInterceptor = okhttp3.Interceptor { chain ->
-            val request = chain.request()
-            var response = chain.proceed(request)
-            var attempt = 0
-            val maxRetries = 2
-
-            while ((response.code == 429 || response.code == 503 || response.code == 504) && attempt < maxRetries) {
-                attempt++
-                val retryAfterHeader = response.header("Retry-After")
-                val delayMs = if (retryAfterHeader != null) {
-                    val seconds = retryAfterHeader.toLongOrNull()
-                    if (seconds != null && seconds in 1..30) {
-                        seconds * 1000L
-                    } else {
-                        1500L * attempt
-                    }
-                } else {
-                    1500L * attempt
-                }
-
-                try {
-                    android.util.Log.w(
-                        "NetworkModule",
-                        "HTTP ${response.code} from ${request.url.host}. Backing off for ${delayMs}ms (attempt $attempt/$maxRetries)..."
-                    )
-                } catch (_: Throwable) {}
-
-                response.close()
-                try {
-                    Thread.sleep(delayMs)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw java.io.InterruptedIOException("Backoff sleep interrupted during HTTP retry")
-                }
-                response = chain.proceed(request)
-            }
-            response
-        }
 
         return OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
@@ -153,6 +160,56 @@ object NetworkModule {
             .addInterceptor(cleartextSecurityInterceptor)
             .addNetworkInterceptor(cleartextSecurityInterceptor)
             .build()
+    }
+
+    /**
+     * Lightweight HTTP client for Settings API key verification & model catalog fetches.
+     * Derives from [apiClient] (preserving dispatcher, connection pool, security interceptors,
+     * and any test stub interceptors) while stripping the blocking LLM rate-limit sleep retry
+     * interceptor and tightening timeouts.
+     */
+    internal fun buildMetadataFetchClient(apiClient: OkHttpClient): OkHttpClient {
+        return apiClient.newBuilder()
+            .apply {
+                interceptors().removeAll { it === rateLimitRetryInterceptor }
+            }
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
+     * Executes an OkHttp [request] asynchronously and cancels the underlying [Call] immediately
+     * when the calling coroutine is cancelled, closing any late-arriving [Response] safely.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal suspend fun awaitCall(
+        client: OkHttpClient,
+        request: Request
+    ): Response = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation {
+            runCatching { call.cancel() }
+        }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) {
+                    cont.resumeWithException(e)
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (!cont.isActive) {
+                    runCatching { response.close() }
+                    return
+                }
+                cont.resume(response) {
+                    runCatching { response.close() }
+                }
+            }
+        })
     }
 
     internal const val DEFAULT_MAX_RESPONSE_BYTES = 4L * 1024L * 1024L

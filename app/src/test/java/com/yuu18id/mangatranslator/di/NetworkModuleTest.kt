@@ -384,4 +384,34 @@ class NetworkModuleTest {
         // Explicit local .local HTTPS LAN host resolving to private LAN -> allowed
         org.junit.Assert.assertNull(NetworkModule.validateResolvedAddress(localMdnsUrl, localMdnsUrl, lanAddr))
     }
+
+    @Test
+    fun testMetadataFetchClientDoesNotInheritLlmRateLimitSleepRetry() {
+        val apiClient = NetworkModule.provideOkHttpClient()
+        val fetchClient = NetworkModule.buildMetadataFetchClient(apiClient)
+
+        assertEquals(apiClient.dispatcher, fetchClient.dispatcher)
+        assertEquals(apiClient.connectionPool, fetchClient.connectionPool)
+        assertTrue(fetchClient.callTimeoutMillis < apiClient.callTimeoutMillis)
+
+        var callCount = 0
+        val testClient = fetchClient.newBuilder()
+            .addInterceptor { chain ->
+                callCount++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Too Many Requests")
+                    .body("rate limited".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val response = testClient.newCall(
+            Request.Builder().url("https://openrouter.ai/api/v1/models").build()
+        ).execute()
+        assertEquals(429, response.code)
+        assertEquals("Metadata fetch client must not block/sleep on 429", 1, callCount)
+    }
 }

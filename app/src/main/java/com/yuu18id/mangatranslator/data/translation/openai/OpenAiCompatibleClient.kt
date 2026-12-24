@@ -8,7 +8,9 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -59,7 +61,7 @@ class OpenAiCompatibleClient @Inject constructor(
         )
     }
 
-    fun executeChatCompletion(
+    suspend fun executeChatCompletion(
         url: String,
         apiKey: String,
         model: String,
@@ -67,7 +69,7 @@ class OpenAiCompatibleClient @Inject constructor(
         userPrompt: String,
         providerName: String,
         extraHeaders: Map<String, String> = emptyMap()
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val requestBody = ChatRequest(
             model = model.trim(),
             messages = listOf(
@@ -89,7 +91,7 @@ class OpenAiCompatibleClient @Inject constructor(
             requestBuilder.addHeader(headerName, headerValue)
         }
 
-        return client.newCall(requestBuilder.build()).execute().use { response ->
+        NetworkModule.awaitCall(client, requestBuilder.build()).use { response ->
             val responseBody = NetworkModule.readBoundedResponseBody(response)
             if (!response.isSuccessful) {
                 throw Exception(LlmErrorFormatter.formatHttpError(providerName, response.code, responseBody))

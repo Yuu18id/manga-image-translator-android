@@ -8,7 +8,9 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -95,14 +97,16 @@ class DeepLTranslator @Inject constructor(
             .post(body)
             .build()
 
-        val deepLResponse = client.newCall(request).execute().use { response ->
-            val responseBody = NetworkModule.readBoundedResponseBody(response)
+        val deepLResponse = withContext(Dispatchers.IO) {
+            NetworkModule.awaitCall(client, request).use { response ->
+                val responseBody = NetworkModule.readBoundedResponseBody(response)
 
-            if (!response.isSuccessful) {
-                throw Exception(LlmErrorFormatter.formatHttpError("DeepL", response.code, responseBody))
+                if (!response.isSuccessful) {
+                    throw Exception(LlmErrorFormatter.formatHttpError("DeepL", response.code, responseBody))
+                }
+
+                json.decodeFromString<DeepLResponse>(responseBody)
             }
-
-            json.decodeFromString<DeepLResponse>(responseBody)
         }
         val translatedMap = mutableMapOf<Int, String>()
         deepLResponse.translations.forEachIndexed { i, t ->

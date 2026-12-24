@@ -98,6 +98,9 @@ fun RenderEditorCanvas(
     var rotatingBlockId by remember { mutableStateOf<Int?>(null) }
     var liveDrawingStartPt by remember { mutableStateOf<PointF?>(null) }
     var liveDrawingCurrentPt by remember { mutableStateOf<PointF?>(null) }
+    // Local draw-phase drag buffer: updated at 60-120Hz during move/resize/rotate without
+    // recomposing RenderEditorDialog or TypesetBlockInspectorCard, then committed once on pointer-up.
+    var liveDraggedBlock by remember { mutableStateOf<EditableRenderBlock?>(null) }
 
     val imageWidth = inpaintedBitmap.width.toFloat()
     val imageHeight = inpaintedBitmap.height.toFloat()
@@ -584,6 +587,10 @@ fun RenderEditorCanvas(
                             offset = newOffset
 
                             event.changes.forEach { it.consume() }
+                            liveDraggedBlock?.let { committed ->
+                                liveDraggedBlock = null
+                                currentOnUpdateBlock(committed)
+                            }
                             dragMode = CanvasDragMode.NONE
                             pendingSelectBlockId = null
                             activeDragModeUi = CanvasDragMode.NONE
@@ -643,14 +650,14 @@ fun RenderEditorCanvas(
                                                 (change.position.x - rotatePivotScreen.x).toDouble()
                                             )
                                             val deltaDeg = ((curAngleRad - rotateStartAngleRad) * 180.0 / PI).toFloat()
-                                            currentOnUpdateBlock(capturedInit.rotatedBy(deltaDeg))
+                                            liveDraggedBlock = capturedInit.rotatedBy(deltaDeg)
                                         }
                                     }
                                     CanvasDragMode.MOVE_BOX -> {
                                         if (capturedInit != null) {
                                             val totalDx = curImgPt.x - startImgPt.x
                                             val totalDy = curImgPt.y - startImgPt.y
-                                            currentOnUpdateBlock(capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight))
+                                            liveDraggedBlock = capturedInit.moveBy(totalDx, totalDy, imageWidth, imageHeight)
                                         }
                                     }
                                     CanvasDragMode.RESIZE_CORNER_0,
@@ -664,13 +671,11 @@ fun RenderEditorCanvas(
                                                 CanvasDragMode.RESIZE_CORNER_2 -> 2
                                                 else -> 3
                                             }
-                                            currentOnUpdateBlock(
-                                                capturedInit.resizeCornerOriented(
-                                                    cornerIndex = cornerIdx,
-                                                    newWorldPt = curImgPtUnclamped,
-                                                    boundW = imageWidth,
-                                                    boundH = imageHeight
-                                                )
+                                            liveDraggedBlock = capturedInit.resizeCornerOriented(
+                                                cornerIndex = cornerIdx,
+                                                newWorldPt = curImgPtUnclamped,
+                                                boundW = imageWidth,
+                                                boundH = imageHeight
                                             )
                                         }
                                     }
@@ -686,6 +691,11 @@ fun RenderEditorCanvas(
                     val endedInAddMode = dragMode == CanvasDragMode.DRAW_NEW_BOX
                     val drawStart = liveDrawingStartPt
                     val drawEnd = liveDrawingCurrentPt
+
+                    liveDraggedBlock?.let { committed ->
+                        liveDraggedBlock = null
+                        currentOnUpdateBlock(committed)
+                    }
 
                     activeDragModeUi = CanvasDragMode.NONE
                     activeResizingBlockId = null
@@ -764,6 +774,8 @@ fun RenderEditorCanvas(
             val canvasW = size.width
             val canvasH = size.height
             if (canvasW <= 0f || canvasH <= 0f || imageWidth <= 0f || imageHeight <= 0f) return@Canvas
+            if (nativeInpaintedBitmap.isRecycled) return@Canvas
+            val safeOriginalBitmap = nativeOriginalBitmap?.takeUnless { it.isRecycled }
 
             val baseScale = min(canvasW / imageWidth, canvasH / imageHeight)
             val fitWidth = imageWidth * baseScale
@@ -771,6 +783,12 @@ fun RenderEditorCanvas(
             val fitLeft = (canvasW - fitWidth) / 2f
             val fitTop = (canvasH - fitHeight) / 2f
             val desiredTileScale = max(2.2f, baseScale * 1.5f).coerceAtMost(3.0f)
+            val dragged = liveDraggedBlock
+            val effectiveBlocks = if (dragged == null) {
+                blocks
+            } else {
+                blocks.map { if (it.id == dragged.id) dragged else it }
+            }
 
             drawIntoCanvas { canvas ->
                 drawEditorBaseContentLayer(
@@ -781,10 +799,10 @@ fun RenderEditorCanvas(
                     desiredTileScale = desiredTileScale,
                     imageWidth = imageWidth,
                     imageHeight = imageHeight,
-                    originalBitmap = nativeOriginalBitmap,
+                    originalBitmap = safeOriginalBitmap,
                     inpaintedBitmap = nativeInpaintedBitmap,
                     useMacroPixelBitmap = useMacroPixelBitmap,
-                    blocks = blocks,
+                    blocks = effectiveBlocks,
                     currentShowOriginal = currentShowOriginal,
                     currentIsEyedropperActive = currentIsEyedropperActive,
                     currentIsInpaintMode = currentIsInpaintMode,
@@ -827,12 +845,17 @@ fun RenderEditorCanvas(
 
             val hideBlocksForInpaint = currentIsInpaintMode &&
                 currentInpaintTextOverlayMode == InpaintTextOverlayMode.HIDDEN
+            val dragged = liveDraggedBlock
             val selectedBlock = if (!currentIsPaintStyleMode &&
                 selectedBlockId != null &&
                 (!currentShowOriginal || currentIsEyedropperActive) &&
                 !hideBlocksForInpaint
             ) {
-                blocks.find { it.id == selectedBlockId }
+                if (dragged != null && dragged.id == selectedBlockId) {
+                    dragged
+                } else {
+                    blocks.find { it.id == selectedBlockId }
+                }
             } else {
                 null
             }

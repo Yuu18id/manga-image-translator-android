@@ -76,7 +76,7 @@ android {
     }
     
     androidResources {
-        noCompress += listOf("onnx", "txt", "json", "npy")
+        noCompress += listOf("onnx")
     }
 
     lint {

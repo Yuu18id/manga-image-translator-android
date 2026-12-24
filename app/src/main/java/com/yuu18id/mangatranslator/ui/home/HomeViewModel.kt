@@ -4,11 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.domain.model.BatchUiState
-import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
-import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import com.yuu18id.mangatranslator.service.BatchTranslationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,25 +24,21 @@ data class ActiveBatchSummary(
 @Immutable
 data class HomeUiState(
     val recentTranslations: List<TranslationHistoryGroup> = emptyList(),
-    val activeConfig: TranslationConfig = TranslationConfig(),
     val activeBatch: ActiveBatchSummary? = null,
-    val isLoading: Boolean = false,
-    val error: String? = null
+    val isLoading: Boolean = false
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
-    private val settingsRepository: SettingsRepository,
     private val batchTranslationManager: BatchTranslationManager
 ) : ViewModel() {
 
     val uiState: StateFlow<HomeUiState> = combine(
         historyRepository.getRecentTranslations(RECENT_HISTORY_FETCH_LIMIT),
-        settingsRepository.getTranslationConfig(),
         batchTranslationManager.uiState
-    ) { history, config, batchState ->
-        buildUiState(history, config, batchState)
+    ) { history, batchState ->
+        buildUiState(history, batchState)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -62,7 +56,6 @@ class HomeViewModel @Inject constructor(
          */
         internal fun buildUiState(
             history: List<TranslationHistoryItem>,
-            config: TranslationConfig,
             batchState: BatchUiState
         ): HomeUiState {
             val groupedRecent = TranslationHistoryGroup
@@ -80,7 +73,6 @@ class HomeViewModel @Inject constructor(
 
             return HomeUiState(
                 recentTranslations = groupedRecent,
-                activeConfig = config,
                 activeBatch = activeBatch,
                 isLoading = false
             )
