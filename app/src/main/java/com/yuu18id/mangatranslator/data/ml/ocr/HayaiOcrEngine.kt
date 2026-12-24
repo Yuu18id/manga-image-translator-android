@@ -9,6 +9,8 @@ import android.util.Log
 import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
 import com.yuu18id.mangatranslator.data.ml.OcrEngine
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.domain.model.OcrConfig
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
@@ -49,7 +51,7 @@ class HayaiOcrEngine @Inject constructor(
     private val tokenizer: HayaiTokenizer,
     private val colorExtractor: ColorExtractor,
     private val roiMaskSegmenter: ComicTextMaskSegmenter
-) : OcrEngine {
+) : OcrEngine, ScratchMemoryTrimmable {
 
     companion object {
         private const val TAG = "MangaTranslator"
@@ -196,11 +198,6 @@ class HayaiOcrEngine @Inject constructor(
             val width: Int get() = right - left
             val height: Int get() = bottom - top
         }
-
-        internal data class ValleySplitCandidate(
-            val splitIndex: Int,
-            val valleyRatio: Float
-        )
 
         internal fun findProjectionBands(
             counts: IntArray,
@@ -511,7 +508,11 @@ class HayaiOcrEngine @Inject constructor(
 
     private val sharedWorkspace = HayaiWorkspace()
 
-    fun trimScratchMemory() {
+    init {
+        ScratchMemoryTrimRegistry.register(this)
+    }
+
+    override fun trimScratchMemory() {
         if (mutex.tryLock()) {
             try {
                 sharedWorkspace.clear()

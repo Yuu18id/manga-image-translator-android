@@ -55,7 +55,6 @@ data class TranslateUiState(
     val targetLang: Language = Language.ENG,
     val translatorType: TranslatorType = TranslatorType.NONE,
     val error: String? = null,
-    val errorEventId: Long = 0L,
     val savedHistoryId: Long? = null
 ) {
     val canFastRetranslate: Boolean get() = inpaintedImage != null && currentTextBlocks.isNotEmpty()
@@ -89,6 +88,8 @@ class TranslateViewModel @Inject constructor(
     val progressState: StateFlow<TranslateProgressState> = _progressState.asStateFlow()
 
     private var translationJob: Job? = null
+    private var loadJob: Job? = null
+    private var renderApplyJob: Job? = null
     private var historySaveJob: Job? = null
     private var bitmapsPinnedByHistorySave: Set<Bitmap> = emptySet()
     
@@ -97,8 +98,6 @@ class TranslateViewModel @Inject constructor(
     private var _inpaintedBitmap: Bitmap? = null
     private var _currentTextBlocks: List<TextBlock> = emptyList()
     private val selectionTracker = TranslatorSelectionTracker()
-
-    fun getTranslatedBitmap(): Bitmap? = _translatedBitmap
 
     init {
         viewModelScope.launch {
@@ -138,7 +137,10 @@ class TranslateViewModel @Inject constructor(
         }
 
         val resetSelection = selectionTracker.resetToGlobal()
-        viewModelScope.launch {
+        translationJob?.cancel()
+        renderApplyJob?.cancel()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 historySaveJob?.join()
                 val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -180,7 +182,10 @@ class TranslateViewModel @Inject constructor(
 
     fun loadFromHistory(historyId: Long) {
         selectionTracker.beginHistorySession()
-        viewModelScope.launch {
+        translationJob?.cancel()
+        renderApplyJob?.cancel()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _progressState.update {
                 it.copy(
                     isTranslating = true,
@@ -233,10 +238,6 @@ class TranslateViewModel @Inject constructor(
                 _progressState.update { it.copy(isTranslating = false) }
             }
         }
-    }
-
-    fun setSourceLang(lang: Language?) {
-        applySelectionToUiState(selectionTracker.setManualSourceLang(lang))
     }
 
     fun setTargetLang(lang: Language) {
@@ -299,8 +300,7 @@ class TranslateViewModel @Inject constructor(
                     _progressState.update { it.copy(isTranslating = false, stageMessage = "Error detection") }
                     _uiState.update {
                         it.copy(
-                            error = LlmErrorFormatter.formatThrowable(e),
-                            errorEventId = System.nanoTime()
+                            error = LlmErrorFormatter.formatThrowable(e)
                         )
                     }
                 }
@@ -322,8 +322,7 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = LlmErrorFormatter.formatThrowable(e),
-                        errorEventId = System.nanoTime()
+                        error = LlmErrorFormatter.formatThrowable(e)
                     )
                 }
             }
@@ -392,8 +391,7 @@ class TranslateViewModel @Inject constructor(
                 }
                 _uiState.update {
                     it.copy(
-                        error = LlmErrorFormatter.formatThrowable(e),
-                        errorEventId = System.nanoTime()
+                        error = LlmErrorFormatter.formatThrowable(e)
                     )
                 }
             }
@@ -426,7 +424,9 @@ class TranslateViewModel @Inject constructor(
         val inpainted = updatedInpaintedBitmap ?: _inpaintedBitmap ?: _translatedBitmap ?: _originalBitmap ?: return
         _uiState.update { it.copy(isShowingRenderEditor = false) }
 
-        viewModelScope.launch {
+        translationJob?.cancel()
+        renderApplyJob?.cancel()
+        renderApplyJob = viewModelScope.launch {
             _progressState.update {
                 it.copy(
                     isTranslating = true,
@@ -435,6 +435,7 @@ class TranslateViewModel @Inject constructor(
                 )
             }
 
+            var ownershipTransferred = false
             try {
                 historySaveJob?.join()
                 val activeConfig = resolveActiveTranslationConfig()
@@ -443,6 +444,7 @@ class TranslateViewModel @Inject constructor(
                 }
                 _translatedBitmap = newFinalImage
                 _inpaintedBitmap = inpainted
+                ownershipTransferred = true
                 _currentTextBlocks = finalizedBlocks
 
                 val original = _originalBitmap ?: inpainted
@@ -498,6 +500,13 @@ class TranslateViewModel @Inject constructor(
                         }
                     }
             } catch (e: Exception) {
+                if (!ownershipTransferred &&
+                    updatedInpaintedBitmap != null &&
+                    updatedInpaintedBitmap !== prevInpainted &&
+                    !updatedInpaintedBitmap.isRecycled
+                ) {
+                    runCatching { updatedInpaintedBitmap.recycle() }
+                }
                 if (e is CancellationException) throw e
                 _progressState.update {
                     it.copy(
@@ -550,16 +559,31 @@ class TranslateViewModel @Inject constructor(
                 )
             }
 
-            val config = resolveActiveTranslationConfig()
-            val original = _originalBitmap ?: inpainted
-            translateImageUseCase.translateFromCheckpoint(
-                originalImage = original,
-                sourceBlocks = currentBlocks,
-                inpaintedImage = inpainted,
-                config = config,
-                clearCustomFontSize = true
-            ).collect { pipelineState ->
-                handlePipelineState(pipelineState)
+            try {
+                val config = resolveActiveTranslationConfig()
+                val original = _originalBitmap ?: inpainted
+                translateImageUseCase.translateFromCheckpoint(
+                    originalImage = original,
+                    sourceBlocks = currentBlocks,
+                    inpaintedImage = inpainted,
+                    config = config,
+                    clearCustomFontSize = true
+                ).collect { pipelineState ->
+                    handlePipelineState(pipelineState)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _progressState.update {
+                    it.copy(
+                        isTranslating = false,
+                        stageMessage = "Error occurred"
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        error = LlmErrorFormatter.formatThrowable(e)
+                    )
+                }
             }
         }
     }
@@ -630,18 +654,13 @@ class TranslateViewModel @Inject constructor(
             }
             is PipelineState.Error -> {
                 val checkpoint = pipelineState.checkpoint
-                if (checkpoint != null) {
-                    val prevInpainted = _inpaintedBitmap
+                val prevInpainted = if (checkpoint != null) {
+                    val prev = _inpaintedBitmap
                     _inpaintedBitmap = checkpoint.inpaintedImage
                     _currentTextBlocks = checkpoint.sourceBlocks
-                    if (prevInpainted != null &&
-                        prevInpainted !== checkpoint.inpaintedImage &&
-                        prevInpainted !== _originalBitmap &&
-                        prevInpainted !== _translatedBitmap &&
-                        !prevInpainted.isRecycled
-                    ) {
-                        runCatching { prevInpainted.recycle() }
-                    }
+                    prev
+                } else {
+                    null
                 }
                 _progressState.update {
                     it.copy(
@@ -653,9 +672,25 @@ class TranslateViewModel @Inject constructor(
                     it.copy(
                         inpaintedImage = checkpoint?.inpaintedImage?.asImageBitmap() ?: it.inpaintedImage,
                         currentTextBlocks = checkpoint?.sourceBlocks ?: it.currentTextBlocks,
-                        error = pipelineState.message,
-                        errorEventId = System.nanoTime()
+                        error = pipelineState.message
                     )
+                }
+                if (prevInpainted != null &&
+                    prevInpainted !== checkpoint?.inpaintedImage &&
+                    prevInpainted !== _originalBitmap &&
+                    prevInpainted !== _translatedBitmap &&
+                    !prevInpainted.isRecycled
+                ) {
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(150)
+                        if (prevInpainted !== _originalBitmap &&
+                            prevInpainted !== _translatedBitmap &&
+                            prevInpainted !== _inpaintedBitmap &&
+                            !prevInpainted.isRecycled
+                        ) {
+                            runCatching { prevInpainted.recycle() }
+                        }
+                    }
                 }
             }
         }
@@ -675,8 +710,12 @@ class TranslateViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         translationJob?.cancel()
+        loadJob?.cancel()
+        renderApplyJob?.cancel()
         val activeSave = historySaveJob
-        val pinned = if (activeSave?.isActive == true) bitmapsPinnedByHistorySave else emptySet()
+        // Note: viewModelScope is cancelled before onCleared() runs, so a NonCancellable save is
+        // in Cancelling state (isActive == false, isCompleted == false) until disk write finishes.
+        val pinned = if (activeSave != null && !activeSave.isCompleted) bitmapsPinnedByHistorySave else emptySet()
         recycleBitmaps(exclude = pinned)
         if (pinned.isNotEmpty() && activeSave != null) {
             activeSave.invokeOnCompletion {

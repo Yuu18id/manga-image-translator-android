@@ -54,7 +54,6 @@ class TranslationBlockProcessor @Inject constructor(
                 )
             } else {
                 block.copy(
-                    text = block.text,
                     translatedText = "",
                     customFontSize = if (clearCustomFontSize) null else block.customFontSize
                 )

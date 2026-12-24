@@ -35,22 +35,13 @@ import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTextOverlayMode
 import com.yuu18id.mangatranslator.data.ml.inpainting.MaskPoint
 import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
-import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.ui.theme.EditorCanvasBackground
 import dagger.hilt.android.EntryPointAccessors
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
-import kotlin.math.sqrt
-
-private val EDITOR_CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
-
 
 @Composable
 fun RenderEditorCanvas(
@@ -186,9 +177,6 @@ fun RenderEditorCanvas(
             }
         }
     }
-
-    fun clampOffset(off: Offset, s: Float, viewW: Float, viewH: Float, fitW: Float, fitH: Float): Offset =
-        clampCanvasOffset(off, s, viewW, viewH, fitW, fitH)
 
     fun refreshSettledHighZoom(
         s: Float,
@@ -408,7 +396,7 @@ fun RenderEditorCanvas(
                                 offset = newOffset
                                 didPinchZoom = true
                                 event.changes.forEach { it.consume() }
-                            } else if (downPointers.size == 1 && !cancelledForZoom) {
+                            } else if (downPointers.size == 1 && !cancelledForZoom && !didPinchZoom) {
                                 val change = downPointers[0]
                                 val delta = (change.position - lastScreenPos).getDistance()
                                 if (delta >= 2.0f) {
@@ -644,7 +632,7 @@ fun RenderEditorCanvas(
                                     CanvasDragMode.PAN -> {
                                         if (scale > 1.0f) {
                                             val unClamped = offset + (change.position - change.previousPosition)
-                                            offset = clampOffset(unClamped, scale, canvasW, canvasH, fitWidth, fitHeight)
+                                            offset = clampCanvasOffset(unClamped, scale, canvasW, canvasH, fitWidth, fitHeight)
                                             didViewportTransform = true
                                         }
                                     }

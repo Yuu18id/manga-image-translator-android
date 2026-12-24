@@ -135,7 +135,7 @@ class TextLayoutEngine @Inject constructor(
             cleanText = cleanText,
             maxAvailableHeight = maxAvailableHeight,
             estimatedOriginalFontSize = estimatedOriginalFontSize,
-            useCharacterWrapping = isMangoDisplayFont,
+            useCharacterWrapping = effectiveCharacterWrapping,
             lineSpacingMultiplier = safeLineSpacing
         )
 
@@ -412,24 +412,29 @@ class TextLayoutEngine @Inject constructor(
         var currentHeight = 0f
         val charHeight = paint.textSize * charStepMultiplier
 
-        for (char in text) {
-            if (char == '\n') {
+        var idx = 0
+        while (idx < text.length) {
+            val cp = Character.codePointAt(text, idx)
+            val charCount = Character.charCount(cp)
+            if (cp == '\n'.code) {
                 if (currentLine.isNotEmpty()) {
                     lines.add(currentLine.toString())
                     currentLine = StringBuilder()
                     currentHeight = 0f
                 }
+                idx += charCount
                 continue
             }
 
             if (currentHeight + charHeight > maxHeight && currentLine.isNotEmpty()) {
                 lines.add(currentLine.toString())
-                currentLine = StringBuilder(char.toString())
+                currentLine = StringBuilder().apply { append(text, idx, idx + charCount) }
                 currentHeight = charHeight
             } else {
-                currentLine.append(char)
+                currentLine.append(text, idx, idx + charCount)
                 currentHeight += charHeight
             }
+            idx += charCount
         }
         if (currentLine.isNotEmpty()) {
             lines.add(currentLine.toString())
@@ -995,13 +1000,19 @@ class TextLayoutEngine @Inject constructor(
             completedLines: MutableList<String>,
             activeBuffer: StringBuilder
         ) {
-            for (ch in token) {
-                val candidate = activeBuffer.toString() + ch
-                if (measureWidth(candidate) > maxSpan && activeBuffer.isNotEmpty()) {
+            var idx = 0
+            while (idx < token.length) {
+                val cp = Character.codePointAt(token, idx)
+                val charCount = Character.charCount(cp)
+                val prevLen = activeBuffer.length
+                activeBuffer.append(token, idx, idx + charCount)
+                if (measureWidth(activeBuffer.toString()) > maxSpan && prevLen > 0) {
+                    activeBuffer.setLength(prevLen)
                     completedLines.add(activeBuffer.toString())
                     activeBuffer.setLength(0)
+                    activeBuffer.append(token, idx, idx + charCount)
                 }
-                activeBuffer.append(ch)
+                idx += charCount
             }
         }
     }

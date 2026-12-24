@@ -5,10 +5,14 @@ import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.data.ml.TextDetector
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,7 +41,7 @@ import kotlin.math.roundToInt
 @Singleton
 class OgkaluDetector @Inject constructor(
     private val modelManager: OnnxModelManager
-) : TextDetector {
+) : TextDetector, ScratchMemoryTrimmable {
 
     data class TileWindow(
         val top: Int,
@@ -285,7 +289,11 @@ class OgkaluDetector @Inject constructor(
     private val detectionMutex = Mutex()
     private var workspace: DetectorWorkspace? = null
 
-    fun trimScratchMemory() {
+    init {
+        ScratchMemoryTrimRegistry.register(this)
+    }
+
+    override fun trimScratchMemory() {
         if (detectionMutex.tryLock()) {
             try {
                 workspace = null
@@ -307,14 +315,17 @@ class OgkaluDetector @Inject constructor(
         }
 
         val env = modelManager.ortEnvironment
-        val rgbaMat = Mat()
-        val tileRgbMat = Mat()
-        val resizedRgbMat = Mat()
         val allRawDetections = mutableListOf<RawBoxDetection>()
 
         modelManager.acquireSession(OnnxModelManager.ModelType.OGKALU_DETECTOR, useNnapi = false).use { sessionLease ->
             val session = sessionLease.session
+            var rgbaMat: Mat? = null
+            var tileRgbMat: Mat? = null
+            var resizedRgbMat: Mat? = null
             try {
+                rgbaMat = Mat()
+                tileRgbMat = Mat()
+                resizedRgbMat = Mat()
                 Utils.bitmapToMat(bitmap, rgbaMat)
                 val needsColorConvert = rgbaMat.channels() > 1
 
@@ -324,103 +335,104 @@ class OgkaluDetector @Inject constructor(
                     ?: inputNames.getOrElse(1) { "orig_target_sizes" }
 
                 detectionMutex.withLock {
-                val ws = workspace ?: DetectorWorkspace().also { workspace = it }
-                val lut = FLOAT_0_TO_1_LUT
-                val planeSize = ws.planeSize
-                val rgbBytes = ws.rgbBytes
-                val planarFloats = ws.planarFloats
-                val imageFloatBuffer = ws.imageFloatBuffer
-                val targetSizeBuffer = ws.targetSizeBuffer
-                val planeG = planeSize
-                val planeB = 2 * planeSize
+                    val ws = workspace ?: DetectorWorkspace().also { workspace = it }
+                    val lut = FLOAT_0_TO_1_LUT
+                    val planeSize = ws.planeSize
+                    val rgbBytes = ws.rgbBytes
+                    val planarFloats = ws.planarFloats
+                    val imageFloatBuffer = ws.imageFloatBuffer
+                    val targetSizeBuffer = ws.targetSizeBuffer
+                    val planeG = planeSize
+                    val planeB = 2 * planeSize
 
-                for (tile in tiles) {
-                    val tileSubmat = rgbaMat.submat(tile.top, tile.bottom, 0, originalW)
-                    var imagesTensor: OnnxTensor? = null
-                    var sizesTensor: OnnxTensor? = null
-                    var result: OrtSession.Result? = null
-                    try {
-                        // Convert per-tile RGBA -> RGB before 640x640 resize to preserve exact detection box fidelity
-                        // without allocating a full-page RGB Mat on multi-tile webtoon strips
-                        if (needsColorConvert) {
-                            Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_RGBA2RGB)
-                        } else {
-                            Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_GRAY2RGB)
-                        }
-                        Imgproc.resize(
-                            tileRgbMat,
-                            resizedRgbMat,
-                            Size(INPUT_SIZE.toDouble(), INPUT_SIZE.toDouble()),
-                            0.0,
-                            0.0,
-                            Imgproc.INTER_LINEAR
-                        )
-                        resizedRgbMat.get(0, 0, rgbBytes)
-
-                        for (pixelIdx in 0 until planeSize) {
-                            val baseIdx = pixelIdx * 3
-                            planarFloats[pixelIdx] = lut[rgbBytes[baseIdx].toInt() and 0xFF]
-                            planarFloats[planeG + pixelIdx] = lut[rgbBytes[baseIdx + 1].toInt() and 0xFF]
-                            planarFloats[planeB + pixelIdx] = lut[rgbBytes[baseIdx + 2].toInt() and 0xFF]
-                        }
-                        imageFloatBuffer.clear()
-                        imageFloatBuffer.put(planarFloats)
-                        imageFloatBuffer.position(0)
-
-                        // Empirically verified: ogkalu ONNX expects orig_target_sizes = [width, height]
-                        targetSizeBuffer.clear()
-                        targetSizeBuffer.put(0, originalW.toLong())
-                        targetSizeBuffer.put(1, tile.height.toLong())
-                        targetSizeBuffer.position(0)
-
-                        imagesTensor = OnnxTensor.createTensor(
-                            env,
-                            imageFloatBuffer,
-                            longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-                        )
-                        sizesTensor = OnnxTensor.createTensor(
-                            env,
-                            targetSizeBuffer,
-                            longArrayOf(1L, 2L)
-                        )
-
-                        result = session.run(
-                            mapOf(
-                                imagesInputName to imagesTensor,
-                                sizesInputName to sizesTensor
+                    for (tile in tiles) {
+                        currentCoroutineContext().ensureActive()
+                        val tileSubmat = rgbaMat.submat(tile.top, tile.bottom, 0, originalW)
+                        var imagesTensor: OnnxTensor? = null
+                        var sizesTensor: OnnxTensor? = null
+                        var result: OrtSession.Result? = null
+                        try {
+                            // Convert per-tile RGBA -> RGB before 640x640 resize to preserve exact detection box fidelity
+                            // without allocating a full-page RGB Mat on multi-tile webtoon strips
+                            if (needsColorConvert) {
+                                Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_RGBA2RGB)
+                            } else {
+                                Imgproc.cvtColor(tileSubmat, tileRgbMat, Imgproc.COLOR_GRAY2RGB)
+                            }
+                            Imgproc.resize(
+                                tileRgbMat,
+                                resizedRgbMat,
+                                Size(INPUT_SIZE.toDouble(), INPUT_SIZE.toDouble()),
+                                0.0,
+                                0.0,
+                                Imgproc.INTER_LINEAR
                             )
-                        )
+                            resizedRgbMat.get(0, 0, rgbBytes)
 
-                        collectTileDetections(
-                            result = result,
-                            tile = tile,
-                            imageHeight = originalH,
-                            multiTileMode = tiles.size > 1,
-                            textScoreThreshold = config.textScoreThreshold,
-                            bubbleScoreThreshold = config.bubbleScoreThreshold,
-                            out = allRawDetections
-                        )
-                    } finally {
-                        tileSubmat.release()
-                        imagesTensor?.close()
-                        sizesTensor?.close()
-                        result?.close()
+                            for (pixelIdx in 0 until planeSize) {
+                                val baseIdx = pixelIdx * 3
+                                planarFloats[pixelIdx] = lut[rgbBytes[baseIdx].toInt() and 0xFF]
+                                planarFloats[planeG + pixelIdx] = lut[rgbBytes[baseIdx + 1].toInt() and 0xFF]
+                                planarFloats[planeB + pixelIdx] = lut[rgbBytes[baseIdx + 2].toInt() and 0xFF]
+                            }
+                            imageFloatBuffer.clear()
+                            imageFloatBuffer.put(planarFloats)
+                            imageFloatBuffer.position(0)
+
+                            // Empirically verified: ogkalu ONNX expects orig_target_sizes = [width, height]
+                            targetSizeBuffer.clear()
+                            targetSizeBuffer.put(0, originalW.toLong())
+                            targetSizeBuffer.put(1, tile.height.toLong())
+                            targetSizeBuffer.position(0)
+
+                            imagesTensor = OnnxTensor.createTensor(
+                                env,
+                                imageFloatBuffer,
+                                longArrayOf(1L, 3L, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+                            )
+                            sizesTensor = OnnxTensor.createTensor(
+                                env,
+                                targetSizeBuffer,
+                                longArrayOf(1L, 2L)
+                            )
+
+                            result = session.run(
+                                mapOf(
+                                    imagesInputName to imagesTensor,
+                                    sizesInputName to sizesTensor
+                                )
+                            )
+
+                            collectTileDetections(
+                                result = result,
+                                tile = tile,
+                                imageHeight = originalH,
+                                multiTileMode = tiles.size > 1,
+                                textScoreThreshold = config.textScoreThreshold,
+                                bubbleScoreThreshold = config.bubbleScoreThreshold,
+                                out = allRawDetections
+                            )
+                        } finally {
+                            tileSubmat.release()
+                            imagesTensor?.close()
+                            sizesTensor?.close()
+                            result?.close()
+                        }
                     }
                 }
-            }
 
-            val quadrilaterals = buildBlockQuadrilaterals(
-                rawDetections = allRawDetections,
-                imageWidth = originalW,
-                imageHeight = originalH
-            )
-            return@withContext TextDetector.DetectionResult(
-                textlines = quadrilaterals
-            )
+                val quadrilaterals = buildBlockQuadrilaterals(
+                    rawDetections = allRawDetections,
+                    imageWidth = originalW,
+                    imageHeight = originalH
+                )
+                return@withContext TextDetector.DetectionResult(
+                    textlines = quadrilaterals
+                )
             } finally {
-                rgbaMat.release()
-                tileRgbMat.release()
-                resizedRgbMat.release()
+                rgbaMat?.release()
+                tileRgbMat?.release()
+                resizedRgbMat?.release()
             }
         }
     }
@@ -459,13 +471,14 @@ class OgkaluDetector @Inject constructor(
                 CLASS_TEXT_BUBBLE, CLASS_TEXT_FREE -> textScoreThreshold
                 else -> continue
             }
-            if (score < threshold) continue
+            if (!score.isFinite() || score < threshold) continue
 
             val bIdx = q * 4
             val x1 = boxes[bIdx]
             val y1 = boxes[bIdx + 1]
             val x2 = boxes[bIdx + 2]
             val y2 = boxes[bIdx + 3]
+            if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
             if (x2 - x1 < MIN_BOX_DIM_PX || y2 - y1 < MIN_BOX_DIM_PX) continue
 
             val seamClipped = multiTileMode && isNearInternalTileSeam(

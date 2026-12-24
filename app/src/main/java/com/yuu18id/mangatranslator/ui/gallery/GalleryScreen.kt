@@ -95,7 +95,6 @@ fun GalleryScreen(
     val exportingKeys by viewModel.exportingKeys.collectAsStateWithLifecycle()
     var selectedKeys by remember { mutableStateOf(setOf<String>()) }
     val isSelectionMode by remember { derivedStateOf { selectedKeys.isNotEmpty() } }
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val exportLaunchers = rememberMediaExportLaunchers(
         onWriteConsentResult = viewModel::onWriteConsentResult
@@ -137,6 +136,7 @@ fun GalleryScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = renameInputText.isNotBlank(),
                     onClick = {
                         albumToRename?.let { album ->
                             viewModel.renameAlbum(album.batchId, renameInputText)
@@ -426,12 +426,11 @@ fun GalleryScreen(
                 ) {
                 items(
                     items = items,
-                    key = { it.key }
+                    key = { it.key },
+                    contentType = { if (it is TranslationHistoryGroup.Album) "album" else "single" }
                 ) { item ->
-                    val isSelected by remember { derivedStateOf { selectedKeys.contains(item.key) } }
-                    val isItemExporting by remember(exportingKeys, item.key) {
-                        derivedStateOf { exportingKeys.contains(item.key) }
-                    }
+                    val isSelected by remember(item.key) { derivedStateOf { selectedKeys.contains(item.key) } }
+                    val isItemExporting = exportingKeys.contains(item.key)
 
                     GalleryHistoryCard(
                         group = item,
@@ -553,11 +552,14 @@ internal fun HistoryCoverArtwork(
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
         if (coverPath.isNotBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val imageRequest = remember(context, coverPath) {
+                ImageRequest.Builder(context)
                     .data(File(coverPath))
                     .crossfade(true)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

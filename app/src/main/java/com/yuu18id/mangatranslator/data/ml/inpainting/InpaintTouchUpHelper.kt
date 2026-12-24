@@ -87,8 +87,11 @@ object InpaintTouchUpHelper {
 
         for (stroke in strokes) {
             if (stroke.isEraser || stroke.points.isEmpty()) continue
-            val r = stroke.radiusPx.coerceAtLeast(1f) + extraPaddingPx
+            val radius = stroke.radiusPx
+            if (!radius.isFinite()) continue
+            val r = radius.coerceAtLeast(1f) + extraPaddingPx
             for (pt in stroke.points) {
+                if (!pt.x.isFinite() || !pt.y.isFinite()) continue
                 minX = min(minX, pt.x - r)
                 minY = min(minY, pt.y - r)
                 maxX = max(maxX, pt.x + r)
@@ -300,6 +303,7 @@ object InpaintTouchUpHelper {
                 canvas.drawPath(buildStrokePath(stroke.points, originX, originY, strokePath), paint)
             }
         }
+        paint.xfermode = null
     }
 
     private data class TightMaskSpec(
@@ -397,10 +401,12 @@ object InpaintTouchUpHelper {
         val ctxW = ctxRect.width
         val ctxH = ctxRect.height
 
-        val roiImage = Bitmap.createBitmap(baseBitmap, ctxRect.left, ctxRect.top, ctxW, ctxH)
-        val roiAotMask = Bitmap.createBitmap(ctxW, ctxH, Bitmap.Config.ARGB_8888)
+        var roiImage: Bitmap? = null
+        var roiAotMask: Bitmap? = null
         var inpaintedRoi: Bitmap? = null
         try {
+            roiImage = Bitmap.createBitmap(baseBitmap, ctxRect.left, ctxRect.top, ctxW, ctxH)
+            roiAotMask = Bitmap.createBitmap(ctxW, ctxH, Bitmap.Config.ARGB_8888)
             val maskCanvas = Canvas(roiAotMask)
             maskCanvas.drawColor(Color.BLACK)
             drawStrokesToCanvas(
@@ -431,10 +437,10 @@ object InpaintTouchUpHelper {
                 featheredAlpha = maskSpec.featheredAlpha
             )
         } finally {
-            if (roiImage !== baseBitmap && !roiImage.isRecycled) {
+            if (roiImage != null && roiImage !== baseBitmap && !roiImage.isRecycled) {
                 roiImage.recycle()
             }
-            if (!roiAotMask.isRecycled) {
+            if (roiAotMask != null && !roiAotMask.isRecycled) {
                 roiAotMask.recycle()
             }
             if (inpaintedRoi != null && inpaintedRoi !== roiImage && !inpaintedRoi.isRecycled) {

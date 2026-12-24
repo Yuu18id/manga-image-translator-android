@@ -1,15 +1,11 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
 import android.graphics.Bitmap
-import android.graphics.Paint
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,16 +13,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.RotateLeft
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -36,12 +28,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintOperation
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintPatchHistoryEntry
@@ -51,9 +40,7 @@ import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.TextLayoutEngine
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
-import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
-import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
@@ -66,15 +53,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal const val MAX_MANUAL_FONT_SIZE = 160f
-
-private val EDITOR_CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
 
 enum class ColorEditTarget {
     TEXT,
@@ -255,7 +239,6 @@ fun RenderEditorDialog(
     val paintUndoStack = remember { mutableStateListOf<List<EditableRenderBlock>>() }
     var lastPaintedBlockId by remember { mutableStateOf<Int?>(null) }
     var lastPaintedEventToken by remember { mutableIntStateOf(0) }
-    var lastBlocksSnapshot by remember { mutableStateOf<List<EditableRenderBlock>?>(null) }
     val paintSourceBlock = paintSourceBlockId?.let { id -> blocks.find { it.id == id } }
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -263,9 +246,7 @@ fun RenderEditorDialog(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnConfirmBlocks by rememberUpdatedState(onConfirmBlocks)
 
-    val hasInpaintChanges = currentRevision != 0 || hasEvictedUndoHistory
     val hasPendingInpaintStrokes = stagedMaskStrokes.any { !it.isEraser }
-    val hasAnyUnsavedChanges = hasBlockChanges || hasInpaintChanges || hasPendingInpaintStrokes
 
     fun saveAndClose() {
         val updatedTextBlocks = blocks.map {
@@ -356,7 +337,6 @@ fun RenderEditorDialog(
             )
             if (result == SnackbarResult.ActionPerformed) {
                 blocks = snapshot
-                lastBlocksSnapshot = null
             }
         }
     }
@@ -428,7 +408,7 @@ fun RenderEditorDialog(
                                 )
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val hexStr = String.format("#%06X", (0xFFFFFF and sampleCol))
+                                    val hexStr = String.format(Locale.US, "#%06X", (0xFFFFFF and sampleCol))
                                     Text(
                                         text = hexStr,
                                         style = MaterialTheme.typography.titleMedium,
@@ -524,8 +504,8 @@ fun RenderEditorDialog(
                             } else if (appliedUndoStack.isNotEmpty() && !isApplyingInpaint) {
                                 isApplyingInpaint = true
                                 coroutineScope.launch {
+                                    val entry = appliedUndoStack.last()
                                     try {
-                                        val entry = appliedUndoStack.removeAt(appliedUndoStack.lastIndex)
                                         val res = withContext(Dispatchers.Default) {
                                             InpaintTouchUpHelper.applyPatchToBitmap(
                                                 baseBitmap = workingInpaintedBitmap,
@@ -533,6 +513,7 @@ fun RenderEditorDialog(
                                                 patchBitmap = entry.patchBitmap
                                             )
                                         }
+                                        appliedUndoStack.removeAt(appliedUndoStack.lastIndex)
                                         if (!entry.patchBitmap.isRecycled) {
                                             runCatching { entry.patchBitmap.recycle() }
                                         }
@@ -541,6 +522,10 @@ fun RenderEditorDialog(
                                         )
                                         currentRevision--
                                         commitWorkingBitmapUpdate(res.updatedBitmap)
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (e: Throwable) {
+                                        inpaintErrorMessage = e.message ?: "Undo failed"
                                     } finally {
                                         isApplyingInpaint = false
                                     }
@@ -555,8 +540,8 @@ fun RenderEditorDialog(
                             } else if (appliedRedoStack.isNotEmpty() && !isApplyingInpaint) {
                                 isApplyingInpaint = true
                                 coroutineScope.launch {
+                                    val entry = appliedRedoStack.last()
                                     try {
-                                        val entry = appliedRedoStack.removeAt(appliedRedoStack.lastIndex)
                                         val res = withContext(Dispatchers.Default) {
                                             InpaintTouchUpHelper.applyPatchToBitmap(
                                                 baseBitmap = workingInpaintedBitmap,
@@ -564,6 +549,7 @@ fun RenderEditorDialog(
                                                 patchBitmap = entry.patchBitmap
                                             )
                                         }
+                                        appliedRedoStack.removeAt(appliedRedoStack.lastIndex)
                                         if (!entry.patchBitmap.isRecycled) {
                                             runCatching { entry.patchBitmap.recycle() }
                                         }
@@ -573,6 +559,10 @@ fun RenderEditorDialog(
                                             pushUndoEntry = InpaintPatchHistoryEntry(res.dirtyRect, res.beforePatch),
                                             clearRedo = false
                                         )
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (e: Throwable) {
+                                        inpaintErrorMessage = e.message ?: "Redo failed"
                                     } finally {
                                         isApplyingInpaint = false
                                     }
@@ -703,7 +693,6 @@ fun RenderEditorDialog(
                                     paintAppliedCount = 0
                                     paintUndoStack.clear()
                                     lastPaintedBlockId = null
-                                    lastBlocksSnapshot = null
                                     isAddBoxMode = false
                                     isEyedropperActive = false
                                     eyedropperSampledColor = null
@@ -1110,7 +1099,6 @@ fun RenderEditorDialog(
                     paintAppliedCount = 0
                     paintUndoStack.clear()
                     lastPaintedBlockId = null
-                    lastBlocksSnapshot = null
                     showResetBlocksDialog = false
                 }
             )
@@ -1185,7 +1173,6 @@ fun RenderEditorDialog(
                     showApplyStyleSheet = false
                     if (count > 0) {
                         blocks = updated
-                        lastBlocksSnapshot = snapshot
                         showUndoSnackbar(
                             message = context.resources.getQuantityString(R.plurals.typeset_apply_done_snackbar, count, count),
                             snapshot = snapshot
@@ -1206,7 +1193,6 @@ fun RenderEditorDialog(
                     val target = selectedBlock ?: return@StylePresetsBottomSheet
                     val snapshot = blocks
                     blocks = blocks.map { b -> if (b.id == target.id) b.applyPreset(preset) else b }
-                    lastBlocksSnapshot = snapshot
                     showPresetsSheet = false
                     showUndoSnackbar(
                         message = context.getString(R.string.typeset_preset_applied_snackbar, preset.name),

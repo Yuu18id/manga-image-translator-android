@@ -14,7 +14,6 @@ import kotlin.math.roundToInt
 
 internal object OcrCropPlanner {
     private const val WHITE_ARGB = 0xFFFFFFFF.toInt()
-    private const val MAX_BLOCK_PAD = 24f
     private const val ENCLOSING_CONTAINMENT_THRESHOLD = 0.70f
     private const val SIDE_CLAMP_COVERAGE_RATIO = 0.55f
     private const val EDGE_TRIM_COVERAGE_RATIO = 0.80f

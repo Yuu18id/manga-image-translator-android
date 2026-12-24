@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import com.yuu18id.mangatranslator.data.local.TranslationHistoryDao
 import com.yuu18id.mangatranslator.data.local.TranslationHistoryEntity
 import com.yuu18id.mangatranslator.data.local.model.TextBlockDto
+import com.yuu18id.mangatranslator.data.storage.BitmapStorage
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
@@ -15,10 +16,13 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.FullHistoryRecord
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -60,7 +64,9 @@ class HistoryRepositoryImpl @Inject constructor(
         }
     }
 
-    private val historyDir = File(context.filesDir, "history").apply { if (!exists()) mkdirs() }
+    private val historyDir: File by lazy {
+        File(context.filesDir, "history").apply { if (!exists()) mkdirs() }
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun getAllTranslations(): Flow<List<TranslationHistoryItem>> {
@@ -88,7 +94,15 @@ class HistoryRepositoryImpl @Inject constructor(
     }
 
     override fun observeTranslationsByIds(ids: List<Long>): Flow<List<TranslationHistoryItem>> {
-        return historyDao.observeByIds(ids).map { entities ->
+        if (ids.isEmpty()) return flowOf(emptyList())
+        val chunks = ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE)
+        val chunkFlows = chunks.map { chunk -> historyDao.observeByIds(chunk) }
+        val combinedFlow = if (chunkFlows.size == 1) {
+            chunkFlows.first()
+        } else {
+            combine(chunkFlows) { lists -> lists.flatMap { it } }
+        }
+        return combinedFlow.map { entities ->
             val entityMap = entities.associateBy { it.id }
             ids.mapNotNull { id -> entityMap[id]?.toDomain() }
         }
@@ -119,11 +133,15 @@ class HistoryRepositoryImpl @Inject constructor(
 
             val blocksDeferred = async {
                 if (!entity.blocksJsonPath.isNullOrBlank() && File(entity.blocksJsonPath).exists()) {
-                    runCatching {
+                    try {
                         val jsonStr = File(entity.blocksJsonPath).readText()
                         val dtos = json.decodeFromString<List<TextBlockDto>>(jsonStr)
                         dtos.map { it.toDomain() }
-                    }.getOrDefault(emptyList())
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
                 } else emptyList()
             }
 
@@ -311,8 +329,8 @@ class HistoryRepositoryImpl @Inject constructor(
     override suspend fun deleteTranslation(id: Long) = withContext(Dispatchers.IO) {
         val entity = historyDao.getById(id)
         if (entity != null) {
-            deleteEntityFiles(entity)
             historyDao.deleteOne(id)
+            deleteEntityFiles(entity)
         }
     }
 
@@ -320,8 +338,8 @@ class HistoryRepositoryImpl @Inject constructor(
         if (ids.isEmpty()) return@withContext
         ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
             val entities = historyDao.getByIds(chunk)
-            entities.forEach(::deleteEntityFiles)
             historyDao.deleteByIds(chunk)
+            entities.forEach(::deleteEntityFiles)
         }
     }
 
@@ -332,16 +350,16 @@ class HistoryRepositoryImpl @Inject constructor(
         entity.blocksJsonPath?.let { runCatching { File(it).delete() } }
     }
 
-    override suspend fun clearHistory() = withContext(Dispatchers.IO) {
+    override suspend fun clearHistory(): Unit = withContext(Dispatchers.IO) {
+        historyDao.clearAll()
         runCatching {
             historyDir.listFiles()?.forEach { it.delete() }
         }
-        historyDao.clearAll()
     }
 
     private fun saveBitmap(bitmap: Bitmap, file: File) {
         try {
-            com.yuu18id.mangatranslator.data.storage.BitmapStorage.saveToPng(bitmap, file)
+            BitmapStorage.saveToPng(bitmap, file)
         } catch (e: Exception) {
             android.util.Log.e("MangaTranslator", "Failed to save history bitmap: ${e.message}", e)
             throw e

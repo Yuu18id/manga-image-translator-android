@@ -693,32 +693,6 @@ internal fun clampReaderOffset(
     imageH: Float
 ): Offset = clampViewportOffset(offsetX, offsetY, scale, containerW, containerH, imageW, imageH)
 
-internal fun computeReaderPinchTransform(
-    currentScale: Float,
-    currentOffsetX: Float,
-    currentOffsetY: Float,
-    zoomChange: Float,
-    panChange: Offset,
-    centroid: Offset,
-    containerW: Float,
-    containerH: Float,
-    imageW: Float,
-    imageH: Float,
-    maxScale: Float = 5f
-): Triple<Float, Float, Float> = computeViewportPinchTransform(
-    currentScale = currentScale,
-    currentOffsetX = currentOffsetX,
-    currentOffsetY = currentOffsetY,
-    zoomChange = zoomChange,
-    panChange = panChange,
-    centroid = centroid,
-    containerW = containerW,
-    containerH = containerH,
-    imageW = imageW,
-    imageH = imageH,
-    maxScale = maxScale
-)
-
 internal fun computeReaderDoubleTapTransform(
     currentScale: Float,
     tapPosition: Offset,

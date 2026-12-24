@@ -36,15 +36,12 @@ class BatchTranslationService : Service() {
         const val COMPLETE_NOTIFICATION_ID = 4002
 
         const val ACTION_START = "com.yuu18id.mangatranslator.action.START_BATCH_SERVICE"
-        const val ACTION_UPDATE = "com.yuu18id.mangatranslator.action.UPDATE_BATCH_PROGRESS"
         const val ACTION_STOP = "com.yuu18id.mangatranslator.action.STOP_BATCH_SERVICE"
         const val ACTION_CANCEL = "com.yuu18id.mangatranslator.action.CANCEL_BATCH"
         const val ACTION_OPEN_BATCH_READER = "com.yuu18id.mangatranslator.action.OPEN_BATCH_READER"
 
         const val EXTRA_TOTAL = "extra_total"
         const val EXTRA_COMPLETED = "extra_completed"
-        const val EXTRA_PROGRESS = "extra_progress"
-        const val EXTRA_STAGE_MESSAGE = "extra_stage_message"
         const val EXTRA_IS_SUCCESS = "extra_is_success"
         const val EXTRA_READER_HISTORY_IDS = "extra_reader_history_ids"
 
@@ -93,10 +90,13 @@ class BatchTranslationService : Service() {
                 // and display completion notification directly.
                 try {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    nm?.cancel(NOTIFICATION_ID)
-                    if (isSuccess && completed > 0) {
-                        val completeNotification = buildCompleteNotification(context, completed, total, historyIds)
-                        nm?.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
+                    if (nm != null) {
+                        ensureNotificationChannel(context, nm)
+                        nm.cancel(NOTIFICATION_ID)
+                        if (isSuccess && completed > 0) {
+                            val completeNotification = buildCompleteNotification(context, completed, total, historyIds)
+                            nm.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
+                        }
                     }
                 } catch (_: Throwable) {}
             } catch (_: Throwable) {}
@@ -177,6 +177,18 @@ class BatchTranslationService : Service() {
                 .build()
         }
 
+        private fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.notification_channel_batch_title),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.notification_channel_batch_desc)
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+
         internal fun resolveStopSuccess(state: BatchUiState): Boolean {
             state.lastRunSucceeded?.let { return it }
             val isCancelled = state.pages.any { it.status == BatchPageStatus.CANCELLED }
@@ -191,14 +203,14 @@ class BatchTranslationService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var notificationManager: NotificationManager
-    private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var isForegroundActive = false
+    private var lastStartId: Int = -1
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannel()
-        acquireWakeLock()
+        ensureNotificationChannel(this, notificationManager)
 
         // Monitor batch processing state to self-terminate gracefully when batch completes or cancels
         serviceScope.launch {
@@ -215,21 +227,16 @@ class BatchTranslationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val action = intent?.action ?: return START_NOT_STICKY
 
         when (action) {
             ACTION_START -> {
                 val total = intent.getIntExtra(EXTRA_TOTAL, 0)
                 val notification = buildOngoingNotification(this, 0, total, 0f, "")
-                startForegroundCompat(notification)
-            }
-            ACTION_UPDATE -> {
-                val completed = intent.getIntExtra(EXTRA_COMPLETED, 0)
-                val total = intent.getIntExtra(EXTRA_TOTAL, 0)
-                val progress = intent.getFloatExtra(EXTRA_PROGRESS, 0f)
-                val message = intent.getStringExtra(EXTRA_STAGE_MESSAGE) ?: ""
-                val notification = buildOngoingNotification(this, completed, total, progress, message)
-                notificationManager.notify(NOTIFICATION_ID, notification)
+                if (startForegroundCompat(notification)) {
+                    acquireWakeLock()
+                }
             }
             ACTION_CANCEL -> {
                 batchTranslationManager.cancelBatchTranslation()
@@ -248,23 +255,36 @@ class BatchTranslationService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        android.util.Log.w("BatchTranslationService", "Foreground dataSync timeout reached; stopping batch cleanly")
+        batchTranslationManager.cancelBatchTranslation()
+        handleStop(isSuccess = false, completed = 0, total = 0)
+    }
+
     private fun handleStop(
         isSuccess: Boolean,
         completed: Int,
         total: Int,
         historyIds: List<Long> = emptyList()
     ) {
-        if (!isForegroundActive) return
+        val wasForeground = isForegroundActive
         isForegroundActive = false
         releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-
-        if (isSuccess && completed > 0) {
-            val completeNotification = buildCompleteNotification(this, completed, total, historyIds)
-            notificationManager.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
+        if (wasForeground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            if (isSuccess && completed > 0) {
+                val completeNotification = buildCompleteNotification(this, completed, total, historyIds)
+                notificationManager.notify(COMPLETE_NOTIFICATION_ID, completeNotification)
+            }
+        } else {
+            notificationManager.cancel(NOTIFICATION_ID)
         }
 
-        stopSelf()
+        if (lastStartId >= 0) {
+            stopSelf(lastStartId)
+        } else {
+            stopSelf()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -275,12 +295,20 @@ class BatchTranslationService : Service() {
         super.onDestroy()
     }
 
-    private fun startForegroundCompat(notification: Notification) {
-        isForegroundActive = true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startForegroundCompat(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForegroundActive = true
+            true
+        } catch (e: Throwable) {
+            isForegroundActive = false
+            android.util.Log.e("BatchTranslationService", "startForeground failed: ${e.message}", e)
+            stopSelf()
+            false
         }
     }
 
@@ -304,17 +332,5 @@ class BatchTranslationService : Service() {
             }
         } catch (_: Exception) {}
         wakeLock = null
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.notification_channel_batch_title),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = getString(R.string.notification_channel_batch_desc)
-            setShowBadge(false)
-        }
-        notificationManager.createNotificationChannel(channel)
     }
 }

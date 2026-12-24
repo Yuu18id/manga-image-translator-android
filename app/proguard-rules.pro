@@ -1,7 +1,5 @@
 # ONNX Runtime
 -keep class ai.onnxruntime.** { *; }
--keepclassmembers class ai.onnxruntime.** { *; }
--keepclassmembernames class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 
 # ML Modules, Domain Models, and Engines
@@ -20,10 +18,6 @@
     @kotlinx.serialization.Serializable *;
 }
 -dontwarn kotlinx.serialization.**
-
-# Retrofit
--dontnote retrofit2.Retrofit
--keep class retrofit2.** { *; }
 
 # Room
 -keep class * extends androidx.room.RoomDatabase

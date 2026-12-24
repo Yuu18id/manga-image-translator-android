@@ -142,17 +142,19 @@ object OpenTypeCmapReader {
 
     private fun parseFormat12(bytes: ByteArray, offset: Int, limit: Int): List<IntRange> {
         if (offset + 16 > limit) return emptyList()
-        val numGroups = readU32(bytes, offset + 12).toInt().coerceAtLeast(0)
+        val maxPossibleGroups = ((limit - (offset + 16)) / 12).coerceAtLeast(0)
+        val rawNumGroups = readU32(bytes, offset + 12)
+        val numGroups = rawNumGroups.coerceIn(0L, maxPossibleGroups.toLong()).toInt()
         val ranges = ArrayList<IntRange>(numGroups)
         var cursor = offset + 16
         for (i in 0 until numGroups) {
             if (cursor + 12 > limit) break
-            val startCode = readU32(bytes, cursor).toInt()
-            val endCode = readU32(bytes, cursor + 4).toInt()
+            val startCode = readU32(bytes, cursor)
+            val endCode = readU32(bytes, cursor + 4)
             val startGlyphId = readU32(bytes, cursor + 8)
-            val effectiveStart = if (startGlyphId == 0L) startCode + 1 else startCode
-            if (effectiveStart <= endCode && effectiveStart >= 0) {
-                ranges.add(effectiveStart..endCode)
+            val effectiveStart = if (startGlyphId == 0L) startCode + 1L else startCode
+            if (effectiveStart <= endCode && effectiveStart in 0L..0x10FFFFL && endCode <= 0x10FFFFL) {
+                ranges.add(effectiveStart.toInt()..endCode.toInt())
             }
             cursor += 12
         }
@@ -355,7 +357,7 @@ object OpenTypeNameReader {
             val off = readU16(bytes, rec + 10)
             val start = storageStart + off
             val end = start + len
-            if (len <= 0 || start < storageStart || end > bytes.size) continue
+            if (len <= 0 || start < storageStart || end > totalLimit) continue
 
             val decoded = runCatching {
                 val charset = if (platformId == 0 || platformId == 3) Charsets.UTF_16BE else Charsets.ISO_8859_1

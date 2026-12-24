@@ -2,7 +2,6 @@ package com.yuu18id.mangatranslator.data.rendering
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.Log
@@ -19,6 +18,8 @@ import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextDirection
 import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -128,9 +129,14 @@ class CanvasTextRenderer @Inject constructor(
         internal fun isEligibleDialogueForHarmonization(
             block: TextBlock,
             fittedFontSize: Float,
-            renderedText: String
+            renderedText: String,
+            defaultFontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
+            defaultImportedFontId: String? = null
         ): Boolean {
-            if (block.customImportedFontId.isNullOrBlank() && block.customFontFamily == CustomFontFamily.MANGO) return false
+            val effectiveImportedId = block.customImportedFontId
+                ?: if (block.customFontFamily == null) defaultImportedFontId else null
+            val effectiveFontFamily = block.customFontFamily ?: defaultFontFamily
+            if (effectiveImportedId.isNullOrBlank() && effectiveFontFamily == CustomFontFamily.MANGO) return false
             if (block.customFontSize != null) return false
             if (block.getEffectiveFlowMode() != TextFlowMode.NORMAL) return false
             if (block.getEffectiveJitterAmount() > 0.001f) return false
@@ -319,6 +325,7 @@ class CanvasTextRenderer @Inject constructor(
         val mergedBoxesByIndex = Array(textBlocks.size) { textBlocks[it].mergedBoundingBox() }
 
         for ((i, block) in textBlocks.withIndex()) {
+            currentCoroutineContext().ensureActive()
             // Dots-only guard: failed OCR (e.g. ".....") with blank translation must NOT
             // fallback to vertical Japanese dots. Leave inpaint clean instead of giant
             // vertical "....." at 40pt (was: Block 2/6 RENDERING text="....." isVertical=true).
@@ -447,7 +454,9 @@ class CanvasTextRenderer @Inject constructor(
             isEligibleDialogueForHarmonization(
                 block = c.block,
                 fittedFontSize = c.layoutResult.fontSize,
-                renderedText = c.textToRender
+                renderedText = c.textToRender,
+                defaultFontFamily = config.defaultFontFamily,
+                defaultImportedFontId = config.defaultImportedFontId
             )
         }
 

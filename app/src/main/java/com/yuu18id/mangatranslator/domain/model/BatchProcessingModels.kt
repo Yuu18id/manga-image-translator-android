@@ -38,7 +38,6 @@ data class BatchPageItem(
     val progress: Float = 0f,
     val stageMessage: String = "",
     val errorMessage: String? = null,
-    val thumbnailPath: String? = null,
     val resultPath: String? = null,
     val historyId: Long? = null
 )

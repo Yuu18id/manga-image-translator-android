@@ -239,7 +239,7 @@
     <string name="ocr_engine_hayai_ocr">Hayai OCR v2.7 (多语言 CJK+EN · INT8)</string>
     <string name="settings_api_keys">API 密钥</string>
     <string name="settings_api_keys_subtitle">配置翻译服务商的 API 密钥。密钥将安全保存在本地存储中。</string>
-    <string name="settings_key_unencrypted_warning">此裝置不支援 Android KeyStore 加密；已儲存的金鑰目前使用未加密的本機備援儲存。</string>
+    <string name="settings_key_unencrypted_warning">此设备不支持 Android KeyStore 加密；已保存的密钥当前使用未加密的本地回退存储。</string>
     <string name="settings_key_active">当前激活</string>
     <string name="settings_key_none">未设置密钥</string>
     <string name="settings_get_key">获取密钥</string>

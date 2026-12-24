@@ -44,7 +44,6 @@ class FontManager @Inject constructor(
         private val FILENAME_SANITIZE_REGEX = Regex("[\\\\/:*?\"<>|\\s]+")
 
         private data class TypefaceCacheKey(
-            val hasCustomFont: Boolean,
             val importedFontId: String?,
             val isCjk: Boolean,
             val fontFamily: CustomFontFamily,
@@ -63,9 +62,6 @@ class FontManager @Inject constructor(
             return base.ifBlank { "custom_font" }
         }
     }
-
-    @Volatile
-    private var customFont: Typeface? = null
 
     private val customFontsDir: File by lazy {
         File(context.filesDir, CUSTOM_FONTS_DIR).apply { if (!exists()) mkdirs() }
@@ -221,6 +217,10 @@ class FontManager @Inject constructor(
                         filePath = targetFile.absolutePath
                     )
                 )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                runCatching { tempFile.delete() }
+                runCatching { targetFile.delete() }
+                throw ce
             } catch (e: Exception) {
                 runCatching { tempFile.delete() }
                 runCatching { targetFile.delete() }
@@ -292,7 +292,7 @@ class FontManager @Inject constructor(
         fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
         importedFontId: String? = null
     ): TextFontFallback? {
-        if (customFont != null || !importedFontId.isNullOrBlank()) return null
+        if (!importedFontId.isNullOrBlank()) return null
         if (language in CJK_LANGUAGES) return null
         if (fontFamily != CustomFontFamily.MANGO) return null
 
@@ -311,43 +311,16 @@ class FontManager @Inject constructor(
         )
     }
 
-    fun setCustomFont(file: File) {
-        if (file.exists()) {
-            customFont = Typeface.createFromFile(file)
-            styledTypefaceCache.clear()
-        }
-    }
-
-    fun clearCustomFont() {
-        customFont = null
-        styledTypefaceCache.clear()
-    }
-
     fun getTypefaceForLanguage(
         language: Language,
         fontStyle: CustomFontStyle = CustomFontStyle.NORMAL,
         fontFamily: CustomFontFamily = CustomFontFamily.SYSTEM_DEFAULT,
         importedFontId: String? = null
     ): Typeface {
-        val activeCustom = customFont
-        if (activeCustom != null) {
-            val key = TypefaceCacheKey(
-                hasCustomFont = true,
-                importedFontId = null,
-                isCjk = false,
-                fontFamily = CustomFontFamily.SYSTEM_DEFAULT,
-                fontStyle = fontStyle
-            )
-            return styledTypefaceCache.getOrPut(key) {
-                Typeface.create(activeCustom, toTypefaceStyleFlag(fontStyle))
-            }
-        }
-
         val imported = getTypefaceForImportedFont(importedFontId)
         val resolvedImportedId = if (imported != null) importedFontId?.trim() else null
         val isCjk = language in CJK_LANGUAGES
         val key = TypefaceCacheKey(
-            hasCustomFont = false,
             importedFontId = resolvedImportedId,
             isCjk = if (resolvedImportedId != null) false else isCjk,
             fontFamily = if (resolvedImportedId != null || isCjk) CustomFontFamily.SYSTEM_DEFAULT else fontFamily,

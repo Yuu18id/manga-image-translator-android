@@ -6,8 +6,12 @@ import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,7 +37,7 @@ import javax.inject.Singleton
 @Singleton
 class AotInpainter @Inject constructor(
     private val onnxModelManager: OnnxModelManager
-) : Inpainter {
+) : Inpainter, ScratchMemoryTrimmable {
 
     internal data class PixelBounds(
         val left: Int,
@@ -113,7 +117,11 @@ class AotInpainter @Inject constructor(
     private val inpaintMutex = Mutex()
     private val workspace = AotWorkspace()
 
-    fun trimScratchMemory() {
+    init {
+        ScratchMemoryTrimRegistry.register(this)
+    }
+
+    override fun trimScratchMemory() {
         if (inpaintMutex.tryLock()) {
             try {
                 workspace.clear()
@@ -267,13 +275,20 @@ class AotInpainter @Inject constructor(
             return image.copy(Bitmap.Config.ARGB_8888, false)
         }
 
-        val origRgbMat = Mat()
-        val resultRgbMat = Mat()
-        val solidScratch = SolidFillScratch()
+        var origRgbMat: Mat? = null
+        var resultRgbMat: Mat? = null
+        var solidScratch: SolidFillScratch? = null
 
         try {
+            origRgbMat = Mat()
+            resultRgbMat = Mat()
+            solidScratch = SolidFillScratch()
             Utils.bitmapToMat(image, origRgbMat)
-            Imgproc.cvtColor(origRgbMat, origRgbMat, Imgproc.COLOR_RGBA2RGB)
+            if (origRgbMat.channels() == 1) {
+                Imgproc.cvtColor(origRgbMat, origRgbMat, Imgproc.COLOR_GRAY2RGB)
+            } else {
+                Imgproc.cvtColor(origRgbMat, origRgbMat, Imgproc.COLOR_RGBA2RGB)
+            }
             origRgbMat.copyTo(resultRgbMat)
 
             val clusters = extractMaskClusters(binaryMask, origW, origH)
@@ -287,103 +302,107 @@ class AotInpainter @Inject constructor(
             }
 
             try {
-
-            if (clusters.isEmpty()) {
-                val targetMaxDim = max(config.inpaintingSize, FULL_PAGE_FALLBACK_MAX_DIM).coerceIn(512, 1024)
-                val fullBounds = PixelBounds(0, 0, origW, origH)
-                inpaintMutex.withLock {
-                    inpaintPatchWithAot(
-                        session = getOrOpenSession(),
-                        env = env,
-                        origRgbMat = origRgbMat,
-                        binaryMask = binaryMask,
-                        coreBounds = fullBounds,
-                        contextBounds = fullBounds,
-                        maxDim = targetMaxDim,
-                        resultRgbMat = resultRgbMat
-                    )
-                }
-            } else {
-                val pendingAotPatches = mutableListOf<Pair<PixelBounds, PixelBounds>>()
-                for (coreBounds in clusters) {
-                    val contextBounds = computeContextRect(coreBounds, origW, origH)
-                    val filledSolid = tryFillSolidBackground(
-                        origRgbMat = origRgbMat,
-                        binaryMask = binaryMask,
-                        coreBounds = coreBounds,
-                        contextBounds = contextBounds,
-                        resultRgbMat = resultRgbMat,
-                        scratch = solidScratch
-                    )
-                    if (!filledSolid) {
-                        pendingAotPatches.add(coreBounds to contextBounds)
-                    }
-                }
-
-                if (pendingAotPatches.isNotEmpty()) {
-                    val singleHugePatch = pendingAotPatches.size == 1 &&
-                        pendingAotPatches.first().first.area > origW.toLong() * origH.toLong() * 70L / 100L
-                    if (pendingAotPatches.size > MAX_PATCH_COUNT || singleHugePatch) {
-                        val remainingMask = buildMaskFromClusters(
+                if (clusters.isEmpty()) {
+                    val targetMaxDim = max(config.inpaintingSize, FULL_PAGE_FALLBACK_MAX_DIM).coerceIn(512, 1024)
+                    val fullBounds = PixelBounds(0, 0, origW, origH)
+                    inpaintMutex.withLock {
+                        inpaintPatchWithAot(
+                            session = getOrOpenSession(),
+                            env = env,
+                            origRgbMat = origRgbMat,
                             binaryMask = binaryMask,
-                            clusters = pendingAotPatches.map { it.first },
-                            imgW = origW,
-                            imgH = origH
+                            coreBounds = fullBounds,
+                            contextBounds = fullBounds,
+                            maxDim = targetMaxDim,
+                            resultRgbMat = resultRgbMat
                         )
-                        try {
-                            val targetMaxDim = max(config.inpaintingSize, FULL_PAGE_FALLBACK_MAX_DIM).coerceIn(512, 1024)
-                            val fullBounds = PixelBounds(0, 0, origW, origH)
-                            inpaintMutex.withLock {
-                                inpaintPatchWithAot(
-                                    session = getOrOpenSession(),
-                                    env = env,
-                                    origRgbMat = origRgbMat,
-                                    binaryMask = remainingMask,
-                                    coreBounds = fullBounds,
-                                    contextBounds = fullBounds,
-                                    maxDim = targetMaxDim,
-                                    resultRgbMat = resultRgbMat
-                                )
-                            }
-                        } finally {
-                            remainingMask.release()
+                    }
+                } else {
+                    val pendingAotPatches = mutableListOf<Pair<PixelBounds, PixelBounds>>()
+                    for (coreBounds in clusters) {
+                        currentCoroutineContext().ensureActive()
+                        val contextBounds = computeContextRect(coreBounds, origW, origH)
+                        val filledSolid = tryFillSolidBackground(
+                            origRgbMat = origRgbMat,
+                            binaryMask = binaryMask,
+                            coreBounds = coreBounds,
+                            contextBounds = contextBounds,
+                            resultRgbMat = resultRgbMat,
+                            scratch = solidScratch
+                        )
+                        if (!filledSolid) {
+                            pendingAotPatches.add(coreBounds to contextBounds)
                         }
-                    } else {
-                        val maxCropDim = max(config.inpaintingSize, DEFAULT_MAX_CROP_DIM).coerceIn(256, 1024)
-                        inpaintMutex.withLock {
-                            for ((coreBounds, contextBounds) in pendingAotPatches) {
-                                inpaintPatchWithAot(
-                                    session = getOrOpenSession(),
-                                    env = env,
-                                    origRgbMat = origRgbMat,
-                                    binaryMask = binaryMask,
-                                    coreBounds = coreBounds,
-                                    contextBounds = contextBounds,
-                                    maxDim = maxCropDim,
-                                    resultRgbMat = resultRgbMat
-                                )
+                    }
+
+                    if (pendingAotPatches.isNotEmpty()) {
+                        val singleHugePatch = pendingAotPatches.size == 1 &&
+                            pendingAotPatches.first().first.area > origW.toLong() * origH.toLong() * 70L / 100L
+                        if (pendingAotPatches.size > MAX_PATCH_COUNT || singleHugePatch) {
+                            val remainingMask = buildMaskFromClusters(
+                                binaryMask = binaryMask,
+                                clusters = pendingAotPatches.map { it.first },
+                                imgW = origW,
+                                imgH = origH
+                            )
+                            try {
+                                val targetMaxDim = max(config.inpaintingSize, FULL_PAGE_FALLBACK_MAX_DIM).coerceIn(512, 1024)
+                                val fullBounds = PixelBounds(0, 0, origW, origH)
+                                inpaintMutex.withLock {
+                                    inpaintPatchWithAot(
+                                        session = getOrOpenSession(),
+                                        env = env,
+                                        origRgbMat = origRgbMat,
+                                        binaryMask = remainingMask,
+                                        coreBounds = fullBounds,
+                                        contextBounds = fullBounds,
+                                        maxDim = targetMaxDim,
+                                        resultRgbMat = resultRgbMat
+                                    )
+                                }
+                            } finally {
+                                remainingMask.release()
+                            }
+                        } else {
+                            val maxCropDim = max(config.inpaintingSize, DEFAULT_MAX_CROP_DIM).coerceIn(256, 1024)
+                            inpaintMutex.withLock {
+                                for ((coreBounds, contextBounds) in pendingAotPatches) {
+                                    currentCoroutineContext().ensureActive()
+                                    inpaintPatchWithAot(
+                                        session = getOrOpenSession(),
+                                        env = env,
+                                        origRgbMat = origRgbMat,
+                                        binaryMask = binaryMask,
+                                        coreBounds = coreBounds,
+                                        contextBounds = contextBounds,
+                                        maxDim = maxCropDim,
+                                        resultRgbMat = resultRgbMat
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            val finalBitmap = Bitmap.createBitmap(origW, origH, Bitmap.Config.ARGB_8888)
-            val resultRgba = Mat()
-            try {
-                Imgproc.cvtColor(resultRgbMat, resultRgba, Imgproc.COLOR_RGB2RGBA)
-                Utils.matToBitmap(resultRgba, finalBitmap)
-            } finally {
-                resultRgba.release()
-            }
-            return finalBitmap
+                val finalBitmap = Bitmap.createBitmap(origW, origH, Bitmap.Config.ARGB_8888)
+                val resultRgba = Mat()
+                try {
+                    Imgproc.cvtColor(resultRgbMat, resultRgba, Imgproc.COLOR_RGB2RGBA)
+                    Utils.matToBitmap(resultRgba, finalBitmap)
+                } catch (t: Throwable) {
+                    if (!finalBitmap.isRecycled) finalBitmap.recycle()
+                    throw t
+                } finally {
+                    resultRgba.release()
+                }
+                return finalBitmap
             } finally {
                 cachedLease?.close()
             }
         } finally {
-            solidScratch.release()
-            origRgbMat.release()
-            resultRgbMat.release()
+            solidScratch?.release()
+            origRgbMat?.release()
+            resultRgbMat?.release()
         }
     }
 
@@ -396,19 +415,16 @@ class AotInpainter @Inject constructor(
             Imgproc.dilate(binaryMask, grouped, groupKernel)
             Imgproc.findContours(grouped, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
             val rawBoxes = contours.mapNotNull { contour ->
-                try {
-                    val r = Imgproc.boundingRect(contour)
-                    val left = r.x.coerceIn(0, imgW)
-                    val top = r.y.coerceIn(0, imgH)
-                    val right = (r.x + r.width).coerceIn(0, imgW)
-                    val bottom = (r.y + r.height).coerceIn(0, imgH)
-                    if (right > left && bottom > top) PixelBounds(left, top, right, bottom) else null
-                } finally {
-                    contour.release()
-                }
+                val r = Imgproc.boundingRect(contour)
+                val left = r.x.coerceIn(0, imgW)
+                val top = r.y.coerceIn(0, imgH)
+                val right = (r.x + r.width).coerceIn(0, imgW)
+                val bottom = (r.y + r.height).coerceIn(0, imgH)
+                if (right > left && bottom > top) PixelBounds(left, top, right, bottom) else null
             }
             return mergeOverlappingBoxes(rawBoxes)
         } finally {
+            contours.forEach { it.release() }
             groupKernel.release()
             grouped.release()
             hierarchy.release()

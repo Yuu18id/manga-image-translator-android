@@ -1,7 +1,6 @@
 package com.yuu18id.mangatranslator.ui.translate.editor
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,10 +19,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yuu18id.mangatranslator.R
+import java.util.Locale
+
+private val PRESET_COLOR_ROWS: List<List<Pair<Int, Int>>> = listOf(
+    listOf(
+        R.string.typeset_color_black to android.graphics.Color.BLACK,
+        R.string.typeset_color_white to android.graphics.Color.WHITE,
+        R.string.typeset_color_red to android.graphics.Color.rgb(229, 57, 53),
+        R.string.typeset_color_crimson to android.graphics.Color.rgb(136, 14, 79),
+        R.string.typeset_color_orange to android.graphics.Color.rgb(251, 140, 0),
+        R.string.typeset_color_yellow to android.graphics.Color.rgb(253, 216, 53)
+    ),
+    listOf(
+        R.string.typeset_color_green to android.graphics.Color.rgb(67, 160, 71),
+        R.string.typeset_color_cyan to android.graphics.Color.rgb(0, 172, 193),
+        R.string.typeset_color_blue to android.graphics.Color.rgb(30, 136, 229),
+        R.string.typeset_color_navy to android.graphics.Color.rgb(13, 71, 161),
+        R.string.typeset_color_purple to android.graphics.Color.rgb(142, 36, 170),
+        R.string.typeset_color_magenta to android.graphics.Color.rgb(216, 27, 96)
+    )
+)
 
 
 @Composable
@@ -62,25 +81,10 @@ fun TypesetColorPickerDialog(
         val r = (c.red * 255).toInt().coerceIn(0, 255)
         val g = (c.green * 255).toInt().coerceIn(0, 255)
         val b = (c.blue * 255).toInt().coerceIn(0, 255)
-        return String.format("#%02X%02X%02X", r, g, b)
+        return String.format(Locale.US, "#%02X%02X%02X", r, g, b)
     }
 
     var hexText by remember(currentPickedColor) { mutableStateOf(hexString(currentPickedColor)) }
-
-    val presetColors = listOf(
-        stringResource(R.string.typeset_color_black) to android.graphics.Color.BLACK,
-        stringResource(R.string.typeset_color_white) to android.graphics.Color.WHITE,
-        stringResource(R.string.typeset_color_red) to android.graphics.Color.rgb(229, 57, 53),
-        stringResource(R.string.typeset_color_crimson) to android.graphics.Color.rgb(136, 14, 79),
-        stringResource(R.string.typeset_color_orange) to android.graphics.Color.rgb(251, 140, 0),
-        stringResource(R.string.typeset_color_yellow) to android.graphics.Color.rgb(253, 216, 53),
-        stringResource(R.string.typeset_color_green) to android.graphics.Color.rgb(67, 160, 71),
-        stringResource(R.string.typeset_color_cyan) to android.graphics.Color.rgb(0, 172, 193),
-        stringResource(R.string.typeset_color_blue) to android.graphics.Color.rgb(30, 136, 229),
-        stringResource(R.string.typeset_color_navy) to android.graphics.Color.rgb(13, 71, 161),
-        stringResource(R.string.typeset_color_purple) to android.graphics.Color.rgb(142, 36, 170),
-        stringResource(R.string.typeset_color_magenta) to android.graphics.Color.rgb(216, 27, 96)
-    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -205,18 +209,20 @@ fun TypesetColorPickerDialog(
 
                 // Grid of Preset Colors (2 rows of 6)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presetColors.chunked(6).forEach { rowColors ->
+                    PRESET_COLOR_ROWS.forEach { rowColors ->
                         Row(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            rowColors.forEach { (name, colorInt) ->
+                            rowColors.forEach { (nameResId, colorInt) ->
+                                val name = stringResource(nameResId)
                                 val swatchColor = Color(colorInt)
                                 val isSelected = !isDefault && previewColorInt == colorInt
 
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
+                                        .semantics { contentDescription = name }
                                         .background(swatchColor, CircleShape)
                                         .border(
                                             width = if (isSelected) 3.dp else 1.dp,
@@ -234,7 +240,7 @@ fun TypesetColorPickerDialog(
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
-                                            contentDescription = name,
+                                            contentDescription = null,
                                             tint = if (colorInt == android.graphics.Color.WHITE || colorInt == android.graphics.Color.rgb(253, 216, 53)) Color.Black else Color.White,
                                             modifier = Modifier.size(18.dp)
                                         )

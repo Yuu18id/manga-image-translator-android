@@ -20,6 +20,7 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -168,18 +169,24 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>> {
-        return settingsDataStore.preferencesFlow.map { prefs ->
-            val result = mutableMapOf<TranslatorType, StoredApiKeyVerification>()
-            for (type in TranslatorType.entries) {
-                val raw = prefs[stringPreferencesKey("api_key_verify_${type.name}")]
-                if (!raw.isNullOrBlank()) {
+        return settingsDataStore.preferencesFlow
+            .map { prefs ->
+                TranslatorType.entries.mapNotNull { type ->
+                    prefs[stringPreferencesKey("api_key_verify_${type.name}")]
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { type to it }
+                }
+            }
+            .distinctUntilChanged()
+            .map { rawEntries ->
+                val result = mutableMapOf<TranslatorType, StoredApiKeyVerification>()
+                for ((type, raw) in rawEntries) {
                     runCatching { json.decodeFromString<StoredApiKeyVerification>(raw) }
                         .getOrNull()
                         ?.let { result[type] = it }
                 }
+                result
             }
-            result
-        }
     }
 
     override suspend fun saveApiKeyVerification(
@@ -206,21 +213,23 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override fun getCachedModels(translatorType: TranslatorType): Flow<List<AiModelInfo>> {
-        return settingsDataStore.getConfigString("cached_models_${translatorType.name}", "").map { jsonStr ->
-            if (jsonStr.isBlank()) {
-                emptyList()
-            } else {
-                runCatching {
-                    val decoded = json.decodeFromString<List<AiModelInfo>>(jsonStr)
-                    // Sanitize old presets with claims
-                    if (decoded.any { it.displayName.contains("Recommended", ignoreCase = true) }) {
-                        emptyList()
-                    } else {
-                        decoded
-                    }
-                }.getOrDefault(emptyList())
+        return settingsDataStore.getConfigString("cached_models_${translatorType.name}", "")
+            .distinctUntilChanged()
+            .map { jsonStr ->
+                if (jsonStr.isBlank()) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        val decoded = json.decodeFromString<List<AiModelInfo>>(jsonStr)
+                        // Sanitize old presets with claims
+                        if (decoded.any { it.displayName.contains("Recommended", ignoreCase = true) }) {
+                            emptyList()
+                        } else {
+                            decoded
+                        }
+                    }.getOrDefault(emptyList())
+                }
             }
-        }
     }
 
     override suspend fun saveCachedModels(translatorType: TranslatorType, models: List<AiModelInfo>) {
@@ -269,15 +278,17 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override fun getTypesetStylePresets(): Flow<List<TypesetStylePreset>> {
-        return settingsDataStore.preferencesFlow.map { prefs ->
-            val raw = prefs[PREF_TYPESET_STYLE_PRESETS]
-            if (raw == null) {
-                TypesetStylePreset.builtInDefaults()
-            } else {
-                runCatching { json.decodeFromString<List<TypesetStylePreset>>(raw) }
-                    .getOrElse { TypesetStylePreset.builtInDefaults() }
+        return settingsDataStore.preferencesFlow
+            .map { prefs -> prefs[PREF_TYPESET_STYLE_PRESETS] }
+            .distinctUntilChanged()
+            .map { raw ->
+                if (raw == null) {
+                    TypesetStylePreset.builtInDefaults()
+                } else {
+                    runCatching { json.decodeFromString<List<TypesetStylePreset>>(raw) }
+                        .getOrElse { TypesetStylePreset.builtInDefaults() }
+                }
             }
-        }
     }
 
     override suspend fun saveTypesetStylePresets(presets: List<TypesetStylePreset>) {

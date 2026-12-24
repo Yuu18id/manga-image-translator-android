@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.Log
 import com.yuu18id.mangatranslator.data.ml.OnnxModelManager
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.opencv.android.Utils
@@ -39,7 +42,7 @@ import kotlin.math.roundToInt
 @Singleton
 class ComicTextMaskSegmenter @Inject constructor(
     private val modelManager: OnnxModelManager
-) {
+) : ScratchMemoryTrimmable {
 
     data class CropWindow(
         val left: Int,
@@ -227,7 +230,11 @@ class ComicTextMaskSegmenter @Inject constructor(
         }
     }
 
-    fun trimScratchMemory() {
+    init {
+        ScratchMemoryTrimRegistry.register(this)
+    }
+
+    override fun trimScratchMemory() {
         clearPageMaskCache()
         if (inferenceMutex.tryLock()) {
             try {
@@ -439,6 +446,8 @@ class ComicTextMaskSegmenter @Inject constructor(
                 binaryRoi.release()
                 probRoiMat.release()
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Log.w(TAG, "ComicTextMaskSegmenter fallback due to inference error: ${t.message}")
             return null

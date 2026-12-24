@@ -127,8 +127,8 @@ class HayaiTokenizer @Inject constructor(
                 if (rawId == bosTokenId || rawId == eosTokenId || rawId == padTokenId || rawId == unkTokenId || rawId in LEGACY_SPECIAL_IDS) {
                     continue
                 }
+                if (rawId < 0L || rawId >= idToToken.size.toLong()) continue
                 val idx = rawId.toInt()
-                if (idx !in idToToken.indices) continue
                 val token = idToToken[idx] ?: continue
                 if (token in SPECIAL_TOKEN_STRINGS) continue
 
@@ -147,13 +147,14 @@ class HayaiTokenizer @Inject constructor(
         internal fun buildPunctuationTable(idToToken: Array<String?>): BooleanArray {
             if (idToToken.isEmpty()) return BooleanArray(0)
             val table = BooleanArray(idToToken.size)
+            val bytes = ByteArrayOutputStream(64)
             for (idx in idToToken.indices) {
                 val raw = idToToken[idx] ?: continue
                 if (raw in SPECIAL_TOKEN_STRINGS) {
                     table[idx] = true
                     continue
                 }
-                val bytes = ByteArrayOutputStream(raw.length * 2)
+                bytes.reset()
                 for (ch in raw) {
                     val b = charToByte(ch)
                     if (b >= 0) {
@@ -192,8 +193,8 @@ class HayaiTokenizer @Inject constructor(
             if (tokenId == bosTokenId || tokenId == eosTokenId || tokenId == padTokenId || tokenId == unkTokenId || tokenId in LEGACY_SPECIAL_IDS) {
                 return true
             }
+            if (tokenId < 0L || tokenId >= idToToken.size.toLong()) return false
             val idx = tokenId.toInt()
-            if (idx !in idToToken.indices) return false
             val raw = idToToken[idx] ?: return false
             if (raw in SPECIAL_TOKEN_STRINGS) return true
 

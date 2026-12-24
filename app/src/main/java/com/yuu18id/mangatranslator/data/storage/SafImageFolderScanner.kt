@@ -85,7 +85,9 @@ object SafImageFolderScanner {
             )
         } catch (_: SecurityException) {
             // Some external providers only grant temporary read permission
-        } catch (_: Throwable) {}
+        } catch (_: IllegalArgumentException) {
+            // Provider does not support persistable grants
+        }
 
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val treeDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)

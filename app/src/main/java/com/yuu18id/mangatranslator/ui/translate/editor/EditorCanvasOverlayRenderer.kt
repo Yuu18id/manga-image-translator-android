@@ -708,13 +708,22 @@ internal fun DrawScope.drawEditorInteractiveOverlay(
         val imgPt = eyedropperImgPt!!
         val sampleCol = sampledColorInt!!
 
-        val loupeRadius = 135f
-        val loupeY = if (scrPos.y - 210f < loupeRadius + 30f) {
-            scrPos.y + 210f
+        val loupeRadius = min(48.dp.toPx(), max(24.dp.toPx(), canvasW * 0.25f))
+        val loupeOffsetY = loupeRadius * 1.55f
+        val loupeMargin = 12.dp.toPx()
+        val loupeY = if (scrPos.y - loupeOffsetY < loupeRadius + loupeMargin) {
+            scrPos.y + loupeOffsetY
         } else {
-            scrPos.y - 210f
+            scrPos.y - loupeOffsetY
         }
-        val loupeCenter = Offset(scrPos.x.coerceIn(loupeRadius + 24f, canvasW - loupeRadius - 24f), loupeY)
+        val minLoupeX = loupeRadius + loupeMargin
+        val maxLoupeX = canvasW - loupeRadius - loupeMargin
+        val loupeX = if (minLoupeX <= maxLoupeX) {
+            scrPos.x.coerceIn(minLoupeX, maxLoupeX)
+        } else {
+            canvasW * 0.5f
+        }
+        val loupeCenter = Offset(loupeX, loupeY)
 
         nativeCanvas.save()
         overlayScratch.loupeClipPath.reset()

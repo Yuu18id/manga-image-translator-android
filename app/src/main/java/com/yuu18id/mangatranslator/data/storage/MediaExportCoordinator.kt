@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Shared UI-facing export events emitted by Gallery and Reader export coordinators. */
@@ -34,18 +35,27 @@ class MediaExportCoordinator<Key>(
         val requests: List<ExportImageRequest>
     )
 
-    private val _exportEvents = MutableSharedFlow<MediaExportEvent>()
+    private val _exportEvents = MutableSharedFlow<MediaExportEvent>(extraBufferCapacity = 1)
     val exportEvents: SharedFlow<MediaExportEvent> = _exportEvents.asSharedFlow()
 
     private val _exportingKeys = MutableStateFlow<Set<Key>>(emptySet())
     val exportingKeys: StateFlow<Set<Key>> = _exportingKeys.asStateFlow()
 
+    @Volatile
     private var pendingConsentExport: PendingExport<Key>? = null
 
     fun startExport(keys: Set<Key>, requests: List<ExportImageRequest>) {
         if (keys.isEmpty() || requests.isEmpty()) return
-        if (_exportingKeys.value.any { it in keys }) return
-        _exportingKeys.value = _exportingKeys.value + keys
+        var claimed = false
+        _exportingKeys.update { current ->
+            if (current.any { it in keys }) {
+                current
+            } else {
+                claimed = true
+                current + keys
+            }
+        }
+        if (!claimed) return
 
         scope.launch {
             try {
@@ -74,8 +84,11 @@ class MediaExportCoordinator<Key>(
             } catch (e: CancellationException) {
                 pendingConsentExport = null
                 throw e
+            } catch (e: Exception) {
+                pendingConsentExport = null
+                _exportEvents.emit(MediaExportEvent.Error(e.message ?: "Export failed"))
             } finally {
-                _exportingKeys.value = _exportingKeys.value - keys
+                _exportingKeys.update { it - keys }
             }
         }
     }

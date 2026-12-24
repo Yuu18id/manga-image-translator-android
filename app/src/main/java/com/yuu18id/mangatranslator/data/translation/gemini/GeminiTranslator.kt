@@ -2,6 +2,8 @@ package com.yuu18id.mangatranslator.data.translation.gemini
 
 import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
+import com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser
 import com.yuu18id.mangatranslator.di.NetworkModule
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -96,7 +99,7 @@ class GeminiTranslator @Inject constructor(
 
         val requestBody = GeminiRequest(
             systemInstruction = GeminiRequest.Content(
-                parts = listOf(GeminiRequest.Part(text = com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)))
+                parts = listOf(GeminiRequest.Part(text = LlmPromptConfig.getSystemPrompt(targetLang, config.activeCustomPrompt)))
             ),
             contents = listOf(
                 GeminiRequest.Content(
@@ -106,7 +109,13 @@ class GeminiTranslator @Inject constructor(
         )
 
         val cleanModel = selectedModel.removePrefix("models/")
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("generativelanguage.googleapis.com")
+            .addPathSegment("v1beta")
+            .addPathSegment("models")
+            .addPathSegment("$cleanModel:generateContent")
+            .build()
         val body = DEFAULT_JSON.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url(url)
@@ -124,7 +133,7 @@ class GeminiTranslator @Inject constructor(
             parseGeminiResponse(responseBody, DEFAULT_JSON)
         }
 
-        return com.yuu18id.mangatranslator.data.translation.prompt.LlmResponseParser.applyToBlocksValidated(
+        return LlmResponseParser.applyToBlocksValidated(
             content = content,
             textBlocks = textBlocks,
             providerName = "Gemini"

@@ -5,6 +5,8 @@ import android.graphics.RectF
 import android.util.Log
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
@@ -122,7 +124,7 @@ class MaskRefinement @Inject constructor(
         val imgW = sourceImage?.width ?: fallbackWidth
         val imgH = sourceImage?.height ?: fallbackHeight
 
-        if (textlines.isEmpty()) {
+        if (textlines.isEmpty() || imgW <= 0 || imgH <= 0) {
             return null
         }
 
@@ -132,11 +134,11 @@ class MaskRefinement @Inject constructor(
         var lazySegmentCount = 0
         var cachedSegmentCount = 0
         var cleanFallbackCount = 0
-        val zoneExpandKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
-        val closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
-        val ringDilateKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(7.0, 7.0))
+        var zoneExpandKernel: Mat? = null
+        var closeKernel: Mat? = null
+        var ringDilateKernel: Mat? = null
         val adaptiveKernels = mutableMapOf<Int, Mat>()
-        val strokeScratch = StrokeScratchMats()
+        var strokeScratch: StrokeScratchMats? = null
 
         fun getOrDecodeSrcRgb(): Mat? {
             if (srcRgb != null) return srcRgb
@@ -163,6 +165,11 @@ class MaskRefinement @Inject constructor(
         }
 
         try {
+            val zoneKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0)).also { zoneExpandKernel = it }
+            val cKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0)).also { closeKernel = it }
+            val ringKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(7.0, 7.0)).also { ringDilateKernel = it }
+            val scratch = StrokeScratchMats().also { strokeScratch = it }
+
             if (sourceImage != null && !sourceImage.isRecycled && sourceImage.width == imgW && sourceImage.height == imgH) {
                 srcGray = Mat()
                 decodeGrayscaleMat(sourceImage, srcGray)
@@ -170,6 +177,7 @@ class MaskRefinement @Inject constructor(
 
             val maxDim = max(imgW, imgH)
             for (line in textlines) {
+                currentCoroutineContext().ensureActive()
                 if (line.pts.size < 3) continue
                 val bounds = line.boundingRect()
                 if (bounds.width() <= 0f || bounds.height() <= 0f) continue
@@ -205,14 +213,14 @@ class MaskRefinement @Inject constructor(
 
                 try {
                     Imgproc.fillPoly(polyTight, listOf(matOfPoint), Scalar(255.0))
-                    Imgproc.dilate(polyTight, polyZone, zoneExpandKernel)
+                    Imgproc.dilate(polyTight, polyZone, zoneKernel)
 
                     val fastCleanMask = extractCleanUniformStrokeMask(
                         polyTight = polyTight,
                         srcRoi = srcRoi,
-                        ringDilateKernel = ringDilateKernel,
-                        closeKernel = closeKernel,
-                        scratch = strokeScratch
+                        ringDilateKernel = ringKernel,
+                        closeKernel = cKernel,
+                        scratch = scratch
                     )
                     strokeMask = if (fastCleanMask != null) {
                         cleanFallbackCount++
@@ -227,7 +235,7 @@ class MaskRefinement @Inject constructor(
                         )
                         val neuralMask = if (cachedRaw != null) {
                             cachedSegmentCount++
-                            clipAndCloseNeuralMask(cachedRaw, polyZone, closeKernel)
+                            clipAndCloseNeuralMask(cachedRaw, polyZone, cKernel)
                         } else {
                             getOrDecodeSrcRgb()?.let { rgbMat ->
                                 segmentWithLazyRoiModel(
@@ -235,7 +243,7 @@ class MaskRefinement @Inject constructor(
                                     bounds = bounds,
                                     roiRect = roiRect,
                                     polyZone = polyZone,
-                                    closeKernel = closeKernel
+                                    closeKernel = cKernel
                                 )
                             }?.also { lazySegmentCount++ }
                         }
@@ -268,11 +276,11 @@ class MaskRefinement @Inject constructor(
             throw t
         } finally {
             roiMaskSegmenter.clearPageMaskCache(sourceImage)
-            zoneExpandKernel.release()
-            closeKernel.release()
-            ringDilateKernel.release()
+            zoneExpandKernel?.release()
+            closeKernel?.release()
+            ringDilateKernel?.release()
             adaptiveKernels.values.forEach { it.release() }
-            strokeScratch.release()
+            strokeScratch?.release()
             srcGray?.release()
             srcRgb?.release()
         }

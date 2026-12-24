@@ -15,6 +15,8 @@ import com.yuu18id.mangatranslator.data.textline.ReadingOrderSorter
 import com.yuu18id.mangatranslator.data.translation.TranslationBlockProcessor
 import com.yuu18id.mangatranslator.data.translation.TranslatorFactory
 import kotlinx.coroutines.CancellationException
+import com.yuu18id.mangatranslator.domain.model.DetectorConfig
+import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.PartialTranslationCheckpoint
 import com.yuu18id.mangatranslator.domain.model.PipelineStage
@@ -22,7 +24,6 @@ import com.yuu18id.mangatranslator.domain.model.PipelineState
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
-
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -135,14 +136,11 @@ class TranslateImageUseCase @Inject constructor(
                 Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE -> return false
                 else -> Unit
             }
-            if (blocks.any { it.isVertical }) {
-                return true
-            }
             return true
         }
     }
 
-    suspend fun detectOnly(image: Bitmap, config: com.yuu18id.mangatranslator.domain.model.DetectorConfig): TextDetector.DetectionResult {
+    suspend fun detectOnly(image: Bitmap, config: DetectorConfig): TextDetector.DetectionResult {
         return textDetector.detect(image, config)
     }
 
@@ -453,7 +451,7 @@ class TranslateImageUseCase @Inject constructor(
     private suspend fun performInpainting(
         image: Bitmap,
         textlines: List<Quadrilateral>,
-        config: com.yuu18id.mangatranslator.domain.model.InpaintConfig,
+        config: InpaintConfig,
         isAsync: Boolean
     ): Bitmap {
         val mode = if (isAsync) "ASYNC" else "SEQUENTIAL"
@@ -491,8 +489,11 @@ class TranslateImageUseCase @Inject constructor(
         Log.i(TAG, "✓ [$mode MASK REFINEMENT] Completed in ${System.currentTimeMillis() - maskStart}ms")
 
         val inpaintStart = System.currentTimeMillis()
-        val inpainted = inpainter.inpaint(image, refinedMask, config)
-        refinedMask.recycle()
+        val inpainted = try {
+            inpainter.inpaint(image, refinedMask, config)
+        } finally {
+            if (!refinedMask.isRecycled) refinedMask.recycle()
+        }
         Log.i(TAG, "✓ [$mode INPAINTING] Completed in ${System.currentTimeMillis() - inpaintStart}ms")
         return inpainted
     }

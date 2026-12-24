@@ -262,24 +262,6 @@ data class Quadrilateral(
             return OrientedResizeResult(width = w, height = h, stepU = stepU, stepV = stepV)
         }
 
-        fun angularDiffDegrees(a: Float, b: Float): Float {
-            return abs(normalizeAngleDegrees(a - b))
-        }
-
-        fun circularMeanDegrees(angles: List<Float>): Float {
-            if (angles.isEmpty()) return 0f
-            var sumSin = 0.0
-            var sumCos = 0.0
-            for (deg in angles) {
-                val rad = deg * PI / 180.0
-                sumSin += sin(rad)
-                sumCos += cos(rad)
-            }
-            if (hypot(sumCos, sumSin) < 1e-6) return normalizeAngleDegrees(angles.first())
-            val meanDeg = (atan2(sumSin, sumCos) * 180.0 / PI).toFloat()
-            return normalizeAngleDegrees(meanDeg)
-        }
-
         /** Returns local (+x, +y) unit axis vectors rotated clockwise by [angleDegrees]. */
         fun localAxes(angleDegrees: Float): Pair<PointF, PointF> {
             val rad = angleDegrees * PI / 180.0
@@ -391,10 +373,6 @@ data class Quadrilateral(
         val left = hypot((pts[3].x - pts[0].x).toDouble(), (pts[3].y - pts[0].y).toDouble()).toFloat()
         val right = hypot((pts[2].x - pts[1].x).toDouble(), (pts[2].y - pts[1].y).toDouble()).toFloat()
         return max(0f, (left + right) * 0.5f)
-    }
-
-    fun area(): Float {
-        return localWidth() * localHeight()
     }
 
     /**

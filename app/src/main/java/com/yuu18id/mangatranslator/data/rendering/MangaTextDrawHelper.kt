@@ -5,16 +5,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import com.yuu18id.mangatranslator.domain.model.TextAlignment
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextFlowMode
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 object MangaTextDrawHelper {
 
@@ -1082,9 +1077,9 @@ object MangaTextDrawHelper {
                     val charStepDescent = fontMetrics.descent + extraGap
                     val heartW = fontSize * 0.90f
                     val heartH = fontSize * 0.82f
-                    for (i in line.indices) {
-                        val char = line[i]
-                        if (char == '♥' || char == '♡') {
+                    forEachCodePointRange(line) { start, end ->
+                        val cp = Character.codePointAt(line, start)
+                        if (isHeartCodePoint(cp)) {
                             val heartCx = currentX
                             val heartCy = currentY + heartH / 2f
 
@@ -1097,16 +1092,16 @@ object MangaTextDrawHelper {
                             canvas.drawPath(heartPath, textPaint)
                             currentY += heartH + charStepDescent
                         } else {
-                            val charWidth = textPaint.measureText(line, i, i + 1)
-                            textPaint.getTextBounds(line, i, i + 1, boundsRect)
+                            val charWidth = textPaint.measureText(line, start, end)
+                            textPaint.getTextBounds(line, start, end, boundsRect)
 
                             val charX = currentX - charWidth / 2f
                             currentY += boundsRect.height()
 
                             if (!disableFontBorder && strokePaint != null) {
-                                canvas.drawText(line, i, i + 1, charX, currentY, strokePaint)
+                                canvas.drawText(line, start, end, charX, currentY, strokePaint)
                             }
-                            canvas.drawText(line, i, i + 1, charX, currentY, textPaint)
+                            canvas.drawText(line, start, end, charX, currentY, textPaint)
 
                             currentY += charStepDescent
                         }
@@ -1158,12 +1153,12 @@ object MangaTextDrawHelper {
             letterSpacing
         )
         val heartH = paint.textSize * 0.82f
-        for (i in line.indices) {
-            val char = line[i]
-            if (char == '♥' || char == '♡') {
+        forEachCodePointRange(line) { start, end ->
+            val cp = Character.codePointAt(line, start)
+            if (isHeartCodePoint(cp)) {
                 height += heartH + charStepDescent
             } else {
-                paint.getTextBounds(line, i, i + 1, bounds)
+                paint.getTextBounds(line, start, end, bounds)
                 height += bounds.height() + charStepDescent
             }
         }

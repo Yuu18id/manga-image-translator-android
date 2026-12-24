@@ -228,21 +228,23 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun movePageUp(index: Int) {
-        if (_uiState.value.isProcessing) return
-        if (index <= 0 || index >= _uiState.value.pages.size) return
-        val pages = _uiState.value.pages.toMutableList()
-        val item = pages.removeAt(index)
-        pages.add(index - 1, item)
-        updateOrderIndices(pages)
+        _uiState.update { current ->
+            if (current.isProcessing || index <= 0 || index >= current.pages.size) return@update current
+            val pages = current.pages.toMutableList()
+            val item = pages.removeAt(index)
+            pages.add(index - 1, item)
+            current.copy(pages = pages.mapIndexed { i, p -> p.copy(orderIndex = i + 1) })
+        }
     }
 
     fun movePageDown(index: Int) {
-        if (_uiState.value.isProcessing) return
-        if (index < 0 || index >= _uiState.value.pages.size - 1) return
-        val pages = _uiState.value.pages.toMutableList()
-        val item = pages.removeAt(index)
-        pages.add(index + 1, item)
-        updateOrderIndices(pages)
+        _uiState.update { current ->
+            if (current.isProcessing || index < 0 || index >= current.pages.size - 1) return@update current
+            val pages = current.pages.toMutableList()
+            val item = pages.removeAt(index)
+            pages.add(index + 1, item)
+            current.copy(pages = pages.mapIndexed { i, p -> p.copy(orderIndex = i + 1) })
+        }
     }
 
     fun removePage(pageId: String) {
@@ -263,24 +265,27 @@ class BatchTranslationManager @Inject constructor(
     }
 
     fun sortByFileName() {
-        if (_uiState.value.isProcessing) return
-        val pages = _uiState.value.pages.sortedWith(NaturalOrderComparator { it.fileName }).toMutableList()
-        updateOrderIndices(pages)
-    }
-
-    private fun updateOrderIndices(pages: MutableList<BatchPageItem>) {
-        val reindexed = pages.mapIndexed { i, p -> p.copy(orderIndex = i + 1) }
-        _uiState.update { it.copy(pages = reindexed) }
+        _uiState.update { current ->
+            if (current.isProcessing) return@update current
+            val sorted = current.pages
+                .sortedWith(NaturalOrderComparator { it.fileName })
+                .mapIndexed { i, p -> p.copy(orderIndex = i + 1) }
+            current.copy(pages = sorted)
+        }
     }
 
     fun clearAll() {
         clearCompletedOnExitOrReentry = false
         pendingGeneratedBatchNumber = null
-        if (_uiState.value.isProcessing) {
+        dismissRenderEditor()
+        val wasProcessing = _uiState.value.isProcessing
+        if (wasProcessing) {
             cancelBatchTranslation()
         }
         managerScope.launch(Dispatchers.IO) { clearAllCheckpoints() }
-        onnxModelManager.releaseHeavySessions()
+        if (!wasProcessing) {
+            onnxModelManager.releaseHeavySessions()
+        }
         val resetSelection = selectionTracker.resetToGlobal()
         _uiState.update {
             it.copy(
@@ -401,7 +406,7 @@ class BatchTranslationManager @Inject constructor(
             if (record != null && baseInpainted != null) {
                 currentEditingInpaintedBitmap = baseInpainted
                 currentEditingOriginalBitmap = record.originalBitmap ?: baseInpainted
-                editingPageSourceLang = null
+                editingPageSourceLang = record.item.sourceLang
                 editingPageTargetLang = record.item.targetLang
                 editingPageTranslatorType = record.item.translatorType
                 _uiState.update {
@@ -499,16 +504,20 @@ class BatchTranslationManager @Inject constructor(
                     result = updatedResult,
                     replaceInpaintedImage = updatedInpaintedBitmap != null
                 )
+                val refreshedResultPath = withContext(Dispatchers.IO) {
+                    historyRepository.getTranslationById(historyId)?.resultPath
+                }
 
-                if (pageIndex in _uiState.value.pages.indices) {
-                    _uiState.update { current ->
-                        val updatedList = current.pages.toMutableList()
-                        updatedList[pageIndex] = updatedList[pageIndex].copy(
-                            status = BatchPageStatus.COMPLETED,
-                            stageMessage = ""
-                        )
-                        current.copy(pages = updatedList)
-                    }
+                _uiState.update { current ->
+                    val existing = current.pages.getOrNull(pageIndex) ?: return@update current
+                    if (existing.historyId != historyId) return@update current
+                    val updatedList = current.pages.toMutableList()
+                    updatedList[pageIndex] = existing.copy(
+                        status = BatchPageStatus.COMPLETED,
+                        stageMessage = "",
+                        resultPath = refreshedResultPath ?: existing.resultPath
+                    )
+                    current.copy(pages = updatedList)
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -630,7 +639,7 @@ class BatchTranslationManager @Inject constructor(
 
             try {
                 for (i in pagesToProcess.indices) {
-                    val page = _uiState.value.pages[i]
+                    val page = _uiState.value.pages.getOrNull(i) ?: break
                     if (page.status == BatchPageStatus.COMPLETED) {
                         continue
                     }
@@ -639,6 +648,7 @@ class BatchTranslationManager @Inject constructor(
                     }
 
                     _uiState.update { current ->
+                        if (i !in current.pages.indices) return@update current
                         val updatedList = current.pages.toMutableList()
                         updatedList[i] = page.copy(
                             status = BatchPageStatus.PROCESSING,
@@ -722,6 +732,7 @@ class BatchTranslationManager @Inject constructor(
                             when (pipelineState) {
                                 is PipelineState.Progress -> {
                                     val updatedState = _uiState.updateAndGet { current ->
+                                        if (i !in current.pages.indices) return@updateAndGet current
                                         val updatedList = current.pages.toMutableList()
                                         updatedList[i] = updatedList[i].copy(
                                             currentStage = pipelineState.stage,
@@ -743,24 +754,29 @@ class BatchTranslationManager @Inject constructor(
                                 }
                                 is PipelineState.Completed -> {
                                     val result = pipelineState.result
-                                    val (historyId, savedResultPath) = withContext(Dispatchers.IO) {
-                                        val id = saveResultToHistory(result, currentBatchId, currentBatchName, i)
-                                        val path = historyRepository.getTranslationById(id)?.resultPath
-                                        deletePageCheckpoint(page.id)
-                                        Pair(id, path)
+                                    val (historyId, savedResultPath) = try {
+                                        withContext(Dispatchers.IO) {
+                                            val id = saveResultToHistory(result, currentBatchId, currentBatchName, i)
+                                            val path = historyRepository.getTranslationById(id)?.resultPath
+                                            deletePageCheckpoint(page.id)
+                                            Pair(id, path)
+                                        }
+                                    } finally {
+                                        // Safely and deterministically recycle native memory for page bitmaps once persistence finishes or aborts
+                                        try {
+                                            if (result.translatedImage !== originalBitmap && !result.translatedImage.isRecycled) {
+                                                result.translatedImage.recycle()
+                                            }
+                                            result.inpaintedImage?.let {
+                                                if (it !== originalBitmap && it !== result.translatedImage && !it.isRecycled) {
+                                                    it.recycle()
+                                                }
+                                            }
+                                        } catch (_: Throwable) {}
                                     }
 
-                                    // Safely and deterministically recycle native memory for page bitmaps now that they are persisted on disk
-                                    try {
-                                        if (!result.translatedImage.isRecycled) {
-                                            result.translatedImage.recycle()
-                                        }
-                                        result.inpaintedImage?.let {
-                                            if (!it.isRecycled) it.recycle()
-                                        }
-                                    } catch (_: Throwable) {}
-
                                     val updatedState = _uiState.updateAndGet { current ->
+                                        if (i !in current.pages.indices) return@updateAndGet current
                                         val updatedList = current.pages.toMutableList()
                                         val updatedCompleted = current.completedCount + 1
                                         val remainingFailedCount = updatedList.count { it.status == BatchPageStatus.FAILED }

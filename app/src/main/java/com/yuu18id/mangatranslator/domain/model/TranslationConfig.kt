@@ -23,8 +23,7 @@ data class DetectorConfig(
 
 @Immutable
 data class OcrConfig(
-    val ocrType: OcrType = OcrType.HAYAI_OCR,
-    val minTextLength: Int = 0
+    val ocrType: OcrType = OcrType.HAYAI_OCR
 )
 
 @Immutable

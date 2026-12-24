@@ -16,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -115,7 +114,7 @@ fun CustomFontsSettingsSection(
 
     LaunchedEffect(feedbackMessage) {
         if (feedbackMessage != null) {
-            kotlinx.coroutines.delay(4000L)
+            delay(4000L)
             feedbackMessage = null
         }
     }
@@ -133,7 +132,6 @@ fun CustomFontsSettingsSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
-                        .clickable { dropdownExpanded = true }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween

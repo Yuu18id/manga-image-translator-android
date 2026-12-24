@@ -31,6 +31,7 @@ object NetworkModule {
             redactHeader("Authorization")
             redactHeader("x-api-key")
             redactHeader("x-goog-api-key")
+            redactHeader("X-Naver-Client-Id")
             redactHeader("X-Naver-Client-Secret")
         }
 
@@ -125,6 +126,7 @@ object NetworkModule {
     @ImageHttpClient
     fun provideImageOkHttpClient(apiClient: OkHttpClient): OkHttpClient {
         return OkHttpClient.Builder()
+            .dispatcher(apiClient.dispatcher)
             .connectionPool(apiClient.connectionPool)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -201,23 +203,41 @@ object NetworkModule {
     }
 
     internal fun isLocalOrPrivateHost(host: String): Boolean {
-        val normalized = host.trim().trimEnd('.').removeSurrounding("[", "]")
+        val normalized = host.trim().trimEnd('.').removeSurrounding("[", "]").lowercase()
         if (normalized.isEmpty()) return false
-        if (normalized.equals("localhost", ignoreCase = true) ||
-            normalized == "127.0.0.1" ||
-            normalized == "10.0.2.2" ||
-            normalized == "::1"
+        if (normalized == "localhost" ||
+            normalized == "::1" ||
+            normalized == "::"
         ) {
             return true
         }
-        val parts = normalized.split(".")
+        // Handle IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:192.168.1.1)
+        val ipv4Candidate = if (normalized.startsWith("::ffff:")) {
+            normalized.removePrefix("::ffff:")
+        } else {
+            normalized
+        }
+        val parts = ipv4Candidate.split(".")
         if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
             val first = parts[0].toInt()
             val second = parts[1].toInt()
-            if (first == 10) return true
-            if (first == 192 && second == 168) return true
-            if (first == 172 && second in 16..31) return true
-            if (first == 127) return true
+            if (first == 0) return true // 0.0.0.0/8 unspecified
+            if (first == 10) return true // 10.0.0.0/8 private (includes 10.0.2.2)
+            if (first == 100 && second in 64..127) return true // 100.64.0.0/10 CGNAT
+            if (first == 127) return true // 127.0.0.0/8 loopback
+            if (first == 169 && second == 254) return true // 169.254.0.0/16 link-local / cloud metadata
+            if (first == 172 && second in 16..31) return true // 172.16.0.0/12 private
+            if (first == 192 && second == 168) return true // 192.168.0.0/16 private
+            return false
+        }
+        // IPv6 ULA (fc00::/7) and link-local (fe80::/10)
+        if (normalized.contains(':')) {
+            val firstSegment = normalized.substringBefore(':')
+            val firstWord = firstSegment.toIntOrNull(16)
+            if (firstWord != null) {
+                if ((firstWord and 0xFE00) == 0xFC00) return true // fc00::/7
+                if ((firstWord and 0xFFC0) == 0xFE80) return true // fe80::/10
+            }
         }
         return false
     }

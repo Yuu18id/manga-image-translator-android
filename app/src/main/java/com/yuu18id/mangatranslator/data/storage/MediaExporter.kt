@@ -19,6 +19,7 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -113,6 +114,8 @@ class MediaExporter @Inject constructor(
             } else {
                 exportRequestsLegacy(resolvedItems)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             MediaExportOutcome.Failure(e.message ?: "Failed to save images")
         }
@@ -253,8 +256,8 @@ class MediaExporter @Inject constructor(
             MediaStore.Files.FileColumns.MEDIA_TYPE,
             MediaStore.MediaColumns.IS_PENDING
         )
-        val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
-        val selectionArgs = arrayOf("$EXPORT_ROOT_FOLDER%")
+        val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ? OR ${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
+        val selectionArgs = arrayOf("$EXPORT_ROOT_FOLDER/", "$EXPORT_ROOT_FOLDER/%")
 
         val cursor = queryScopedCollection(resolver, filesUri, projection, selection, selectionArgs)
             ?: queryScopedCollection(
@@ -461,16 +464,16 @@ class MediaExporter @Inject constructor(
                 val targetDir = File(picturesDir, item.relativeSubPath.removePrefix("Pictures/")).apply {
                     if (!exists()) mkdirs()
                 }
-                // Remove any existing file differing only in casing on case-insensitive volumes before rewriting.
-                targetDir.listFiles()?.firstOrNull {
-                    it.isFile && it.name.equals(item.sanitizedFileName, ignoreCase = true) && it.name != item.sanitizedFileName
-                }?.delete()
-
                 val destFile = File(targetDir, item.sanitizedFileName)
                 if (destFile.canonicalFile.parentFile != targetDir.canonicalFile) {
                     lastError = "Invalid export destination path"
                     continue
                 }
+                // Remove any existing file differing only in casing on case-insensitive volumes before rewriting.
+                targetDir.listFiles()?.firstOrNull {
+                    it.isFile && it.name.equals(item.sanitizedFileName, ignoreCase = true) && it.name != item.sanitizedFileName
+                }?.delete()
+
                 FileInputStream(item.sourceFile).use { input ->
                     FileOutputStream(destFile, false).use { output ->
                         input.copyTo(output)
@@ -493,59 +496,6 @@ class MediaExporter @Inject constructor(
             return MediaExportOutcome.Success(scannedPaths.size)
         }
         return MediaExportOutcome.Failure(lastError ?: "Failed to save images to storage")
-    }
-
-    suspend fun exportImage(
-        sourceFilePath: String,
-        fileName: String,
-        subFolder: String? = null
-    ): Result<Uri> = withContext(Dispatchers.IO) {
-        val file = File(sourceFilePath)
-        if (!file.exists() || file.length() == 0L) {
-            return@withContext Result.failure(IllegalArgumentException("Source file does not exist: $sourceFilePath"))
-        }
-
-        when (val outcome = exportRequests(listOf(ExportImageRequest(sourceFilePath, fileName, subFolder)))) {
-            is MediaExportOutcome.Success -> {
-                val relPath = normalizeRelativePath(subFolder)
-                val sanitized = sanitizeFileName(fileName, sourceFilePath)
-                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    findMatchingRecords(
-                        queryMangaTranslatorImages(context.contentResolver),
-                        relPath,
-                        sanitized
-                    ).firstOrNull()?.uri ?: MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                } else {
-                    @Suppress("DEPRECATION")
-                    val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                    Uri.fromFile(File(File(picturesDir, relPath.removePrefix("Pictures/")), sanitized))
-                }
-                Result.success(uri)
-            }
-            is MediaExportOutcome.NeedsConsent -> Result.failure(
-                SecurityException("Storage write permission consent required to replace existing file")
-            )
-            MediaExportOutcome.ReadPermissionRequired -> Result.failure(
-                DuplicateFileRenameException(fileName)
-            )
-            MediaExportOutcome.OverwriteBlockedByProtectedFile -> Result.failure(
-                SecurityException("Existing file in protected folder cannot be overwritten: $fileName")
-            )
-            is MediaExportOutcome.Failure -> Result.failure(IllegalStateException(outcome.message))
-        }
-    }
-
-    suspend fun exportBatch(
-        images: List<Pair<String, String>>, // Pair<sourceFilePath, fileName>
-        subFolder: String? = null
-    ): Int = withContext(Dispatchers.IO) {
-        val requests = images.map { (sourcePath, fileName) ->
-            ExportImageRequest(sourcePath, fileName, subFolder)
-        }
-        when (val outcome = exportRequests(requests)) {
-            is MediaExportOutcome.Success -> outcome.exportedCount
-            else -> 0
-        }
     }
 
     companion object {
@@ -633,13 +583,13 @@ class MediaExporter @Inject constructor(
         }
 
         fun sanitizeFolderName(name: String): String {
-            val sanitized = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+            val sanitized = name.replace(Regex("[\\u0000-\\u001F\\\\/:*?\"<>|]"), "_").trim()
             return if (sanitized.isEmpty() || sanitized.all { it == '.' }) "" else sanitized
         }
 
         fun sanitizeFileName(name: String, sourceFilePath: String? = null): String {
             val simpleName = File(name).name
-            val sanitized = simpleName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+            val sanitized = simpleName.replace(Regex("[\\u0000-\\u001F\\\\/:*?\"<>|]"), "_").trim()
             val defaultExt = if (sourceFilePath?.endsWith(".webp", ignoreCase = true) == true) ".webp" else ".png"
             val baseName = if (sanitized.endsWith(".png", ignoreCase = true) || 
                 sanitized.endsWith(".webp", ignoreCase = true) || 

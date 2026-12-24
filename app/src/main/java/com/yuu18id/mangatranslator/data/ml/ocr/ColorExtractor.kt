@@ -1,12 +1,15 @@
 ﻿package com.yuu18id.mangatranslator.data.ml.ocr
 
 import android.graphics.Bitmap
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimmable
 import com.yuu18id.mangatranslator.domain.model.TextColor
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 @Singleton
-class ColorExtractor @Inject constructor() {
+class ColorExtractor @Inject constructor() : ScratchMemoryTrimmable {
 
     private class ColorHistogramScratch {
         var pixels: IntArray = IntArray(0)
@@ -15,6 +18,7 @@ class ColorExtractor @Inject constructor() {
         val binG = LongArray(4096)
         val binB = LongArray(4096)
         val activeBins = IntArray(4096)
+        val fgCandidateBins = IntArray(128)
 
         fun ensurePixels(size: Int): IntArray {
             if (pixels.size >= size) return pixels
@@ -23,6 +27,16 @@ class ColorExtractor @Inject constructor() {
     }
 
     private val scratch = ColorHistogramScratch()
+
+    init {
+        ScratchMemoryTrimRegistry.register(this)
+    }
+
+    override fun trimScratchMemory() {
+        synchronized(scratch) {
+            scratch.pixels = IntArray(0)
+        }
+    }
 
     /**
      * Extracts foreground (text strokes) and background (balloon/panel interior) colors
@@ -89,25 +103,43 @@ class ColorExtractor @Inject constructor() {
                 return TextColor(intArrayOf(0, 0, 0), intArrayOf(255, 255, 255))
             }
 
-            // Sort only active bins descending by frequency (insertion/selection on activeCount <= 4096)
+            // Find dominant background bin in O(activeCount) without sorting all 4096 bins
+            var dominantBgBin = activeBins[0]
+            var bgCount = binCounts[dominantBgBin]
             for (k in 1 until activeCount) {
-                val keyBin = activeBins[k]
-                val keyCount = binCounts[keyBin]
-                var m = k - 1
-                while (m >= 0 && binCounts[activeBins[m]] < keyCount) {
-                    activeBins[m + 1] = activeBins[m]
-                    m--
+                val bin = activeBins[k]
+                val count = binCounts[bin]
+                if (count > bgCount) {
+                    bgCount = count
+                    dominantBgBin = bin
                 }
-                activeBins[m + 1] = keyBin
             }
 
-            // The background is the dominant mode (balloon interior which occupies 60%-90% of area)
-            val dominantBgBin = activeBins[0]
-            val bgCount = binCounts[dominantBgBin]
             val bgR = (binR[dominantBgBin] / bgCount).toInt()
             val bgG = (binG[dominantBgBin] / bgCount).toInt()
             val bgB = (binB[dominantBgBin] / bgCount).toInt()
             val bgLum = (299 * bgR + 587 * bgG + 114 * bgB) / 1000
+
+            // Filter to only bins meeting minTextPixelCount (at most ~83 bins) before sorting descending
+            val minTextPixelCount = (totalSampled * 0.012f).toInt().coerceAtLeast(3)
+            val candidates = scratch.fgCandidateBins
+            var candidateCount = 0
+            for (k in 0 until activeCount) {
+                val bin = activeBins[k]
+                if (bin != dominantBgBin && binCounts[bin] >= minTextPixelCount && candidateCount < candidates.size) {
+                    candidates[candidateCount++] = bin
+                }
+            }
+            for (k in 1 until candidateCount) {
+                val keyBin = candidates[k]
+                val keyCount = binCounts[keyBin]
+                var m = k - 1
+                while (m >= 0 && binCounts[candidates[m]] < keyCount) {
+                    candidates[m + 1] = candidates[m]
+                    m--
+                }
+                candidates[m + 1] = keyBin
+            }
 
             // Find the text stroke cluster: the most prominent minority cluster with sufficient contrast against the balloon
             var fgR = 0
@@ -115,19 +147,17 @@ class ColorExtractor @Inject constructor() {
             var fgB = 0
             var foundFg = false
 
-            val minTextPixelCount = (totalSampled * 0.012f).toInt().coerceAtLeast(3)
-            for (idx in 1 until activeCount) {
-                val bin = activeBins[idx]
+            for (idx in 0 until candidateCount) {
+                val bin = candidates[idx]
                 val count = binCounts[bin]
-                if (count < minTextPixelCount) break
 
                 val r = (binR[bin] / count).toInt()
                 val g = (binG[bin] / count).toInt()
                 val b = (binB[bin] / count).toInt()
                 val lum = (299 * r + 587 * g + 114 * b) / 1000
 
-                val colorDist = kotlin.math.abs(r - bgR) + kotlin.math.abs(g - bgG) + kotlin.math.abs(b - bgB)
-                val lumDist = kotlin.math.abs(lum - bgLum)
+                val colorDist = abs(r - bgR) + abs(g - bgG) + abs(b - bgB)
+                val lumDist = abs(lum - bgLum)
 
                 if (colorDist > 40 || lumDist > 30) {
                     fgR = r

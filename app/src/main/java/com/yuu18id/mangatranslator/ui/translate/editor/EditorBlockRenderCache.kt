@@ -3,10 +3,7 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import com.yuu18id.mangatranslator.data.ml.inpainting.InpaintTouchUpHelper
 import com.yuu18id.mangatranslator.data.ml.inpainting.StagedMaskStroke
 import com.yuu18id.mangatranslator.data.rendering.FontManager
@@ -261,7 +258,7 @@ internal class EditorBlockRenderCache(
     fun nextStamp(): Long = ++stampCounter
 
     fun pruneToActiveBlocks(blocks: List<EditableRenderBlock>) {
-        if (entries.size <= blocks.size) return
+        if (entries.isEmpty()) return
         retainedIds.clear()
         for (blk in blocks) retainedIds.add(blk.id)
         val iter = entries.entries.iterator()

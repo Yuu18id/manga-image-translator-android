@@ -77,10 +77,6 @@ data class EditableBox(
         return Quadrilateral.inferAngleFromPoints(pts, minThresholdDegrees = 1.0f)
     }
 
-    fun visualTopEdgeAngleDegrees(): Float {
-        return Quadrilateral.inferAngleFromPoints(pts, minThresholdDegrees = 0f)
-    }
-
     /**
      * Rotates the box rigidly around its geometric center by [deltaDegrees] clockwise.
      * Infers edge tilt as baseline when rotating an un-angled box for the first time
@@ -244,15 +240,6 @@ data class EditableBox(
             isVertical = newIsVertical,
             isManuallyOriented = true
         )
-    }
-
-    fun updateCorner(cornerIndex: Int, newPt: PointF, boundW: Float, boundH: Float): EditableBox {
-        val clampedPt = PointF(newPt.x.coerceIn(0f, boundW), newPt.y.coerceIn(0f, boundH))
-        val newPts = pts.toMutableList()
-        if (cornerIndex in newPts.indices) {
-            newPts[cornerIndex] = clampedPt
-        }
-        return copy(pts = newPts)
     }
 
     fun toQuadrilateral(): Quadrilateral {

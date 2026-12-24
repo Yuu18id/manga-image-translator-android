@@ -166,6 +166,7 @@ fun BatchScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = albumNameInput.isNotBlank(),
                     onClick = {
                         viewModel.updateAlbumName(albumNameInput)
                         showRenameAlbumDialog = false
@@ -308,8 +309,16 @@ fun BatchScreen(
                     }
                 }
             } else {
-                val completedHistoryIds = remember(uiState.pages) {
-                    uiState.pages.mapNotNull { it.historyId }
+                val completedHistoryIndexById = remember(uiState.pages) {
+                    buildMap {
+                        var idx = 0
+                        for (page in uiState.pages) {
+                            val hid = page.historyId ?: continue
+                            if (hid !in this) {
+                                put(hid, idx++)
+                            }
+                        }
+                    }
                 }
 
                 // Keep setup/progress header scrollable inside LazyColumn so short landscape or
@@ -387,10 +396,11 @@ fun BatchScreen(
 
                     itemsIndexed(
                         items = uiState.pages,
-                        key = { _, item -> item.id }
+                        key = { _, item -> item.id },
+                        contentType = { _, _ -> "batch_page_card" }
                     ) { index, item ->
                         val completedIdx = if (item.status == BatchPageStatus.COMPLETED && item.historyId != null) {
-                            completedHistoryIds.indexOf(item.historyId)
+                            completedHistoryIndexById[item.historyId] ?: -1
                         } else {
                             -1
                         }
@@ -596,7 +606,7 @@ fun BatchProgressBanner(
                         isProcessing -> stringResource(R.string.batch_status_in_progress)
                         failed > 0 -> stringResource(R.string.batch_status_error)
                         completed >= total && total > 0 -> stringResource(R.string.batch_status_all_done)
-                        else -> stringResource(R.string.batch_status_in_progress)
+                        else -> stringResource(R.string.batch_status_queued)
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,

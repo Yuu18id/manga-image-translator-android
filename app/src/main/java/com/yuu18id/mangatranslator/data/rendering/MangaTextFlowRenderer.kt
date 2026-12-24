@@ -2,7 +2,6 @@ package com.yuu18id.mangatranslator.data.rendering
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.CODEPOINT_HEAVY_HEART
@@ -18,7 +17,6 @@ import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.computeSta
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.computeVerticalExtraCharGap
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.countWordSpaceGaps
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.createMangaHeartPath
-import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.forEachCodePointRange
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.forEachFallbackRun
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.forEachGraphemeClusterRange
 import com.yuu18id.mangatranslator.data.rendering.MangaTextDrawHelper.isHeartCodePoint
@@ -546,7 +544,6 @@ internal object MangaTextFlowRenderer {
                 textPaint.getFontMetrics(fontMetrics)
             }
             val columnGapScale = layoutResult.lineSpacingMultiplier / TextLayoutEngine.LINE_HEIGHT_MULTIPLIER
-            val heartW = fontSize * 0.90f
             val heartH = fontSize * 0.82f
             val waveSeedPhase = if (jitterAmount > 0.001f) signedUnitFloat(seed, 0, 0, 7) * 1.2f else 0f
 

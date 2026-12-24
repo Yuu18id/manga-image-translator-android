@@ -1,6 +1,5 @@
 package com.yuu18id.mangatranslator.ui.translate
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures

@@ -22,6 +22,7 @@ import com.yuu18id.mangatranslator.ui.navigation.AppNavigation
 import com.yuu18id.mangatranslator.ui.reader.ReaderViewModel
 import com.yuu18id.mangatranslator.ui.theme.MangaTranslatorTheme
 import androidx.compose.runtime.mutableStateOf
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import javax.inject.Inject
@@ -30,7 +31,7 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject
-    lateinit var batchTranslationManager: BatchTranslationManager
+    lateinit var batchTranslationManager: Lazy<BatchTranslationManager>
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -81,14 +82,18 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             val ids = ReaderViewModel.parseHistoryIdsArg(rawIds)
             if (ids.isNotEmpty()) {
-                batchTranslationManager.markCompletedSessionClosing()
-                batchTranslationManager.consumePendingCompletedReset()
+                val manager = batchTranslationManager.get()
+                manager.markCompletedSessionClosing()
+                manager.consumePendingCompletedReset()
                 readerDeepLinkState.value = ids to (++nextReaderDeepLinkToken)
             }
             return
         }
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
-            val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+            val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            intent.action = null
+            if (uri == null) return
             val protectedDirs = listOfNotNull(filesDir, cacheDir, dataDir)
             if (isSafeExternalShareUri(uri, protectedDirs)) {
                 sharedImageRequestState.value = uri to (++nextShareToken)

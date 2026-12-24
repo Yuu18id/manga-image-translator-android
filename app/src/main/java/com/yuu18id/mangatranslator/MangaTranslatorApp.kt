@@ -7,10 +7,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import com.yuu18id.mangatranslator.data.mask.ComicTextMaskSegmenter
-import com.yuu18id.mangatranslator.data.ml.detection.OgkaluDetector
-import com.yuu18id.mangatranslator.data.ml.inpainting.AotInpainter
-import com.yuu18id.mangatranslator.data.ml.ocr.HayaiOcrEngine
+import com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry
 import com.yuu18id.mangatranslator.di.ImageHttpClient
 import dagger.hilt.android.HiltAndroidApp
 import org.opencv.android.OpenCVLoader
@@ -25,18 +22,6 @@ class MangaTranslatorApp : Application(), ImageLoaderFactory {
     @ImageHttpClient
     lateinit var okHttpClientProvider: Provider<OkHttpClient>
 
-    @Inject
-    lateinit var ogkaluDetectorProvider: Provider<OgkaluDetector>
-
-    @Inject
-    lateinit var aotInpainterProvider: Provider<AotInpainter>
-
-    @Inject
-    lateinit var hayaiOcrEngineProvider: Provider<HayaiOcrEngine>
-
-    @Inject
-    lateinit var comicTextMaskSegmenterProvider: Provider<ComicTextMaskSegmenter>
-
     override fun onCreate() {
         super.onCreate()
         initOpenCv()
@@ -45,10 +30,7 @@ class MangaTranslatorApp : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            if (::ogkaluDetectorProvider.isInitialized) ogkaluDetectorProvider.get().trimScratchMemory()
-            if (::aotInpainterProvider.isInitialized) aotInpainterProvider.get().trimScratchMemory()
-            if (::hayaiOcrEngineProvider.isInitialized) hayaiOcrEngineProvider.get().trimScratchMemory()
-            if (::comicTextMaskSegmenterProvider.isInitialized) comicTextMaskSegmenterProvider.get().trimScratchMemory()
+            ScratchMemoryTrimRegistry.trimAll()
         }
     }
 
@@ -79,20 +61,15 @@ class MangaTranslatorApp : Application(), ImageLoaderFactory {
     }
 
     private fun initOpenCv() {
-        try {
-            if (OpenCVLoader.initDebug()) {
-                Log.d("MangaTranslatorApp", "OpenCV initialized successfully with OpenCVLoader.initDebug()")
-            } else {
-                Log.w("MangaTranslatorApp", "OpenCVLoader.initDebug() returned false, trying System.loadLibrary(\"opencv_java4\")...")
-                System.loadLibrary("opencv_java4")
-            }
-        } catch (e: Throwable) {
-            Log.e("MangaTranslatorApp", "Failed to initialize OpenCV", e)
-            try {
-                System.loadLibrary("opencv_java4")
-            } catch (t: Throwable) {
-                Log.e("MangaTranslatorApp", "System.loadLibrary(\"opencv_java4\") also failed", t)
-            }
+        val loaded = runCatching { OpenCVLoader.initDebug() }
+            .onFailure { Log.e("MangaTranslatorApp", "OpenCVLoader.initDebug() threw", it) }
+            .getOrDefault(false)
+        if (loaded) {
+            Log.d("MangaTranslatorApp", "OpenCV initialized successfully with OpenCVLoader.initDebug()")
+            return
         }
+        Log.w("MangaTranslatorApp", "OpenCVLoader.initDebug() returned false, trying System.loadLibrary(\"opencv_java4\")...")
+        runCatching { System.loadLibrary("opencv_java4") }
+            .onFailure { Log.e("MangaTranslatorApp", "System.loadLibrary(\"opencv_java4\") failed", it) }
     }
 }

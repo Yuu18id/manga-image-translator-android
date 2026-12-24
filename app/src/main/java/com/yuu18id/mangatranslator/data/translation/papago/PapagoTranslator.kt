@@ -4,6 +4,7 @@ import com.yuu18id.mangatranslator.data.ml.CloudTranslator
 import com.yuu18id.mangatranslator.data.textline.LanguageDetector
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
 import com.yuu18id.mangatranslator.di.NetworkModule
+import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
@@ -58,7 +59,7 @@ class PapagoTranslator @Inject constructor(
         }
 
         // Assume key format is "clientId:clientSecret"
-        val parts = apiKey.split(":")
+        val parts = apiKey.split(":", limit = 2)
         val clientId = parts.getOrNull(0)?.trim() ?: apiKey
         val clientSecret = parts.getOrNull(1)?.trim() ?: ""
 
@@ -109,24 +110,26 @@ class PapagoTranslator @Inject constructor(
     companion object {
         private val languageDetector = LanguageDetector()
 
-        internal fun toPapagoLanguageCode(lang: com.yuu18id.mangatranslator.domain.model.Language?): String {
+        internal fun toPapagoLanguageCode(lang: Language?): String {
             return when (lang) {
                 null -> "ko"
-                com.yuu18id.mangatranslator.domain.model.Language.ENG -> "en"
-                com.yuu18id.mangatranslator.domain.model.Language.JPN -> "ja"
-                com.yuu18id.mangatranslator.domain.model.Language.KOR -> "ko"
-                com.yuu18id.mangatranslator.domain.model.Language.CHS -> "zh-CN"
-                com.yuu18id.mangatranslator.domain.model.Language.CHT -> "zh-TW"
-                com.yuu18id.mangatranslator.domain.model.Language.IND -> "id"
-                com.yuu18id.mangatranslator.domain.model.Language.POR -> "pt"
-                com.yuu18id.mangatranslator.domain.model.Language.VIE -> "vi"
-                com.yuu18id.mangatranslator.domain.model.Language.THA -> "th"
-                com.yuu18id.mangatranslator.domain.model.Language.DEU -> "de"
-                com.yuu18id.mangatranslator.domain.model.Language.RUS -> "ru"
-                com.yuu18id.mangatranslator.domain.model.Language.ESP -> "es"
-                com.yuu18id.mangatranslator.domain.model.Language.ITA -> "it"
-                com.yuu18id.mangatranslator.domain.model.Language.FRA -> "fr"
-                com.yuu18id.mangatranslator.domain.model.Language.SWE -> "sv"
+                Language.ENG -> "en"
+                Language.JPN -> "ja"
+                Language.KOR -> "ko"
+                Language.CHS -> "zh-CN"
+                Language.CHT -> "zh-TW"
+                Language.IND -> "id"
+                Language.POR -> "pt"
+                Language.VIE -> "vi"
+                Language.THA -> "th"
+                Language.DEU -> "de"
+                Language.RUS -> "ru"
+                Language.ESP -> "es"
+                Language.ITA -> "it"
+                Language.FRA -> "fr"
+                Language.SWE -> "sv"
+                Language.POL -> "pl"
+                Language.TUR -> "tr"
                 else -> lang.code.lowercase().take(2)
             }
         }

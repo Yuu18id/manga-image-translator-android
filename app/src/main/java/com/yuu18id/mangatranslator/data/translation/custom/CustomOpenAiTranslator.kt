@@ -128,7 +128,7 @@ class CustomOpenAiTranslator @Inject constructor(
         internal fun cleanSingleFallbackResponse(singleContent: String): String {
             return LlmResponseParser.parse(singleContent, 1)[0]
                 ?.takeIf { it.isNotBlank() }
-                ?: LlmResponseParser.cleanDialogueText(singleContent)
+                .orEmpty()
         }
     }
 }

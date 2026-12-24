@@ -36,7 +36,6 @@ class OnnxModelManager @Inject constructor(
         OGKALU_DETECTOR("ogkalu_detector_v4_s_int8.onnx"),
         COMIC_TEXT_MASK("comic_text_mask.onnx"),
         AOT_INPAINTER("aot_inpainter.onnx"),
-        AOT_INPAINTER_INT8("aot_inpainter_int8.onnx"),
         HAYAI_OCR_PREFILL("hayai_prefill_int8.onnx"),
         HAYAI_OCR_DECODER("hayai_decode_int8.onnx")
     }
@@ -126,9 +125,9 @@ class OnnxModelManager @Inject constructor(
 
         // 1. Check if bundled in app assets and extract if missing or size mismatch
         try {
-            val assetFd = try { context.assets.openFd("models/${type.filename}") } catch (e: Exception) { null }
-            val assetSize = assetFd?.length ?: -1L
-            assetFd?.close()
+            val assetSize = runCatching {
+                context.assets.openFd("models/${type.filename}").use { it.length }
+            }.getOrDefault(-1L)
 
             if (file.exists() && file.length() > 0) {
                 if (assetSize > 0 && file.length() == assetSize) {
@@ -138,21 +137,23 @@ class OnnxModelManager @Inject constructor(
                 }
             }
 
-            // Extract from assets to internal private storage
-            val assetStream = try { context.assets.open("models/${type.filename}") } catch (e: Exception) { null }
+            // Extract from assets to internal private storage atomically
+            val assetStream = runCatching { context.assets.open("models/${type.filename}") }.getOrNull()
             if (assetStream != null) {
                 android.util.Log.i(TAG, "Extracting asset model 'models/${type.filename}' to ${file.absolutePath}...")
                 val tempFile = File(modelDir, "${type.filename}.tmp")
-                assetStream.use { inputStream ->
-                    tempFile.outputStream().use { outputStream ->
-                        inputStream.copyTo(outputStream)
+                try {
+                    assetStream.use { inputStream ->
+                        tempFile.outputStream().use { outputStream ->
+                            inputStream.copyTo(outputStream)
+                        }
                     }
-                }
-                if (tempFile.exists() && tempFile.length() > 0) {
-                    if (file.exists()) file.delete()
-                    tempFile.renameTo(file)
-                    android.util.Log.i(TAG, "Successfully extracted ${type.filename} (${file.length()} bytes)")
-                    return file
+                    if (tempFile.exists() && tempFile.length() > 0 && replaceFileSafely(tempFile, file)) {
+                        android.util.Log.i(TAG, "Successfully extracted ${type.filename} (${file.length()} bytes)")
+                        return file
+                    }
+                } finally {
+                    if (tempFile.exists()) tempFile.delete()
                 }
             }
         } catch (e: Exception) {
@@ -168,28 +169,49 @@ class OnnxModelManager @Inject constructor(
         val extDir = context.getExternalFilesDir("models")
         val extFile = if (extDir != null) File(extDir, type.filename) else null
         if (extFile != null && extFile.exists() && extFile.length() > 1024) {
-            // Safely copy sideloaded external model into private app storage
+            // Safely copy sideloaded external model into private app storage via temp file
+            val tempFile = File(modelDir, "${type.filename}.tmp")
             try {
                 if (!file.exists() || file.length() != extFile.length()) {
                     android.util.Log.i(TAG, "Copying external model ${extFile.name} to internal secure storage...")
                     extFile.inputStream().use { input ->
-                        file.outputStream().use { output ->
+                        tempFile.outputStream().use { output ->
                             input.copyTo(output)
                         }
                     }
+                    if (tempFile.length() == extFile.length()) {
+                        replaceFileSafely(tempFile, file)
+                    }
                 }
-                if (file.exists() && file.length() > 0) return file
+                if (file.exists() && file.length() == extFile.length()) return file
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "Failed copying external model to internal storage, falling back to extFile: ${e.message}")
                 return extFile
+            } finally {
+                if (tempFile.exists()) tempFile.delete()
             }
         }
 
         return null
     }
 
-    fun getModelSize(type: ModelType): Long {
-        return getModelFile(type)?.length() ?: 0L
+    private fun replaceFileSafely(sourceTemp: File, target: File): Boolean {
+        if (sourceTemp.renameTo(target)) return true
+        val backup = File(target.parentFile, "${target.name}.bak")
+        if (backup.exists()) backup.delete()
+        val hadTarget = target.exists()
+        if (hadTarget && !target.renameTo(backup)) {
+            return false
+        }
+        return if (sourceTemp.renameTo(target)) {
+            if (backup.exists()) backup.delete()
+            true
+        } else {
+            if (hadTarget && backup.exists()) {
+                backup.renameTo(target)
+            }
+            false
+        }
     }
 
     fun acquireSession(type: ModelType, useNnapi: Boolean = false): SessionLease {
@@ -214,12 +236,6 @@ class OnnxModelManager @Inject constructor(
         }
         sessionCache[type] = slot
         return slot
-    }
-
-    fun releaseSession(type: ModelType) {
-        synchronized(sessionCache) {
-            sessionCache.remove(type)?.requestClose()
-        }
     }
 
     fun releaseHeavySessions() {
@@ -261,7 +277,7 @@ class OnnxModelManager @Inject constructor(
             try {
                 options.addNnapi()
             } catch (e: Exception) {
-                // NNAPI not available or error adding it
+                android.util.Log.w(TAG, "NNAPI unavailable for ${type.name}, falling back to CPU: ${e.message}")
             }
         }
         return options

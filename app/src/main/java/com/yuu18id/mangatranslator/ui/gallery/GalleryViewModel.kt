@@ -66,7 +66,7 @@ class GalleryViewModel @Inject constructor(
 
     private fun buildSingleExportRequest(item: TranslationHistoryItem): ExportImageRequest {
         val sourcePath = if (item.resultPath.isNotBlank()) item.resultPath else item.thumbnailPath
-        val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
+        val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
             .format(java.util.Date(item.timestamp))
         return ExportImageRequest(
             sourceFilePath = sourcePath,
@@ -91,12 +91,6 @@ class GalleryViewModel @Inject constructor(
         if (trimmed.isBlank()) return
         viewModelScope.launch {
             historyRepository.updateBatchName(batchId, trimmed)
-        }
-    }
-
-    fun deleteItem(id: Long) {
-        viewModelScope.launch {
-            historyRepository.deleteTranslation(id)
         }
     }
 

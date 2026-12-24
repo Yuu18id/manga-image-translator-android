@@ -112,7 +112,7 @@ fun AppNavigation(
     val startDestination = Screen.Home.route
 
     androidx.compose.runtime.LaunchedEffect(initialImageUri, initialShareToken) {
-        if (initialImageUri != null) {
+        if (initialImageUri != null && initialShareToken > 0L) {
             navController.navigate(Screen.Translate.createRoute(initialImageUri.toString())) {
                 launchSingleTop = true
             }
@@ -238,12 +238,16 @@ fun AppNavigation(
                         .fillMaxHeight()
                         .padding(bottom = innerPadding.calculateBottomPadding())
                         .then(
-                            if (isTopLevelDestination && navChrome == TopLevelNavChrome.NAVIGATION_RAIL) {
-                                Modifier.consumeWindowInsets(
-                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Start)
-                                )
-                            } else {
-                                Modifier
+                            when {
+                                isTopLevelDestination && navChrome == TopLevelNavChrome.NAVIGATION_RAIL -> {
+                                    Modifier.consumeWindowInsets(
+                                        WindowInsets.safeDrawing.only(WindowInsetsSides.Start)
+                                    )
+                                }
+                                isTopLevelDestination && navChrome == TopLevelNavChrome.BOTTOM_BAR -> {
+                                    Modifier.consumeWindowInsets(innerPadding)
+                                }
+                                else -> Modifier
                             }
                         )
                 ) {

@@ -56,19 +56,6 @@ data class SettingsUiState(
             transientError = fetchError[provider]
         )
     }
-
-    // Backwards-compatible convenience properties
-    val openAiKey: String get() = apiKeys[TranslatorType.OPENAI] ?: ""
-    val openRouterKey: String get() = apiKeys[TranslatorType.OPENROUTER] ?: ""
-    val openRouterModel: String get() = selectedModels[TranslatorType.OPENROUTER] ?: "google/gemini-2.0-flash-001"
-    val deepLKey: String get() = apiKeys[TranslatorType.DEEPL] ?: ""
-    val geminiKey: String get() = apiKeys[TranslatorType.GEMINI] ?: ""
-    val deepSeekKey: String get() = apiKeys[TranslatorType.DEEPSEEK] ?: ""
-    val groqKey: String get() = apiKeys[TranslatorType.GROQ] ?: ""
-    val claudeKey: String get() = apiKeys[TranslatorType.CLAUDE] ?: ""
-    val glmKey: String get() = apiKeys[TranslatorType.GLM] ?: ""
-    val customKey: String get() = apiKeys[TranslatorType.CUSTOM] ?: ""
-    val papagoKey: String get() = apiKeys[TranslatorType.PAPAGO] ?: ""
 }
 
 @HiltViewModel
@@ -142,12 +129,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun updateSourceLanguage(language: Language?) {
-        updateConfig { current ->
-            current.copy(translator = current.translator.copy(sourceLang = language))
-        }
-    }
-
     fun updateTargetLanguage(language: Language) {
         updateConfig { current ->
             current.copy(translator = current.translator.copy(targetLang = language))
@@ -170,10 +151,6 @@ class SettingsViewModel @Inject constructor(
         updateConfig { current ->
             current.copy(translator = current.translator.copy(systemPrompt = prompt))
         }
-    }
-
-    fun resetCustomSystemPrompt() {
-        updateCustomSystemPrompt(LlmPromptConfig.getDefaultTemplate())
     }
 
     fun updateDefaultFont(family: CustomFontFamily, importedFontId: String?) {
@@ -292,10 +269,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun updateOpenRouterModel(modelId: String) {
-        selectModel(TranslatorType.OPENROUTER, modelId)
-    }
-
     fun saveCustomBaseUrl(url: String) {
         val cleanUrl = url.trim()
         if (cleanUrl == _uiState.value.customBaseUrl.trim()) return
@@ -348,13 +321,16 @@ class SettingsViewModel @Inject constructor(
         }
 
         verificationJobs[provider] = viewModelScope.launch {
-            val isEncrypted = settingsRepository.saveApiKey(provider, effectiveKey)
+            val isEncrypted = withContext(NonCancellable) {
+                val encrypted = settingsRepository.saveApiKey(provider, effectiveKey)
+                if (provider == TranslatorType.CUSTOM) {
+                    settingsRepository.saveCustomBaseUrl(effectiveBaseUrl)
+                }
+                encrypted
+            }
             if (!isEncrypted && effectiveKey.isNotBlank()) {
                 android.util.Log.w("SettingsViewModel", "API key for $provider was saved unencrypted due to KeyStore hardware unavailability")
                 _uiState.update { it.copy(hasUnencryptedKeyWarning = true) }
-            }
-            if (provider == TranslatorType.CUSTOM) {
-                settingsRepository.saveCustomBaseUrl(effectiveBaseUrl)
             }
 
             val result = modelFetcherService.verifyProvider(provider, effectiveKey, effectiveBaseUrl)
@@ -437,10 +413,6 @@ class SettingsViewModel @Inject constructor(
                 }
             }
         }
-    }
-
-    fun fetchModels(provider: TranslatorType, draftKey: String? = null, draftBaseUrl: String? = null) {
-        verifyAndFetchProvider(provider, draftKey, draftBaseUrl)
     }
 
     fun clearHistory() {

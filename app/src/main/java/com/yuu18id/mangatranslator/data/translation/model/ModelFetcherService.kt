@@ -8,8 +8,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -63,14 +64,6 @@ class ModelFetcherService @Inject constructor(
             return t is MissingApiKeyException ||
                 (t is ProviderHttpException && (t.statusCode == 401 || t.statusCode == 403))
         }
-    }
-
-    suspend fun fetchModels(
-        provider: TranslatorType,
-        apiKey: String,
-        customBaseUrl: String = ""
-    ): Result<List<AiModelInfo>> {
-        return verifyProvider(provider, apiKey, customBaseUrl).map { it.models }
     }
 
     suspend fun verifyProvider(
@@ -164,11 +157,11 @@ class ModelFetcherService @Inject constructor(
             headers = authHeaders
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val obj = element.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.content ?: id
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: id
             AiModelInfo(id = id, displayName = name, description = "")
         }.sortedBy { it.id }
     }
@@ -181,9 +174,10 @@ class ModelFetcherService @Inject constructor(
             headers = mapOf("Authorization" to "Bearer $apiKey")
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val id = element.jsonObject["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val id = (element as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             if (id.startsWith("gpt-") || id.startsWith("o1") || id.startsWith("o3") || id.startsWith("o4") || id.startsWith("chatgpt")) {
                 AiModelInfo(id = id, displayName = id, description = "")
             } else null
@@ -198,12 +192,14 @@ class ModelFetcherService @Inject constructor(
             headers = mapOf("x-goog-api-key" to apiKey)
         )
         if (body.isEmpty()) return emptyList()
-        val modelsArray = json.parseToJsonElement(body).jsonObject["models"]?.jsonArray ?: return emptyList()
+        val modelsArray = (json.parseToJsonElement(body) as? JsonObject)?.get("models") as? JsonArray ?: return emptyList()
         return modelsArray.mapNotNull { element ->
-            val obj = element.jsonObject
-            val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val displayName = obj["displayName"]?.jsonPrimitive?.content ?: name
-            val methods = obj["supportedGenerationMethods"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val displayName = obj["displayName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: name
+            val methods = (obj["supportedGenerationMethods"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                ?: emptyList()
 
             if ("generateContent" in methods && (name.contains("gemini") || name.contains("gemma"))) {
                 val cleanId = name.removePrefix("models/")
@@ -223,11 +219,11 @@ class ModelFetcherService @Inject constructor(
             )
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val obj = element.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val name = obj["display_name"]?.jsonPrimitive?.content ?: id
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = obj["display_name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: id
             AiModelInfo(id = id, displayName = name, description = "")
         }.sortedBy { it.id }
     }
@@ -240,11 +236,11 @@ class ModelFetcherService @Inject constructor(
             headers = mapOf("Authorization" to "Bearer $apiKey")
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val obj = element.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val active = obj["active"]?.jsonPrimitive?.content != "false"
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val active = obj["active"]?.jsonPrimitive?.contentOrNull != "false"
             if (active && !id.contains("whisper")) {
                 AiModelInfo(id = id, displayName = id, description = "")
             } else null
@@ -259,9 +255,10 @@ class ModelFetcherService @Inject constructor(
             headers = mapOf("Authorization" to "Bearer $apiKey")
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val id = element.jsonObject["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val id = (element as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             AiModelInfo(id = id, displayName = id, description = "")
         }.sortedBy { it.id }
     }
@@ -274,9 +271,10 @@ class ModelFetcherService @Inject constructor(
             headers = mapOf("Authorization" to "Bearer $apiKey")
         )
         if (body.isEmpty()) return emptyList()
-        val dataArray = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: return emptyList()
+        val dataArray = (json.parseToJsonElement(body) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val id = element.jsonObject["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val id = (element as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             AiModelInfo(id = id, displayName = id, description = "")
         }.sortedBy { it.id }
     }
@@ -286,16 +284,16 @@ class ModelFetcherService @Inject constructor(
         val headers = if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer $apiKey") else emptyMap()
         val body = executeGetJson(url = url, providerName = "Custom OpenAI", headers = headers)
         if (body.isEmpty()) return emptyList()
-        val root = json.parseToJsonElement(body).jsonObject
-        val dataArray = root["data"]?.jsonArray ?: root["models"]?.jsonArray ?: return emptyList()
+        val root = json.parseToJsonElement(body) as? JsonObject ?: return emptyList()
+        val dataArray = (root["data"] as? JsonArray) ?: (root["models"] as? JsonArray) ?: return emptyList()
         return dataArray.mapNotNull { element ->
-            val obj = element.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.content
-                ?: obj["name"]?.jsonPrimitive?.content
-                ?: obj["model"]?.jsonPrimitive?.content
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: obj["model"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            val name = obj["displayName"]?.jsonPrimitive?.content
-                ?: obj["name"]?.jsonPrimitive?.content
+            val name = obj["displayName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: id
             AiModelInfo(id = id, displayName = name, description = "")
         }.sortedBy { it.id }

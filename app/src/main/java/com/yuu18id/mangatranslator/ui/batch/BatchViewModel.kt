@@ -42,8 +42,6 @@ class BatchViewModel @Inject constructor(
 
     fun updateAlbumName(newName: String) = batchTranslationManager.updateAlbumName(newName)
 
-    fun setSourceLang(lang: Language?) = batchTranslationManager.setSourceLang(lang)
-
     fun setTargetLang(lang: Language) = batchTranslationManager.setTargetLang(lang)
 
     fun setTranslatorType(type: TranslatorType) = batchTranslationManager.setTranslatorType(type)

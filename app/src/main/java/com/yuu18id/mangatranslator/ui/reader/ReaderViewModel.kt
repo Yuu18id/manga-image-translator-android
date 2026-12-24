@@ -12,6 +12,7 @@ import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,6 +58,7 @@ class ReaderViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+    private var loadJob: Job? = null
     private var pendingInitialPageIndex: Int? =
         savedStateHandle.get<Int>("initialPage")?.takeIf { it > 0 }
 
@@ -75,11 +77,12 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun loadHistoryItems(ids: List<Long>) {
+        loadJob?.cancel()
         if (ids.isEmpty()) {
             _uiState.update { it.copy(isLoading = false, error = "No pages to display") }
             return
         }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 historyRepository.observeTranslationsByIds(ids).collect { loadedItems ->
@@ -124,20 +127,6 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun nextPage() {
-        val state = _uiState.value
-        if (state.currentPageIndex < state.pages.size - 1) {
-            goToPage(state.currentPageIndex + 1)
-        }
-    }
-
-    fun previousPage() {
-        val state = _uiState.value
-        if (state.currentPageIndex > 0) {
-            goToPage(state.currentPageIndex - 1)
-        }
-    }
-
     fun saveCurrentPage() {
         val state = _uiState.value
         if (state.pages.isEmpty()) return
@@ -147,7 +136,7 @@ class ReaderViewModel @Inject constructor(
         val fileName = if (!subFolder.isNullOrBlank()) {
             MediaExporter.formatBatchPageFileName(currentItem.pageIndex)
         } else {
-            val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(currentItem.timestamp))
+            val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(currentItem.timestamp))
             "MangaTranslator_$dateStr"
         }
         exportCoordinator.startExport(setOf("reader_single_${currentItem.id}"), listOf(ExportImageRequest(sourcePath, fileName, subFolder)))
@@ -176,10 +165,15 @@ class ReaderViewModel @Inject constructor(
     fun deleteCurrentItem(onDeleted: () -> Unit) {
         val state = _uiState.value
         val currentItem = state.pages.getOrNull(state.currentPageIndex) ?: return
+        val updatedPages = state.pages.filter { it.id != currentItem.id }
+        if (updatedPages.isEmpty()) {
+            // Stop observing before deleting the final page so Room does not flash an error state before navigation pops.
+            loadJob?.cancel()
+            loadJob = null
+        }
 
         viewModelScope.launch {
             historyRepository.deleteTranslation(currentItem.id)
-            val updatedPages = state.pages.filter { it.id != currentItem.id }
             if (updatedPages.isEmpty()) {
                 onDeleted()
             } else {
