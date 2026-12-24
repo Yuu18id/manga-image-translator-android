@@ -131,12 +131,12 @@ class TranslateImageUseCase @Inject constructor(
             if (sourceLang != null) {
                 return sourceLang in RTL_LANGUAGES
             }
-            when (languageDetector.detectSourceLanguage(blocks.map { it.text })) {
-                Language.JPN, Language.CHS, Language.CHT -> return true
-                Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE -> return false
-                else -> Unit
+            return when (languageDetector.detectSourceLanguage(blocks.map { it.text })) {
+                Language.JPN, Language.CHS, Language.CHT -> true
+                Language.KOR, Language.ENG, Language.IND, Language.THA, Language.VIE,
+                Language.RUS, Language.ELL -> false
+                else -> true
             }
-            return true
         }
     }
 
@@ -441,6 +441,7 @@ class TranslateImageUseCase @Inject constructor(
 
     private fun formatPipelineError(t: Throwable): Pair<String, Exception> {
         if (t is OutOfMemoryError) {
+            com.yuu18id.mangatranslator.data.ml.ScratchMemoryTrimRegistry.trimAll()
             System.gc()
         }
         val errorMessage = com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter.formatThrowable(t)

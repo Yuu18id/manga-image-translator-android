@@ -216,9 +216,13 @@ class HayaiTokenizer @Inject constructor(
     @Volatile
     private var punctuationTable: BooleanArray = BooleanArray(0)
 
+    @Volatile
+    private var loadAttempted: Boolean = false
+
     @Synchronized
     fun ensureLoaded() {
-        if (idToToken.isNotEmpty()) return
+        if (idToToken.isNotEmpty() || loadAttempted) return
+        loadAttempted = true
         try {
             val stream = runCatching { context.assets.open(TOKENIZER_ASSET_PATH) }.getOrNull()
                 ?: File(context.filesDir, "models/$TOKENIZER_FILENAME").takeIf { it.exists() }?.inputStream()

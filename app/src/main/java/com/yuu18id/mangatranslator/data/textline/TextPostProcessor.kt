@@ -16,7 +16,7 @@ class TextPostProcessor @Inject constructor() {
         )
 
         // 2. Invisible control characters, variation selectors, zero-width spaces
-        private val INVISIBLE_CHARS_REGEX = Regex("[\\uFE0E\\uFE0F\\u200B-\\u200D\\uFEFF\\u00AD]")
+        private val INVISIBLE_CHARS_REGEX = Regex("[\\u200B\\uFEFF\\u00AD]")
         private val MULTI_SPACE_REGEX = Regex("[ \\t]+")
 
         /**

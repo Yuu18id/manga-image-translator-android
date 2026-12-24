@@ -104,6 +104,36 @@ class BatchTranslationManager @Inject constructor(
         }
     }
 
+    private val persistedUriGrants = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private fun releasePersistedUriGrant(uriString: String) {
+        if (!persistedUriGrants.remove(uriString)) return
+        try {
+            context.contentResolver.releasePersistableUriPermission(
+                Uri.parse(uriString),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseAllPersistedUriGrants() {
+        val snapshot = synchronized(persistedUriGrants) {
+            val copy = persistedUriGrants.toList()
+            persistedUriGrants.clear()
+            copy
+        }
+        for (uriString in snapshot) {
+            try {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(uriString),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+            } catch (_: Throwable) {}
+        }
+    }
+
     fun addImages(uris: List<Uri>) {
         if (uris.isEmpty() || _uiState.value.isProcessing) return
         managerScope.launch(Dispatchers.IO) {
@@ -113,6 +143,7 @@ class BatchTranslationManager @Inject constructor(
                         uri,
                         android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
+                    persistedUriGrants.add(uri.toString())
                 } catch (_: SecurityException) {
                     // Some providers do not support persistable permissions
                 } catch (_: Throwable) {}
@@ -151,6 +182,7 @@ class BatchTranslationManager @Inject constructor(
         managerScope.launch(Dispatchers.IO) {
             try {
                 val scanResult = SafImageFolderScanner.scanFolder(context, treeUri)
+                persistedUriGrants.add(treeUri.toString())
                 if (scanResult.images.isEmpty()) {
                     _uiState.update {
                         it.copy(
@@ -253,7 +285,13 @@ class BatchTranslationManager @Inject constructor(
 
     fun removePage(pageId: String) {
         if (_uiState.value.isProcessing) return
-        managerScope.launch(Dispatchers.IO) { deletePageCheckpoint(pageId) }
+        val removedUri = _uiState.value.pages.firstOrNull { it.id == pageId }?.uriString
+        managerScope.launch(Dispatchers.IO) {
+            deletePageCheckpoint(pageId)
+            if (removedUri != null) {
+                releasePersistedUriGrant(removedUri)
+            }
+        }
         _uiState.update { current ->
             val remaining = current.pages
                 .filter { it.id != pageId }
@@ -286,7 +324,10 @@ class BatchTranslationManager @Inject constructor(
         if (wasProcessing) {
             cancelBatchTranslation()
         }
-        managerScope.launch(Dispatchers.IO) { clearAllCheckpoints() }
+        managerScope.launch(Dispatchers.IO) {
+            clearAllCheckpoints()
+            releaseAllPersistedUriGrants()
+        }
         if (!wasProcessing) {
             onnxModelManager.releaseHeavySessions()
         }
@@ -858,37 +899,41 @@ class BatchTranslationManager @Inject constructor(
                     }
                 }
             } finally {
-                onnxModelManager.releaseHeavySessions()
-                val finalState = _uiState.value
-                val finalCompleted = finalState.pages.count { it.status == BatchPageStatus.COMPLETED }
-                val finalFailed = finalState.pages.count { it.status == BatchPageStatus.FAILED }
-                val isCancelled = batchJob?.isCancelled == true || !coroutineContext.isActive || finalState.pages.any { it.status == BatchPageStatus.CANCELLED }
-                val isSuccess = computeBatchSuccess(
-                    finalCompleted = finalCompleted,
-                    finalFailed = finalFailed,
-                    total = total,
-                    isCancelled = isCancelled,
-                    singlePageIndex = singlePageIndex,
-                    singlePageStatus = singlePageIndex?.let { finalState.pages.getOrNull(it)?.status }
-                )
-                _uiState.update { current ->
-                    current.copy(
-                        isProcessing = false,
-                        currentProcessingIndex = -1,
-                        completedCount = finalCompleted,
-                        failedCount = finalFailed,
-                        lastRunSucceeded = isSuccess,
-                        overallProgress = if (total > 0) (finalCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                val currentJob = coroutineContext[Job]
+                val isStillActiveBatchJob = batchJob == null || batchJob === currentJob
+                if (isStillActiveBatchJob) {
+                    onnxModelManager.releaseHeavySessions()
+                    val finalState = _uiState.value
+                    val finalCompleted = finalState.pages.count { it.status == BatchPageStatus.COMPLETED }
+                    val finalFailed = finalState.pages.count { it.status == BatchPageStatus.FAILED }
+                    val isCancelled = batchJob?.isCancelled == true || !coroutineContext.isActive || finalState.pages.any { it.status == BatchPageStatus.CANCELLED }
+                    val isSuccess = computeBatchSuccess(
+                        finalCompleted = finalCompleted,
+                        finalFailed = finalFailed,
+                        total = total,
+                        isCancelled = isCancelled,
+                        singlePageIndex = singlePageIndex,
+                        singlePageStatus = singlePageIndex?.let { finalState.pages.getOrNull(it)?.status }
+                    )
+                    _uiState.update { current ->
+                        current.copy(
+                            isProcessing = false,
+                            currentProcessingIndex = -1,
+                            completedCount = finalCompleted,
+                            failedCount = finalFailed,
+                            lastRunSucceeded = isSuccess,
+                            overallProgress = if (total > 0) (finalCompleted.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                        )
+                    }
+                    selectionTracker.syncFromLastGlobal()?.let(::applySelectionToUiState)
+                    BatchTranslationService.stop(
+                        context,
+                        isSuccess = isSuccess,
+                        completed = finalCompleted,
+                        total = total,
+                        historyIds = finalState.pages.mapNotNull { it.historyId }
                     )
                 }
-                selectionTracker.syncFromLastGlobal()?.let(::applySelectionToUiState)
-                BatchTranslationService.stop(
-                    context,
-                    isSuccess = isSuccess,
-                    completed = finalCompleted,
-                    total = total,
-                    historyIds = finalState.pages.mapNotNull { it.historyId }
-                )
             }
         }
     }

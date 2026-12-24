@@ -79,9 +79,11 @@ class SecurityCryptoTest {
 
     @Test
     fun testRecoverableKeyInvalidationDetection() {
-        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.InvalidKeyException("invalid")))
-        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.UnrecoverableKeyException("gone")))
-        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.KeyStoreException("store")))
+        // Transient OEM KeyStore errors must NOT trigger destructive recreation of the shared key.
+        assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(java.security.InvalidKeyException("transient")))
+        assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(java.security.UnrecoverableKeyException("transient")))
+        assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(java.security.KeyStoreException("transient")))
+        assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(java.security.ProviderException("transient")))
         assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(IllegalArgumentException("bad input")))
     }
 }

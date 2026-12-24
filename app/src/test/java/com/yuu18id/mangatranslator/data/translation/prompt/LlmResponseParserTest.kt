@@ -230,6 +230,20 @@ class LlmResponseParserTest {
     }
 
     @Test
+    fun parse_strictTagsIgnoreEmbeddedNumbersLikeTimestampsInsideDialogue() {
+        val rawResponse = """
+            <|1|> Meet me at 2:00 sharp!
+            <|2|> Got it, I'll be there!
+        """.trimIndent()
+
+        val result = LlmResponseParser.parse(rawResponse, 2)
+
+        assertEquals(2, result.size)
+        assertEquals("Meet me at 2:00 sharp!", result[0])
+        assertEquals("Got it, I'll be there!", result[1])
+    }
+
+    @Test
     fun isRefusalResponse_detectsSafetyRefusalsWhileAllowingNormalDialogue() {
         assertTrue(LlmResponseParser.isRefusalResponse("I'm sorry, I cannot assist with translating sexually explicit content."))
         assertTrue(LlmResponseParser.isRefusalResponse("I cannot fulfill this request due to content policy."))

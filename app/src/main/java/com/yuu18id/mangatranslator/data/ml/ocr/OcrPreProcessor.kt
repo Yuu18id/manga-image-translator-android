@@ -567,7 +567,8 @@ class OcrPreProcessor @Inject constructor() {
     }
 
     private fun createWhiteEmptyCropBitmap(): Bitmap {
-        val emptyBmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        // Keep below HayaiOcrEngine's 8px minimum guard so degenerate/empty crops skip inference.
+        val emptyBmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         Canvas(emptyBmp).drawColor(Color.WHITE)
         return emptyBmp
     }

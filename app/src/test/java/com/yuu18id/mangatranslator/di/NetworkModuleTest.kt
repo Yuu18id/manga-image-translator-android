@@ -414,4 +414,22 @@ class NetworkModuleTest {
         assertEquals(429, response.code)
         assertEquals("Metadata fetch client must not block/sleep on 429", 1, callCount)
     }
+
+    @Test
+    fun testCrossPortRedirectStripsHeadersAndBlocksLinkLocalMetadataEndpoints() {
+        val initialLocal = okhttp3.HttpUrl.Builder().scheme("http").host("localhost").port(11434).build()
+        val otherPortReq = Request.Builder()
+            .url("http://localhost:8080/v1/chat")
+            .header("Authorization", "Bearer local-secret")
+            .header("X-NCP-APIGW-API-KEY", "ncp-secret")
+            .build()
+        val stripped = NetworkModule.stripSensitiveHeadersOnCrossHostRedirect(initialLocal, otherPortReq)
+        org.junit.Assert.assertNull(stripped.header("Authorization"))
+        org.junit.Assert.assertNull(stripped.header("X-NCP-APIGW-API-KEY"))
+
+        val metadataUrl = okhttp3.HttpUrl.Builder().scheme("http").host("169.254.169.254").build()
+        val unspecifiedUrl = okhttp3.HttpUrl.Builder().scheme("http").host("0.0.0.0").build()
+        assertTrue(NetworkModule.validateRequestOrRedirect(metadataUrl, metadataUrl) != null)
+        assertTrue(NetworkModule.validateRequestOrRedirect(unspecifiedUrl, unspecifiedUrl) != null)
+    }
 }

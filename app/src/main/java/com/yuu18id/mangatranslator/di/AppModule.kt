@@ -1,10 +1,12 @@
 package com.yuu18id.mangatranslator.di
 
+import android.util.Log
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,5 +35,10 @@ object AppModule {
     @ApplicationScope
     fun provideApplicationScope(
         @DefaultDispatcher defaultDispatcher: CoroutineDispatcher
-    ): CoroutineScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
+    ): CoroutineScope {
+        val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+            Log.e("ApplicationScope", "Uncaught background coroutine exception: ${throwable.message}", throwable)
+        }
+        return CoroutineScope(SupervisorJob() + defaultDispatcher + exceptionHandler)
+    }
 }

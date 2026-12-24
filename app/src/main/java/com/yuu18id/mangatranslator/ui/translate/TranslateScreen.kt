@@ -425,12 +425,12 @@ fun TranslateImageViewer(
                     contentDescription = "Translation Image",
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offsetX,
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offsetX
                             translationY = offsetY
-                        ),
+                        },
                     contentScale = ContentScale.Fit
                 )
             } else {

@@ -3,7 +3,6 @@ package com.yuu18id.mangatranslator.ui.translate.editor
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -137,9 +137,15 @@ fun RenderEditorDialog(
     var showOriginalImage by remember { mutableStateOf(false) }
     var activeInspectorTab by remember { mutableStateOf(TypesetInspectorTab.TEXT) }
     var activeTypoAdjustBlockId by remember { mutableStateOf<Int?>(null) }
+    var sliderDragStartSnapshot by remember { mutableStateOf<List<EditableRenderBlock>?>(null) }
     val inspectorLanguageDetector = remember { LanguageDetector() }
 
     LaunchedEffect(selectedBlockId, activeInspectorTab) {
+        val pendingSnapshot = sliderDragStartSnapshot
+        if (pendingSnapshot != null && pendingSnapshot != blocks) {
+            blockHistory.pushSnapshot(pendingSnapshot)
+        }
+        sliderDragStartSnapshot = null
         activeTypoAdjustBlockId = null
     }
 
@@ -226,7 +232,7 @@ fun RenderEditorDialog(
             }
             val cur = workingInpaintedBitmap
             if (cur !== initialRawInpainted && cur !== deliveredFinalBitmap && !cur.isRecycled) {
-                runCatching { cur.recycle() }
+                recycleBitmapsAfterTwoFrames(listOf(cur))
             }
         }
     }
@@ -609,7 +615,12 @@ fun RenderEditorDialog(
                                 onSelectInspectorTab = { activeInspectorTab = it },
                                 onApplyEdit = { transform ->
                                     val updated = selectedBlock.transform()
-                                    blocks = blocks.map { if (it.id == updated.id) updated else it }
+                                    val nextBlocks = blocks.map { if (it.id == updated.id) updated else it }
+                                    if (activeTypoAdjustBlockId != null) {
+                                        blocks = nextBlocks
+                                    } else {
+                                        commitBlockChange(nextBlocks)
+                                    }
                                 },
                                 onResetRotation = {
                                     val reset = selectedBlock.resetRotation(
@@ -673,7 +684,20 @@ fun RenderEditorDialog(
                                     isEyedropperActive = true
                                     showColorPicker = false
                                 },
-                                onActiveTypoAdjustBlockChange = { activeTypoAdjustBlockId = it }
+                                onActiveTypoAdjustBlockChange = { nextBlockId ->
+                                    if (nextBlockId != null) {
+                                        if (sliderDragStartSnapshot == null) {
+                                            sliderDragStartSnapshot = blocks
+                                        }
+                                    } else {
+                                        val startSnapshot = sliderDragStartSnapshot
+                                        if (startSnapshot != null && startSnapshot != blocks) {
+                                            blockHistory.pushSnapshot(startSnapshot)
+                                        }
+                                        sliderDragStartSnapshot = null
+                                    }
+                                    activeTypoAdjustBlockId = nextBlockId
+                                }
                             )
                         } else {
                             // Subtle Guidance Hint
@@ -914,7 +938,14 @@ fun RenderEditorDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.25f))
-                            .clickable(enabled = false) {},
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(

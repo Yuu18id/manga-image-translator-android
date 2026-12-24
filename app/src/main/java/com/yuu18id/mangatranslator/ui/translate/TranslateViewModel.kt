@@ -332,8 +332,6 @@ class TranslateViewModel @Inject constructor(
 
     private suspend fun clearProcessedResultState() {
         historySaveJob?.join()
-        val oldTranslated = _translatedBitmap
-        val oldInpainted = _inpaintedBitmap
         _translatedBitmap = null
         _inpaintedBitmap = null
         _currentTextBlocks = emptyList()
@@ -346,12 +344,6 @@ class TranslateViewModel @Inject constructor(
                 error = null,
                 showOriginal = false
             )
-        }
-        val toRecycle = listOfNotNull(oldTranslated, oldInpainted)
-            .distinct()
-            .filter { it !== _originalBitmap && !it.isRecycled }
-        for (bmp in toRecycle) {
-            runCatching { bmp.recycle() }
         }
     }
 
@@ -713,26 +705,15 @@ class TranslateViewModel @Inject constructor(
         translationJob?.cancel()
         loadJob?.cancel()
         renderApplyJob?.cancel()
-        val activeSave = historySaveJob
-        // Note: viewModelScope is cancelled before onCleared() runs, so a NonCancellable save is
-        // in Cancelling state (isActive == false, isCompleted == false) until disk write finishes.
-        val pinned = if (activeSave != null && !activeSave.isCompleted) bitmapsPinnedByHistorySave else emptySet()
-        recycleBitmaps(exclude = pinned)
-        if (pinned.isNotEmpty() && activeSave != null) {
-            activeSave.invokeOnCompletion {
-                for (bmp in pinned) {
-                    try {
-                        if (!bmp.isRecycled) {
-                            bmp.recycle()
-                        }
-                    } catch (_: Throwable) {}
-                }
-            }
-        }
+        recycleBitmaps()
+        bitmapsPinnedByHistorySave = emptySet()
         onnxModelManager.releaseHeavySessions()
     }
 
-    private fun recycleBitmaps(exclude: Set<Bitmap> = emptySet()) {
+    private fun recycleBitmaps() {
+        // Release UI and ViewModel references without synchronous Bitmap.recycle() so Compose's
+        // RenderThread can never hit "Canvas: trying to use a recycled bitmap"; on API 26+, ART's
+        // NativeAllocationRegistry reclaims unreferenced native pixel memory safely.
         _uiState.update {
             it.copy(
                 originalImage = null,
@@ -740,18 +721,9 @@ class TranslateViewModel @Inject constructor(
                 inpaintedImage = null
             )
         }
-        val bitmaps = listOfNotNull(_originalBitmap, _translatedBitmap, _inpaintedBitmap).distinct()
         _originalBitmap = null
         _translatedBitmap = null
         _inpaintedBitmap = null
-        for (bmp in bitmaps) {
-            if (bmp in exclude) continue
-            try {
-                if (!bmp.isRecycled) {
-                    bmp.recycle()
-                }
-            } catch (_: Throwable) {}
-        }
     }
 
     private fun decodeBitmapFromUri(uri: Uri): Bitmap {

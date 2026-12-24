@@ -62,4 +62,14 @@ class TextPostProcessorTest {
         assertEquals("Hello world!", TextPostProcessor.processText("  Hello\t\t world!  "))
         assertEquals("Love ♥!", TextPostProcessor.processText("Love \u200B\u2665\uFE0F!"))
     }
+
+    @Test
+    fun testPreservesZwjCompositeEmojisAndZwnjShaping() {
+        val family = "Family \uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67!"
+        val rainbowFlag = "Flag \uD83C\uDFF3\uFE0F\u200D\uD83C\uDF08!"
+        val persianZwnj = "\u0645\u06CC\u200C\u0631\u0648\u0645"
+        assertEquals(family, TextPostProcessor.processText(family))
+        assertEquals(rainbowFlag, TextPostProcessor.processText(rainbowFlag))
+        assertEquals(persianZwnj, TextPostProcessor.processText(persianZwnj))
+    }
 }

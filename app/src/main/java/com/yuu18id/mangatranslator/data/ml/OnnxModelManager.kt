@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -93,6 +94,10 @@ class OnnxModelManager @Inject constructor(
 
     private val modelDir = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
     private val sessionCache = ConcurrentHashMap<ModelType, SessionSlot<OrtSession>>()
+    private val sessionCreationLocks = ConcurrentHashMap<ModelType, Any>()
+    private val closeExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "OrtSessionCloser").apply { isDaemon = true }
+    }
     private val modelFileCache = ConcurrentHashMap<ModelType, File>()
     private val modelFileLock = Any()
     @Volatile
@@ -102,8 +107,24 @@ class OnnxModelManager @Inject constructor(
         context.registerComponentCallbacks(this)
     }
 
+    /**
+     * Checks whether the model exists in internal storage, bundled APK assets, or sideloaded
+     * external storage WITHOUT triggering 100+ MB file extraction.
+     */
     fun isModelAvailable(type: ModelType): Boolean {
-        return getModelFile(type) != null
+        modelFileCache[type]?.takeIf { it.exists() && it.length() > 0 }?.let { return true }
+        val internalFile = File(modelDir, type.filename)
+        if (internalFile.exists() && internalFile.length() > 0) return true
+        val inAssets = runCatching {
+            context.assets.openFd("models/${type.filename}").use { it.length > 0 }
+        }.getOrElse {
+            runCatching {
+                context.assets.list("models")?.contains(type.filename) == true
+            }.getOrDefault(false)
+        }
+        if (inAssets) return true
+        val extFile = context.getExternalFilesDir("models")?.let { File(it, type.filename) }
+        return extFile != null && extFile.exists() && extFile.length() > 1024
     }
 
     fun getModelFile(type: ModelType): File? {
@@ -145,7 +166,7 @@ class OnnxModelManager @Inject constructor(
                 try {
                     assetStream.use { inputStream ->
                         tempFile.outputStream().use { outputStream ->
-                            inputStream.copyTo(outputStream)
+                            inputStream.copyTo(outputStream, bufferSize = 256 * 1024)
                         }
                     }
                     if (tempFile.exists() && tempFile.length() > 0 && replaceFileSafely(tempFile, file)) {
@@ -176,7 +197,7 @@ class OnnxModelManager @Inject constructor(
                     android.util.Log.i(TAG, "Copying external model ${extFile.name} to internal secure storage...")
                     extFile.inputStream().use { input ->
                         tempFile.outputStream().use { output ->
-                            input.copyTo(output)
+                            input.copyTo(output, bufferSize = 256 * 1024)
                         }
                     }
                     if (tempFile.length() == extFile.length()) {
@@ -215,27 +236,48 @@ class OnnxModelManager @Inject constructor(
     }
 
     fun acquireSession(type: ModelType, useNnapi: Boolean = false): SessionLease {
+        // Fast path: O(1) cache lookup under sessionCache lock only.
         synchronized(sessionCache) {
-            val slot = getOrCreateSlotLocked(type, useNnapi)
-            slot.acquire()
-            return SessionLease(sessionCache, slot)
+            sessionCache[type]?.let { existing ->
+                existing.acquire()
+                return SessionLease(sessionCache, existing)
+            }
         }
-    }
 
-    private fun getOrCreateSlotLocked(type: ModelType, useNnapi: Boolean): SessionSlot<OrtSession> {
-        sessionCache[type]?.let { return it }
+        // Slow path: perform disk extraction and native OrtSession compilation OUTSIDE
+        // synchronized(sessionCache) so Main Thread release*/onTrimMemory/onTimeout calls never ANR.
+        val creationLock = sessionCreationLocks.computeIfAbsent(type) { Any() }
+        synchronized(creationLock) {
+            synchronized(sessionCache) {
+                sessionCache[type]?.let { existing ->
+                    existing.acquire()
+                    return SessionLease(sessionCache, existing)
+                }
+            }
 
-        val file = getModelFile(type) ?: throw IllegalStateException("Model ${type.filename} not available in assets or storage")
+            val file = getModelFile(type)
+                ?: throw IllegalStateException("Model ${type.filename} not available in assets or storage")
 
-        android.util.Log.i(TAG, "Creating ONNX Session for ${type.name} (file=${file.name}, size=${file.length() / (1024 * 1024)}MB, useNnapi=$useNnapi)")
-        val session = configureSessionOptions(type, useNnapi).use { options ->
-            ortEnvironment.createSession(file.absolutePath, options)
+            android.util.Log.i(TAG, "Creating ONNX Session for ${type.name} (file=${file.name}, size=${file.length() / (1024 * 1024)}MB, useNnapi=$useNnapi)")
+            val session = configureSessionOptions(type, useNnapi).use { options ->
+                ortEnvironment.createSession(file.absolutePath, options)
+            }
+            val newSlot = SessionSlot(session) { s ->
+                closeExecutor.execute { runCatching { s.close() } }
+            }
+
+            synchronized(sessionCache) {
+                val existing = sessionCache[type]
+                if (existing != null) {
+                    closeExecutor.execute { runCatching { session.close() } }
+                    existing.acquire()
+                    return SessionLease(sessionCache, existing)
+                }
+                sessionCache[type] = newSlot
+                newSlot.acquire()
+                return SessionLease(sessionCache, newSlot)
+            }
         }
-        val slot = SessionSlot(session) { s ->
-            runCatching { s.close() }
-        }
-        sessionCache[type] = slot
-        return slot
     }
 
     fun releaseHeavySessions() {
@@ -298,9 +340,16 @@ class OnnxModelManager @Inject constructor(
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            releaseAllSessions()
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                releaseAllSessions()
+            }
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                releaseHeavySessions()
+            }
         }
     }
 

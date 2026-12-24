@@ -35,7 +35,9 @@ object NetworkModule {
         "x-api-key",
         "x-goog-api-key",
         "X-Naver-Client-Id",
-        "X-Naver-Client-Secret"
+        "X-Naver-Client-Secret",
+        "X-NCP-APIGW-API-KEY-ID",
+        "X-NCP-APIGW-API-KEY"
     )
 
     private fun buildLoggingInterceptor(): HttpLoggingInterceptor =
@@ -267,7 +269,8 @@ object NetworkModule {
     ): Request {
         val sameHost = initialUrl.host.equals(request.url.host, ignoreCase = true)
         val sameScheme = initialUrl.scheme.equals(request.url.scheme, ignoreCase = true)
-        if (sameHost && sameScheme) return request
+        val samePort = initialUrl.port == request.url.port
+        if (sameHost && sameScheme && samePort) return request
 
         var builder: Request.Builder? = null
         for (header in SENSITIVE_AUTH_HEADERS) {
@@ -283,6 +286,9 @@ object NetworkModule {
         initialUrl: okhttp3.HttpUrl,
         currentUrl: okhttp3.HttpUrl
     ): String? {
+        if (isBlockedMetadataOrUnspecifiedHost(currentUrl.host)) {
+            return "Access to link-local or unspecified host '${currentUrl.host}' is not permitted."
+        }
         if (initialUrl.scheme.equals("https", ignoreCase = true) &&
             currentUrl.scheme.equals("http", ignoreCase = true)
         ) {
@@ -297,6 +303,32 @@ object NetworkModule {
             return "Redirect from public host to private or cleartext target '${currentUrl.host}' is not permitted."
         }
         return null
+    }
+
+    internal fun isBlockedMetadataOrUnspecifiedHost(host: String): Boolean {
+        val normalized = host.trim().trimEnd('.').removeSurrounding("[", "]").lowercase()
+        if (normalized.isEmpty()) return false
+        if (normalized == "::") return true
+        val ipv4Candidate = if (normalized.startsWith("::ffff:")) {
+            normalized.removePrefix("::ffff:")
+        } else {
+            normalized
+        }
+        val parts = ipv4Candidate.split(".")
+        if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+            val first = parts[0].toInt()
+            val second = parts[1].toInt()
+            if (first == 0) return true // 0.0.0.0/8 unspecified
+            if (first == 169 && second == 254) return true // 169.254.0.0/16 link-local / cloud metadata
+            return false
+        }
+        if (normalized.contains(':')) {
+            val firstWord = normalized.substringBefore(':').toIntOrNull(16)
+            if (firstWord != null && (firstWord and 0xFFC0) == 0xFE80) {
+                return true // fe80::/10 link-local
+            }
+        }
+        return false
     }
 
     internal fun validateResolvedAddress(

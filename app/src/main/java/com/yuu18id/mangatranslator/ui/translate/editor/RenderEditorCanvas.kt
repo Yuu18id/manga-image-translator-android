@@ -147,13 +147,6 @@ fun RenderEditorCanvas(
     val liveMaskPoints = remember { mutableStateListOf<MaskPoint>() }
     var brushCursorImgPt by remember { mutableStateOf<MaskPoint?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            blockRenderCache.clear()
-            stagedMaskCache.clear()
-        }
-    }
-
     DisposableEffect(isInpaintMode) {
         onDispose {
             liveMaskPoints.clear()

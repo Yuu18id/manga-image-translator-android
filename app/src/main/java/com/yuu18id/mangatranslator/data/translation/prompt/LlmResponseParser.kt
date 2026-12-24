@@ -58,6 +58,8 @@ object LlmResponseParser {
     // 2. [1] or [1]: or [1].
     // 3. (1) or (1): or (1).
     // 4. 1: or 1. or 1 - or 1)
+    private val STRICT_TAG_REGEX = Regex("""<\|(\d{1,3})\|>[:.\-\s]*""")
+
     private val MARKER_REGEX = Regex(
         """(?<=\A|[\r\n\s/|\]\)"'”’])(?:<\|?(\d{1,3})\|?>[:.\-\s]*|\[(\d{1,3})\][:.\-\s]*|\((\d{1,3})\)[:.\-\s]*|(\d{1,3})[\s]*[:.\-)][\s.:\-]*)"""
     )
@@ -115,16 +117,10 @@ object LlmResponseParser {
 
         val results = mutableMapOf<Int, String>()
 
-        // 2. Find all potential index markers
-        val rawMatches = MARKER_REGEX.findAll(cleaned).mapNotNull { match ->
-            val numStr = match.groupValues[1].ifEmpty {
-                match.groupValues[2].ifEmpty {
-                    match.groupValues[3].ifEmpty {
-                        match.groupValues[4]
-                    }
-                }
-            }
-            val num = numStr.toIntOrNull() ?: return@mapNotNull null
+        // 2. Two-pass marker detection: prefer explicit `<|n|>` tags exclusively when present
+        // so numbers inside dialogue (e.g. "Meet at 2:00!" or "1. Step") cannot hijack block indices.
+        val strictMatches = STRICT_TAG_REGEX.findAll(cleaned).mapNotNull { match ->
+            val num = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
             MarkerMatch(
                 number = num,
                 startIndex = match.range.first,
@@ -132,8 +128,32 @@ object LlmResponseParser {
             )
         }.toList()
 
-        // 3. Filter markers to find a valid monotonic sequence (1, 2, 3, ...)
-        val validMarkers = filterMonotonicMarkers(rawMatches, targetCount)
+        val validStrictMarkers = if (strictMatches.isNotEmpty()) {
+            filterMonotonicMarkers(strictMatches, targetCount)
+        } else {
+            emptyList()
+        }
+
+        val validMarkers = if (validStrictMarkers.isNotEmpty()) {
+            validStrictMarkers
+        } else {
+            val rawMatches = MARKER_REGEX.findAll(cleaned).mapNotNull { match ->
+                val numStr = match.groupValues[1].ifEmpty {
+                    match.groupValues[2].ifEmpty {
+                        match.groupValues[3].ifEmpty {
+                            match.groupValues[4]
+                        }
+                    }
+                }
+                val num = numStr.toIntOrNull() ?: return@mapNotNull null
+                MarkerMatch(
+                    number = num,
+                    startIndex = match.range.first,
+                    endIndex = match.range.last + 1
+                )
+            }.toList()
+            filterMonotonicMarkers(rawMatches, targetCount)
+        }
 
         if (validMarkers.isNotEmpty()) {
             for (i in validMarkers.indices) {

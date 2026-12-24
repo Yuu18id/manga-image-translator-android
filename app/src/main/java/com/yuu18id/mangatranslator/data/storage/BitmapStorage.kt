@@ -11,20 +11,37 @@ import java.io.IOException
 object BitmapStorage {
 
     /**
-     * Saves a [Bitmap] to [targetFile] as lossless PNG.
-     * Ensures parent directories exist prior to writing.
+     * Saves a [Bitmap] to [targetFile] atomically as lossless PNG via a sibling `.tmp` file
+     * so an interrupted write never corrupts an existing image on disk.
      */
     fun saveToPng(bitmap: Bitmap, targetFile: File): File {
-        targetFile.parentFile?.let { dir ->
-            if (!dir.exists()) dir.mkdirs()
+        val parent = targetFile.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
         }
 
-        FileOutputStream(targetFile).use { out ->
-            val compressed = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            if (!compressed) {
-                throw IOException("Failed to compress bitmap to PNG at ${targetFile.absolutePath}")
+        val tempFile = File(parent, "${targetFile.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tempFile).use { out ->
+                val compressed = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                if (!compressed) {
+                    throw IOException("Failed to compress bitmap to PNG at ${targetFile.absolutePath}")
+                }
+                out.flush()
+            }
+            if (!tempFile.renameTo(targetFile)) {
+                if (targetFile.exists() && !targetFile.delete()) {
+                    throw IOException("Failed to replace existing PNG at ${targetFile.absolutePath}")
+                }
+                if (!tempFile.renameTo(targetFile)) {
+                    throw IOException("Failed to move temp PNG to ${targetFile.absolutePath}")
+                }
+            }
+            return targetFile
+        } finally {
+            if (tempFile.exists()) {
+                tempFile.delete()
             }
         }
-        return targetFile
     }
 }

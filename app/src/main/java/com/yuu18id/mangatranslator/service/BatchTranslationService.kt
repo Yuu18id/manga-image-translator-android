@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -44,11 +47,21 @@ class BatchTranslationService : Service() {
         const val EXTRA_COMPLETED = "extra_completed"
         const val EXTRA_IS_SUCCESS = "extra_is_success"
         const val EXTRA_READER_HISTORY_IDS = "extra_reader_history_ids"
+        private const val EXTRA_SESSION_TOKEN = "extra_session_token"
+        private const val WAKELOCK_TIMEOUT_MS = 30 * 60 * 1000L
+
+        private val activeSessionToken = AtomicLong(0L)
+        private val isSessionRunning = AtomicBoolean(false)
+        @Volatile
+        private var activeServiceRef: WeakReference<BatchTranslationService>? = null
 
         fun start(context: Context, total: Int) {
+            val token = activeSessionToken.incrementAndGet()
+            isSessionRunning.set(true)
             val intent = Intent(context, BatchTranslationService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TOTAL, total)
+                putExtra(EXTRA_SESSION_TOKEN, token)
             }
             try {
                 context.startForegroundService(intent)
@@ -60,10 +73,15 @@ class BatchTranslationService : Service() {
         }
 
         fun updateProgress(context: Context, completed: Int, total: Int, progress: Float, message: String) {
+            if (!isSessionRunning.get()) return
             try {
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                val notification = buildOngoingNotification(context, completed, total, progress, message)
-                notificationManager?.notify(NOTIFICATION_ID, notification)
+                if (notificationManager != null) {
+                    ensureNotificationChannel(context, notificationManager)
+                    val notification = buildOngoingNotification(context, completed, total, progress, message)
+                    notificationManager.notify(NOTIFICATION_ID, notification)
+                }
+                activeServiceRef?.get()?.renewWakeLockIfHeld()
             } catch (_: Throwable) {}
         }
 
@@ -74,6 +92,8 @@ class BatchTranslationService : Service() {
             total: Int = 0,
             historyIds: List<Long> = emptyList()
         ) {
+            isSessionRunning.set(false)
+            activeSessionToken.incrementAndGet()
             try {
                 val intent = Intent(context, BatchTranslationService::class.java).apply {
                     action = ACTION_STOP
@@ -232,9 +252,16 @@ class BatchTranslationService : Service() {
 
         when (action) {
             ACTION_START -> {
+                val token = intent.getLongExtra(EXTRA_SESSION_TOKEN, -1L)
+                if (!isSessionRunning.get() || (token != -1L && token != activeSessionToken.get())) {
+                    // Batch already finished or was cancelled before ACTION_START arrived.
+                    handleStop(isSuccess = false, completed = 0, total = 0)
+                    return START_NOT_STICKY
+                }
                 val total = intent.getIntExtra(EXTRA_TOTAL, 0)
                 val notification = buildOngoingNotification(this, 0, total, 0f, "")
                 if (startForegroundCompat(notification)) {
+                    activeServiceRef = WeakReference(this)
                     acquireWakeLock()
                 }
             }
@@ -290,6 +317,9 @@ class BatchTranslationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (activeServiceRef?.get() === this) {
+            activeServiceRef = null
+        }
         serviceScope.cancel()
         releaseWakeLock()
         super.onDestroy()
@@ -320,9 +350,20 @@ class BatchTranslationService : Service() {
                 "MangaTranslator:BatchTranslationWakeLock"
             ).apply {
                 setReferenceCounted(false)
-                acquire(30 * 60 * 1000L) // 30 minutes safety timeout
+                acquire(WAKELOCK_TIMEOUT_MS)
             }
+        } else {
+            renewWakeLockIfHeld()
         }
+    }
+
+    private fun renewWakeLockIfHeld() {
+        try {
+            val wl = wakeLock ?: return
+            if (isForegroundActive) {
+                wl.acquire(WAKELOCK_TIMEOUT_MS)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun releaseWakeLock() {

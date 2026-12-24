@@ -58,10 +58,13 @@ class PapagoTranslator @Inject constructor(
             throw Exception("Papago: API key not set")
         }
 
-        // Assume key format is "clientId:clientSecret"
+        // Expected Naver Cloud Platform Papago credential format: "clientId:clientSecret"
         val parts = apiKey.split(":", limit = 2)
-        val clientId = parts.getOrNull(0)?.trim() ?: apiKey
-        val clientSecret = parts.getOrNull(1)?.trim() ?: ""
+        val clientId = parts.getOrNull(0)?.trim().orEmpty()
+        val clientSecret = parts.getOrNull(1)?.trim().orEmpty()
+        if (clientId.isBlank() || clientSecret.isBlank()) {
+            throw Exception("Papago: Invalid API key format. Expected 'clientId:clientSecret'.")
+        }
 
         val resolvedSourceLang = config.sourceLang ?: languageDetector.detectSourceLanguage(textBlocks.map { it.text })
         val targetLangCode = toPapagoLanguageCode(config.targetLang)
@@ -81,9 +84,9 @@ class PapagoTranslator @Inject constructor(
                             .build()
 
                         val request = Request.Builder()
-                            .url("https://openapi.naver.com/v1/papago/n2mt")
-                            .addHeader("X-Naver-Client-Id", clientId)
-                            .addHeader("X-Naver-Client-Secret", clientSecret)
+                            .url(NCP_PAPAGO_NMT_URL)
+                            .addHeader("X-NCP-APIGW-API-KEY-ID", clientId)
+                            .addHeader("X-NCP-APIGW-API-KEY", clientSecret)
                             .post(formBody)
                             .build()
 
@@ -108,11 +111,12 @@ class PapagoTranslator @Inject constructor(
     override fun isAvailable(): Boolean = true
 
     companion object {
+        private const val NCP_PAPAGO_NMT_URL = "https://papago.apigw.ntruss.com/nmt/v1/translation"
         private val languageDetector = LanguageDetector()
 
         internal fun toPapagoLanguageCode(lang: Language?): String {
             return when (lang) {
-                null -> "ko"
+                null -> "auto"
                 Language.ENG -> "en"
                 Language.JPN -> "ja"
                 Language.KOR -> "ko"

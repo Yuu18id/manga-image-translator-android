@@ -90,11 +90,11 @@ object SecurityCrypto {
     }
 
     internal fun isRecoverableKeyInvalidation(error: Throwable): Boolean {
-        return error is KeyPermanentlyInvalidatedException ||
-            error is InvalidKeyException ||
-            error is UnrecoverableKeyException ||
-            error is KeyStoreException ||
-            error is ProviderException
+        // Only recreate the shared KeyStore master key when Android explicitly marks the key
+        // permanently invalidated (e.g. lockscreen/biometric reset). Transient OEM KeyStore
+        // ProviderException / KeyStoreException failures must NOT wipe the shared key and break
+        // decryption of all other providers' saved API keys.
+        return error is KeyPermanentlyInvalidatedException
     }
 
     private fun encryptWithKey(plainText: String, secretKey: SecretKey): String {

@@ -23,6 +23,6 @@ class PapagoTranslatorTest {
         assertEquals("it", PapagoTranslator.toPapagoLanguageCode(Language.ITA))
         assertEquals("ru", PapagoTranslator.toPapagoLanguageCode(Language.RUS))
         assertEquals("sv", PapagoTranslator.toPapagoLanguageCode(Language.SWE))
-        assertEquals("ko", PapagoTranslator.toPapagoLanguageCode(null))
+        assertEquals("auto", PapagoTranslator.toPapagoLanguageCode(null))
     }
 }
