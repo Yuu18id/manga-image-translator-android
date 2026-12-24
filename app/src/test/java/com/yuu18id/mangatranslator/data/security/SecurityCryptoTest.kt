@@ -65,4 +65,23 @@ class SecurityCryptoTest {
         threads.forEach { it.start() }
         threads.forEach { it.join() }
     }
+
+    @Test
+    fun testMinimumEncryptedPayloadLengthRequiresIvPlusGcmTag() {
+        // 12-byte IV + 16-byte GCM auth tag = 28 bytes minimum
+        assertFalse(SecurityCrypto.isValidPayloadLength(0))
+        assertFalse(SecurityCrypto.isValidPayloadLength(12))
+        assertFalse(SecurityCrypto.isValidPayloadLength(16))
+        assertFalse(SecurityCrypto.isValidPayloadLength(27))
+        assertTrue(SecurityCrypto.isValidPayloadLength(28))
+        assertTrue(SecurityCrypto.isValidPayloadLength(64))
+    }
+
+    @Test
+    fun testRecoverableKeyInvalidationDetection() {
+        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.InvalidKeyException("invalid")))
+        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.UnrecoverableKeyException("gone")))
+        assertTrue(SecurityCrypto.isRecoverableKeyInvalidation(java.security.KeyStoreException("store")))
+        assertFalse(SecurityCrypto.isRecoverableKeyInvalidation(IllegalArgumentException("bad input")))
+    }
 }

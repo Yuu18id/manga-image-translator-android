@@ -8,7 +8,9 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
+import java.net.InetAddress
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import java.util.concurrent.TimeUnit
@@ -21,6 +23,14 @@ annotation class ImageHttpClient
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
+    private val SENSITIVE_AUTH_HEADERS = listOf(
+        "Authorization",
+        "x-api-key",
+        "x-goog-api-key",
+        "X-Naver-Client-Id",
+        "X-Naver-Client-Secret"
+    )
+
     private fun buildLoggingInterceptor(): HttpLoggingInterceptor =
         HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
@@ -28,24 +38,31 @@ object NetworkModule {
             } else {
                 HttpLoggingInterceptor.Level.NONE
             }
-            redactHeader("Authorization")
-            redactHeader("x-api-key")
-            redactHeader("x-goog-api-key")
-            redactHeader("X-Naver-Client-Id")
-            redactHeader("X-Naver-Client-Secret")
+            for (header in SENSITIVE_AUTH_HEADERS) {
+                redactHeader(header)
+            }
         }
 
     // Enforce HTTPS for all public internet traffic while permitting cleartext HTTP
     // strictly for local self-hosted models (Ollama, LM Studio on localhost / LAN IPs).
     // Registered as both an application and network interceptor so redirects cannot downgrade
-    // public HTTPS requests to cleartext HTTP or SSRF into private/localhost targets.
+    // HTTPS requests to cleartext HTTP, leak custom API key headers cross-host, or SSRF into
+    // private/localhost/cloud-metadata targets (including via DNS rebinding).
     private val cleartextSecurityInterceptor = okhttp3.Interceptor { chain ->
-        val currentUrl = chain.request().url
+        val request = chain.request()
+        val currentUrl = request.url
         val initialUrl = chain.call().request().url
         validateRequestOrRedirect(initialUrl, currentUrl)?.let { reason ->
             throw java.io.IOException(reason)
         }
-        chain.proceed(chain.request())
+        val resolvedAddress = chain.connection()?.route()?.socketAddress?.address
+        if (resolvedAddress != null) {
+            validateResolvedAddress(initialUrl, currentUrl, resolvedAddress)?.let { reason ->
+                throw java.io.IOException(reason)
+            }
+        }
+        val sanitizedRequest = stripSensitiveHeadersOnCrossHostRedirect(initialUrl, request)
+        chain.proceed(sanitizedRequest)
     }
 
     @Provides
@@ -187,10 +204,33 @@ object NetworkModule {
         return parsed
     }
 
+    internal fun stripSensitiveHeadersOnCrossHostRedirect(
+        initialUrl: okhttp3.HttpUrl,
+        request: Request
+    ): Request {
+        val sameHost = initialUrl.host.equals(request.url.host, ignoreCase = true)
+        val sameScheme = initialUrl.scheme.equals(request.url.scheme, ignoreCase = true)
+        if (sameHost && sameScheme) return request
+
+        var builder: Request.Builder? = null
+        for (header in SENSITIVE_AUTH_HEADERS) {
+            if (request.header(header) != null) {
+                if (builder == null) builder = request.newBuilder()
+                builder.removeHeader(header)
+            }
+        }
+        return builder?.build() ?: request
+    }
+
     internal fun validateRequestOrRedirect(
         initialUrl: okhttp3.HttpUrl,
         currentUrl: okhttp3.HttpUrl
     ): String? {
+        if (initialUrl.scheme.equals("https", ignoreCase = true) &&
+            currentUrl.scheme.equals("http", ignoreCase = true)
+        ) {
+            return "HTTPS to cleartext HTTP downgrade to '${currentUrl.host}' is not permitted."
+        }
         if (currentUrl.scheme == "http" && !isLocalOrPrivateHost(currentUrl.host)) {
             return "Cleartext HTTP traffic to public host '${currentUrl.host}' is not permitted. Please use HTTPS."
         }
@@ -200,6 +240,48 @@ object NetworkModule {
             return "Redirect from public host to private or cleartext target '${currentUrl.host}' is not permitted."
         }
         return null
+    }
+
+    internal fun validateResolvedAddress(
+        initialUrl: okhttp3.HttpUrl,
+        currentUrl: okhttp3.HttpUrl,
+        resolvedAddress: InetAddress
+    ): String? {
+        if (isLocalOrPrivateHost(initialUrl.host)) return null
+        val sameHost = initialUrl.host.equals(currentUrl.host, ignoreCase = true)
+        if (!sameHost && isPrivateOrLocalAddress(resolvedAddress)) {
+            return "Redirect target '${currentUrl.host}' resolved to private/local address '${resolvedAddress.hostAddress}' and is not permitted."
+        }
+        val hostLower = currentUrl.host.trim().trimEnd('.').lowercase()
+        val isLocalSuffix = !hostLower.contains('.') ||
+            hostLower.endsWith(".local") ||
+            hostLower.endsWith(".lan") ||
+            hostLower.endsWith(".home") ||
+            hostLower.endsWith(".home.arpa") ||
+            hostLower.endsWith(".internal")
+        if (!isLocalSuffix && isAlwaysBlockedPublicDnsAddress(resolvedAddress)) {
+            return "Public host '${currentUrl.host}' resolved to loopback/link-local address '${resolvedAddress.hostAddress}' and is not permitted."
+        }
+        return null
+    }
+
+    internal fun isPrivateOrLocalAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) {
+            return true
+        }
+        return isLocalOrPrivateHost(address.hostAddress.orEmpty())
+    }
+
+    private fun isAlwaysBlockedPublicDnsAddress(address: InetAddress): Boolean {
+        return address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isMulticastAddress
     }
 
     internal fun isLocalOrPrivateHost(host: String): Boolean {

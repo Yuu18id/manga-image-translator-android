@@ -41,7 +41,9 @@ object DatabaseModule {
                     } catch (_: Throwable) {}
                 }
             })
-            .fallbackToDestructiveMigration()
+            // Preserve safe upgrades for legacy pre-v4 installs while requiring explicit
+            // Migration objects for any future schema bump (v4 -> v5+) so user history is never wiped.
+            .fallbackToDestructiveMigrationFrom(1, 2, 3)
             .build()
     }
 

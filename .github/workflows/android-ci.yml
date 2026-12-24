@@ -7,13 +7,16 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   unit-tests:
-    name: Unit Tests & AndroidTest Compile
+    name: Build, Unit Tests, Release R8 & Lint
     runs-on: ubuntu-latest
 
     steps:
@@ -32,8 +35,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run unit tests and compile androidTest
-        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin --no-daemon
+      - name: Run unit tests, compile androidTest, lint, and verify debug/release builds
+        run: ./gradlew testDebugUnitTest compileDebugAndroidTestKotlin assembleDebug assembleRelease lintDebug --no-daemon
 
       - name: Upload unit test report
         if: always()
@@ -41,4 +44,12 @@ jobs:
         with:
           name: unit-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports
+          path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore

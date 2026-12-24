@@ -1,9 +1,14 @@
 package com.yuu18id.mangatranslator.data.security
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,6 +25,8 @@ object SecurityCrypto {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_LENGTH = 128
+    private const val GCM_TAG_LENGTH_BYTES = GCM_TAG_LENGTH / 8
+    internal const val MIN_ENCRYPTED_PAYLOAD_BYTES = GCM_IV_LENGTH + GCM_TAG_LENGTH_BYTES
     private const val ENCRYPTED_PREFIX = "enc:v1:"
 
     /**
@@ -39,9 +46,13 @@ object SecurityCrypto {
     private fun getOrCreateSecretKey(forceRecreate: Boolean = false): SecretKey {
         if (!forceRecreate) {
             cachedSecretKey?.let { return it }
+        } else {
+            cachedSecretKey = null
         }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (!forceRecreate) {
+        if (forceRecreate) {
+            runCatching { keyStore.deleteEntry(KEY_ALIAS) }
+        } else {
             try {
                 val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
                 if (existing != null) {
@@ -50,7 +61,7 @@ object SecurityCrypto {
                 }
             } catch (e: Throwable) {
                 android.util.Log.w("SecurityCrypto", "Existing key invalid or corrupted, recreating: ${e.message}")
-                try { keyStore.deleteEntry(KEY_ALIAS) } catch (_: Throwable) {}
+                runCatching { keyStore.deleteEntry(KEY_ALIAS) }
             }
         }
 
@@ -74,28 +85,57 @@ object SecurityCrypto {
         return value.startsWith(ENCRYPTED_PREFIX)
     }
 
+    internal fun isValidPayloadLength(byteCount: Int): Boolean {
+        return byteCount >= MIN_ENCRYPTED_PAYLOAD_BYTES
+    }
+
+    internal fun isRecoverableKeyInvalidation(error: Throwable): Boolean {
+        return error is KeyPermanentlyInvalidatedException ||
+            error is InvalidKeyException ||
+            error is UnrecoverableKeyException ||
+            error is KeyStoreException ||
+            error is ProviderException
+    }
+
+    private fun encryptWithKey(plainText: String, secretKey: SecretKey): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val cipherText = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + cipherText.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(cipherText, 0, combined, iv.size, cipherText.size)
+        return ENCRYPTED_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
     /**
      * Encrypts plaintext string with detailed execution result.
-     * If KeyStore encryption succeeds, returns EncryptionResult with isEncrypted = true.
-     * If KeyStore fails, returns the plaintext with isEncrypted = false and the root cause error.
+     * If an existing KeyStore entry was invalidated, deletes and recreates it once before
+     * falling back to plaintext with isEncrypted = false.
      */
     fun encryptDetailed(plainText: String): EncryptionResult {
         if (plainText.isBlank()) return EncryptionResult("", isEncrypted = true)
         return try {
-            val secretKey = getOrCreateSecretKey()
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            val iv = cipher.iv
-            val cipherText = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(iv.size + cipherText.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(cipherText, 0, combined, iv.size, cipherText.size)
-            val encrypted = ENCRYPTED_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+            val encrypted = encryptWithKey(plainText, getOrCreateSecretKey(forceRecreate = false))
             EncryptionResult(result = encrypted, isEncrypted = true)
-        } catch (e: Throwable) {
+        } catch (firstError: Throwable) {
             cachedSecretKey = null
-            android.util.Log.e("SecurityCrypto", "Failed to encrypt secret via AndroidKeyStore: ${e.message}", e)
-            EncryptionResult(result = plainText, isEncrypted = false, error = e)
+            if (isRecoverableKeyInvalidation(firstError)) {
+                android.util.Log.w(
+                    "SecurityCrypto",
+                    "KeyStore key invalidated during encrypt (${firstError.javaClass.simpleName}); recreating key and retrying once"
+                )
+                try {
+                    val encrypted = encryptWithKey(plainText, getOrCreateSecretKey(forceRecreate = true))
+                    return EncryptionResult(result = encrypted, isEncrypted = true)
+                } catch (retryError: Throwable) {
+                    cachedSecretKey = null
+                    android.util.Log.e("SecurityCrypto", "Retry encryption after key recreation failed: ${retryError.message}", retryError)
+                    return EncryptionResult(result = plainText, isEncrypted = false, error = retryError)
+                }
+            }
+            android.util.Log.e("SecurityCrypto", "Failed to encrypt secret via AndroidKeyStore: ${firstError.message}", firstError)
+            EncryptionResult(result = plainText, isEncrypted = false, error = firstError)
         }
     }
 
@@ -122,8 +162,8 @@ object SecurityCrypto {
         return try {
             val base64Payload = encryptedText.removePrefix(ENCRYPTED_PREFIX)
             val combined = Base64.decode(base64Payload, Base64.NO_WRAP)
-            if (combined.size <= GCM_IV_LENGTH) {
-                android.util.Log.w("SecurityCrypto", "Encrypted payload is malformed (too short)")
+            if (!isValidPayloadLength(combined.size)) {
+                android.util.Log.w("SecurityCrypto", "Encrypted payload is malformed (too short: ${combined.size} bytes)")
                 return ""
             }
 

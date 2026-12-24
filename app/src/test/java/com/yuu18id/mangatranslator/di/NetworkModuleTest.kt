@@ -304,4 +304,84 @@ class NetworkModuleTest {
         assertEquals(429, response.code)
         assertEquals("Image client must not sleep/retry via LLM rateLimitRetryInterceptor", 1, callCount)
     }
+
+    @Test
+    fun testIsLocalOrPrivateHostCoversExtendedIpv4AndIpv6PrivateRanges() {
+        assertTrue(NetworkModule.isLocalOrPrivateHost("0.0.0.0"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("100.64.0.1"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("100.127.255.254"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("169.254.169.254"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("::"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("fc00::1"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("fd12:3456::1"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("fe80::1"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("::ffff:127.0.0.1"))
+        assertTrue(NetworkModule.isLocalOrPrivateHost("::ffff:192.168.1.5"))
+
+        assertFalse(NetworkModule.isLocalOrPrivateHost("100.63.255.255"))
+        assertFalse(NetworkModule.isLocalOrPrivateHost("100.128.0.1"))
+        assertFalse(NetworkModule.isLocalOrPrivateHost("2001:4860:4860::8888"))
+    }
+
+    @Test
+    fun testValidateRequestOrRedirectBlocksHttpsToHttpDowngradeEvenOnLocalHost() {
+        val localHttps = okhttp3.HttpUrl.Builder().scheme("https").host("192.168.1.10").build()
+        val localHttp = okhttp3.HttpUrl.Builder().scheme("http").host("192.168.1.10").build()
+        assertTrue(NetworkModule.validateRequestOrRedirect(localHttps, localHttp) != null)
+    }
+
+    @Test
+    fun testStripSensitiveHeadersOnCrossHostRedirect() {
+        val initialUrl = okhttp3.HttpUrl.Builder().scheme("https").host("api.anthropic.com").build()
+        val sameHostReq = Request.Builder()
+            .url("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", "sk-ant-secret")
+            .header("anthropic-version", "2023-06-01")
+            .build()
+        val keptSameHost = NetworkModule.stripSensitiveHeadersOnCrossHostRedirect(initialUrl, sameHostReq)
+        assertEquals("sk-ant-secret", keptSameHost.header("x-api-key"))
+        assertEquals("2023-06-01", keptSameHost.header("anthropic-version"))
+
+        val crossHostReq = Request.Builder()
+            .url("https://other-host.example.com/v1/messages")
+            .header("Authorization", "Bearer secret")
+            .header("x-api-key", "sk-ant-secret")
+            .header("x-goog-api-key", "goog-secret")
+            .header("X-Naver-Client-Id", "naver-id")
+            .header("X-Naver-Client-Secret", "naver-secret")
+            .header("anthropic-version", "2023-06-01")
+            .build()
+        val stripped = NetworkModule.stripSensitiveHeadersOnCrossHostRedirect(initialUrl, crossHostReq)
+        org.junit.Assert.assertNull(stripped.header("Authorization"))
+        org.junit.Assert.assertNull(stripped.header("x-api-key"))
+        org.junit.Assert.assertNull(stripped.header("x-goog-api-key"))
+        org.junit.Assert.assertNull(stripped.header("X-Naver-Client-Id"))
+        org.junit.Assert.assertNull(stripped.header("X-Naver-Client-Secret"))
+        assertEquals("2023-06-01", stripped.header("anthropic-version"))
+    }
+
+    @Test
+    fun testValidateResolvedAddressBlocksDnsRebindingAndAllowsLegitimateTargets() {
+        val publicUrl = okhttp3.HttpUrl.Builder().scheme("https").host("api.example.com").build()
+        val redirectUrl = okhttp3.HttpUrl.Builder().scheme("https").host("rebind.attacker.test").build()
+        val localMdnsUrl = okhttp3.HttpUrl.Builder().scheme("https").host("ollama.local").build()
+
+        val loopbackAddr = java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val metadataAddr = java.net.InetAddress.getByAddress(byteArrayOf(169.toByte(), 254.toByte(), 169.toByte(), 254.toByte()))
+        val lanAddr = java.net.InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 1, 10))
+        val publicAddr = java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+
+        // Public FQDN resolving to loopback or cloud metadata -> blocked
+        assertTrue(NetworkModule.validateResolvedAddress(publicUrl, publicUrl, loopbackAddr) != null)
+        assertTrue(NetworkModule.validateResolvedAddress(publicUrl, publicUrl, metadataAddr) != null)
+
+        // Public FQDN redirecting to a domain resolving to private LAN -> blocked
+        assertTrue(NetworkModule.validateResolvedAddress(publicUrl, redirectUrl, lanAddr) != null)
+
+        // Public FQDN resolving to public IP -> allowed
+        org.junit.Assert.assertNull(NetworkModule.validateResolvedAddress(publicUrl, publicUrl, publicAddr))
+
+        // Explicit local .local HTTPS LAN host resolving to private LAN -> allowed
+        org.junit.Assert.assertNull(NetworkModule.validateResolvedAddress(localMdnsUrl, localMdnsUrl, lanAddr))
+    }
 }

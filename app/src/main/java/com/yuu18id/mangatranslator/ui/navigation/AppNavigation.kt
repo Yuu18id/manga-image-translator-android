@@ -47,9 +47,38 @@ sealed class Screen(val route: String) {
     object Translate : Screen("translate?imageUri={imageUri}") {
         fun createRoute(imageUri: String?): String {
             if (imageUri.isNullOrBlank()) return "translate"
-            val encoded = java.net.URLEncoder.encode(imageUri, java.nio.charset.StandardCharsets.UTF_8.name())
+            val encoded = encodeRouteQueryParam(imageUri)
             return "translate?imageUri=$encoded"
         }
+
+        /**
+         * RFC-3986 percent-encoding for AndroidX Navigation query arguments.
+         * Uses `%20` (never `+`) and encodes `%`, `+`, `?`, `&`, `#`, `/` so AndroidX Navigation's
+         * single automatic `Uri.decode(...)` round-trips SAF `content://` and file URIs losslessly.
+         */
+        internal fun encodeRouteQueryParam(value: String): String {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            val sb = StringBuilder(bytes.size * 2)
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                val isUnreserved = (c in 'A'.code..'Z'.code) ||
+                    (c in 'a'.code..'z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code || c == '.'.code || c == '_'.code || c == '~'.code
+                if (isUnreserved) {
+                    sb.append(c.toChar())
+                } else {
+                    sb.append('%')
+                    sb.append(HEX_DIGITS[c ushr 4])
+                    sb.append(HEX_DIGITS[c and 0x0F])
+                }
+            }
+            return sb.toString()
+        }
+
+        private val HEX_DIGITS = charArrayOf(
+            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'
+        )
     }
     object Batch : Screen("batch")
     object Reader : Screen("reader/{translationId}?initialPage={initialPage}&returnToGallery={returnToGallery}") {
@@ -263,14 +292,8 @@ fun AppNavigation(
                 route = Screen.Translate.route,
                 arguments = listOf(navArgument("imageUri") { type = NavType.StringType; nullable = true; defaultValue = null })
             ) { backStackEntry ->
-                val rawUri = backStackEntry.arguments?.getString("imageUri")
-                val imageUri = if (!rawUri.isNullOrBlank()) {
-                    try {
-                        java.net.URLDecoder.decode(rawUri, java.nio.charset.StandardCharsets.UTF_8.name())
-                    } catch (_: Exception) {
-                        rawUri
-                    }
-                } else null
+                // AndroidX Navigation already percent-decodes NavType.StringType arguments once.
+                val imageUri = backStackEntry.arguments?.getString("imageUri")?.takeIf { it.isNotBlank() }
                 TranslateScreen(
                     imageUri = imageUri,
                     onNavigateBack = { navController.popBackStack() }
