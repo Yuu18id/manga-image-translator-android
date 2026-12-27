@@ -264,12 +264,12 @@ class TextLayoutEngine @Inject constructor(
             isVerticalLayout -> {
                 val charStepMultiplier = computeVerticalCharStepMultiplier(safeLetterSpacing)
                 val columnGapMultiplier = 1.25f * (safeLineSpacing / LINE_HEIGHT_MULTIPLIER)
-                val lines = wrapVertical(cleanText, paint, maxAvailableHeight, charStepMultiplier)
+                val lines = wrapVertical(cleanText, paint, maxAvailableHeight, charStepMultiplier, fontFallback)
                 var totalW = 0f
                 var totalH = 0f
                 for (line in lines) {
                     val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
-                    val lineHeight = line.codePointCount(0, line.length) * fontSize * charStepMultiplier
+                    val lineHeight = estimateVerticalLineHeight(line, fontSize, charStepMultiplier, fontFallback)
                     totalW += lineWidth * columnGapMultiplier
                     totalH = max(totalH, lineHeight)
                 }
@@ -372,13 +372,13 @@ class TextLayoutEngine @Inject constructor(
 
         while (currentSize >= minSize) {
             paint.textSize = currentSize
-            val lines = wrapVertical(text, paint, maxHeight, charStepMultiplier)
+            val lines = wrapVertical(text, paint, maxHeight, charStepMultiplier, fontFallback)
 
             var totalW = 0f
             var totalH = 0f
             for (line in lines) {
                 val lineWidth = MangaTextDrawHelper.measureVerticalMaxWidth(line, paint, fontFallback)
-                val lineHeight = line.codePointCount(0, line.length) * currentSize * charStepMultiplier
+                val lineHeight = estimateVerticalLineHeight(line, currentSize, charStepMultiplier, fontFallback)
                 totalW += lineWidth * columnGapMultiplier
                 totalH = max(totalH, lineHeight)
             }
@@ -405,43 +405,9 @@ class TextLayoutEngine @Inject constructor(
         text: String,
         paint: Paint,
         maxHeight: Float,
-        charStepMultiplier: Float = 1.15f
-    ): List<String> {
-        val lines = mutableListOf<String>()
-        var currentLine = StringBuilder()
-        var currentHeight = 0f
-        val charHeight = paint.textSize * charStepMultiplier
-
-        var idx = 0
-        while (idx < text.length) {
-            val cp = Character.codePointAt(text, idx)
-            val charCount = Character.charCount(cp)
-            if (cp == '\n'.code) {
-                if (currentLine.isNotEmpty()) {
-                    lines.add(currentLine.toString())
-                    currentLine = StringBuilder()
-                    currentHeight = 0f
-                }
-                idx += charCount
-                continue
-            }
-
-            if (currentHeight + charHeight > maxHeight && currentLine.isNotEmpty()) {
-                lines.add(currentLine.toString())
-                currentLine = StringBuilder().apply { append(text, idx, idx + charCount) }
-                currentHeight = charHeight
-            } else {
-                currentLine.append(text, idx, idx + charCount)
-                currentHeight += charHeight
-            }
-            idx += charCount
-        }
-        if (currentLine.isNotEmpty()) {
-            lines.add(currentLine.toString())
-        }
-
-        return if (lines.isEmpty()) listOf(text) else lines
-    }
+        charStepMultiplier: Float = 1.15f,
+        fontFallback: TextFontFallback? = null
+    ): List<String> = wrapVerticalLines(text, paint.textSize, maxHeight, charStepMultiplier, fontFallback)
 
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
@@ -464,6 +430,88 @@ class TextLayoutEngine @Inject constructor(
         internal fun computeVerticalCharStepMultiplier(letterSpacing: Float): Float {
             val safe = TextBlock.clampLetterSpacing(letterSpacing)
             return (1.15f + safe * 1.4f).coerceIn(0.85f, 1.85f)
+        }
+
+        internal fun estimateVerticalLineHeight(
+            line: String,
+            baseFontSize: Float,
+            charStepMultiplier: Float,
+            fontFallback: TextFontFallback? = null
+        ): Float {
+            var height = 0f
+            var idx = 0
+            while (idx < line.length) {
+                val cp = Character.codePointAt(line, idx)
+                val charSize = if (fontFallback != null &&
+                    MangaTextDrawHelper.shouldUseFallbackForCluster(
+                        cp,
+                        fontFallback.primaryCoverage,
+                        fontFallback.fallbackCoverage
+                    )
+                ) {
+                    fontFallback.resolveFallbackTextSize(baseFontSize)
+                } else {
+                    baseFontSize
+                }
+                height += charSize * charStepMultiplier
+                idx += Character.charCount(cp)
+            }
+            return height
+        }
+
+        internal fun wrapVerticalLines(
+            text: String,
+            baseFontSize: Float,
+            maxHeight: Float,
+            charStepMultiplier: Float = 1.15f,
+            fontFallback: TextFontFallback? = null
+        ): List<String> {
+            val lines = mutableListOf<String>()
+            var currentLine = StringBuilder()
+            var currentHeight = 0f
+
+            var idx = 0
+            while (idx < text.length) {
+                val cp = Character.codePointAt(text, idx)
+                val charCount = Character.charCount(cp)
+                if (cp == '\n'.code) {
+                    if (currentLine.isNotEmpty()) {
+                        lines.add(currentLine.toString())
+                        currentLine = StringBuilder()
+                        currentHeight = 0f
+                    }
+                    idx += charCount
+                    continue
+                }
+
+                val charSize = if (fontFallback != null &&
+                    MangaTextDrawHelper.shouldUseFallbackForCluster(
+                        cp,
+                        fontFallback.primaryCoverage,
+                        fontFallback.fallbackCoverage
+                    )
+                ) {
+                    fontFallback.resolveFallbackTextSize(baseFontSize)
+                } else {
+                    baseFontSize
+                }
+                val charHeight = charSize * charStepMultiplier
+
+                if (currentHeight + charHeight > maxHeight && currentLine.isNotEmpty()) {
+                    lines.add(currentLine.toString())
+                    currentLine = StringBuilder().apply { append(text, idx, idx + charCount) }
+                    currentHeight = charHeight
+                } else {
+                    currentLine.append(text, idx, idx + charCount)
+                    currentHeight += charHeight
+                }
+                idx += charCount
+            }
+            if (currentLine.isNotEmpty()) {
+                lines.add(currentLine.toString())
+            }
+
+            return if (lines.isEmpty()) listOf(text) else lines
         }
 
         internal fun resolveEffectiveHyphenWrap(

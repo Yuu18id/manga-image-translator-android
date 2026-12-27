@@ -1173,13 +1173,14 @@ object MangaTextDrawHelper {
                     bounds = boundsRect,
                     fontMetrics = fontMetrics,
                     scratch = s,
-                    letterSpacing = layoutResult.letterSpacing
+                    letterSpacing = layoutResult.letterSpacing,
+                    baseFontSize = layoutResult.fontSize
                 )) / 2f
 
                 if (fontFallback != null) {
                     forEachFallbackRun(line, textPaint, strokePaint, fontFallback, s) { runText, _ ->
                         textPaint.getFontMetrics(fontMetrics)
-                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, textPaint.textSize, layoutResult.letterSpacing)
+                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, layoutResult.fontSize, layoutResult.letterSpacing)
                         val charStepDescent = fontMetrics.descent + extraGap
                         forEachCodePointRange(runText) { start, end ->
                             val charWidth = textPaint.measureText(runText, start, end)
@@ -1252,7 +1253,8 @@ object MangaTextDrawHelper {
         bounds: Rect = Rect(),
         fontMetrics: Paint.FontMetrics = Paint.FontMetrics(),
         scratch: DrawScratch? = null,
-        letterSpacing: Float = 0f
+        letterSpacing: Float = 0f,
+        baseFontSize: Float = paint.textSize
     ): Float {
         var height = 0f
         if (fontFallback != null) {
@@ -1260,7 +1262,7 @@ object MangaTextDrawHelper {
                 paint.getFontMetrics(fontMetrics)
                 val charStepDescent = fontMetrics.descent + computeVerticalExtraCharGap(
                     fontMetrics.descent,
-                    paint.textSize,
+                    baseFontSize,
                     letterSpacing
                 )
                 forEachCodePointRange(runText) { start, end ->

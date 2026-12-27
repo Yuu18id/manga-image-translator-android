@@ -254,4 +254,39 @@ class FontFallbackTest {
         assertEquals("♡", recordedSizes[2].first)
         assertEquals(43.5f, recordedSizes[2].second, 0.01f)
     }
+
+    @Test
+    fun verticalLayout_scalesFallbackCodePointsDuringWrapAndHeightEstimation() {
+        val mangoCoverage = resolveFontFile(requireNotNull(FontManager.assetPathFor(CustomFontFamily.MANGO)))
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+        val crushCoverage = resolveFontFile(FontManager.MANGO_FALLBACK_ASSET_PATH)
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+        val fallback = TextFontFallback(
+            primaryCoverage = mangoCoverage,
+            fallbackTypeface = null,
+            fallbackCoverage = crushCoverage,
+            fallbackSizeScale = FontManager.MANGO_FALLBACK_SIZE_SCALE
+        )
+
+        val baseSize = 20f
+        val step = 1.15f
+        val primaryOnlyH = TextLayoutEngine.estimateVerticalLineHeight("AAA", baseSize, step, fallback)
+        val withFallbackH = TextLayoutEngine.estimateVerticalLineHeight("A!♡", baseSize, step, fallback)
+
+        val expectedPrimaryH = 3f * baseSize * step
+        val expectedFallbackH = (baseSize + 2f * baseSize * 1.45f) * step
+        assertEquals(expectedPrimaryH, primaryOnlyH, 0.01f)
+        assertEquals(expectedFallbackH, withFallbackH, 0.01f)
+        assertTrue(withFallbackH > primaryOnlyH)
+
+        // Wrap height that fits 3 primary chars (69f) must wrap 3 fallback chars (~100.05f) into 2 columns
+        val wrappedPrimary = TextLayoutEngine.wrapVerticalLines("AAA", baseSize, 70f, step, fallback)
+        val wrappedFallback = TextLayoutEngine.wrapVerticalLines("!?♡", baseSize, 70f, step, fallback)
+        assertEquals(listOf("AAA"), wrappedPrimary)
+        assertEquals(2, wrappedFallback.size)
+        assertEquals("!?", wrappedFallback[0])
+        assertEquals("♡", wrappedFallback[1])
+    }
 }

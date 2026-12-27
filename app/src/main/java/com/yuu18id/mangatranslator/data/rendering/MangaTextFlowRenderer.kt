@@ -572,7 +572,8 @@ internal object MangaTextFlowRenderer {
                     bounds = boundsRect,
                     fontMetrics = fontMetrics,
                     scratch = scratch,
-                    letterSpacing = layoutResult.letterSpacing
+                    letterSpacing = layoutResult.letterSpacing,
+                    baseFontSize = fontSize
                 )
                 val colTopY = bounds.top + (bounds.height() - colHeight) / 2f
                 val colCenterY = colTopY + colHeight * 0.5f
@@ -593,7 +594,7 @@ internal object MangaTextFlowRenderer {
                     forEachFallbackRun(line, textPaint, null, fontFallback, scratch) { runText, isFallbackRun ->
                         val activeTextSize = textPaint.textSize
                         textPaint.getFontMetrics(fontMetrics)
-                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, activeTextSize, layoutResult.letterSpacing)
+                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, fontSize, layoutResult.letterSpacing)
                         val charStepDescent = fontMetrics.descent + extraGap
                         forEachGraphemeClusterRange(runText) { start, end, cp ->
                             val charWidth = textPaint.measureText(runText, start, end)
