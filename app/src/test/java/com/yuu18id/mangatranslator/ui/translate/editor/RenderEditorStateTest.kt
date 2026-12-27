@@ -1058,4 +1058,36 @@ class RenderEditorStateTest {
         assertEquals(0.65f, appliedToOther.customJitterAmount!!, 0.001f)
         assertEquals(TextFlowMode.CASCADE, appliedToOther.customFlowMode)
     }
+
+    @Test
+    fun createManualBlock_defaultsToTransparentBackgroundAndRoundTripsThroughDto() {
+        val manual = EditableRenderBlock.createManualBlock(
+            id = 14,
+            bounds = RectF(20f, 30f, 180f, 110f)
+        ).copy(translatedText = "Transparent box")
+
+        assertNull("Manual blocks must default to transparent (null) background", manual.customBgColor)
+
+        val domain = manual.toTextBlock()
+        assertNull(domain.customBgColor)
+
+        val json = Json { ignoreUnknownKeys = true }
+        val encoded = json.encodeToString(listOf(TextBlockDto.fromDomain(domain)))
+        val decoded = json.decodeFromString<List<TextBlockDto>>(encoded).single().toDomain()
+        assertNull(decoded.customBgColor)
+
+        val restored = EditableRenderBlock.fromTextBlock(14, decoded)
+        assertNull(restored.customBgColor)
+    }
+
+    @Test
+    fun allocateNextBlockId_avoidsCollisionsAfterResetAndUndo() {
+        val existing = listOf(
+            EditableRenderBlock(id = 1, originalText = "", translatedText = "A", bounds = RectF(0f, 0f, 50f, 30f)),
+            EditableRenderBlock(id = 5, originalText = "", translatedText = "B", bounds = RectF(0f, 0f, 50f, 30f))
+        )
+        assertEquals(6, EditableRenderBlock.allocateNextBlockId(existing, minNextId = 2))
+        assertEquals(10, EditableRenderBlock.allocateNextBlockId(existing, minNextId = 10))
+        assertEquals(1, EditableRenderBlock.allocateNextBlockId(emptyList(), minNextId = 1))
+    }
 }

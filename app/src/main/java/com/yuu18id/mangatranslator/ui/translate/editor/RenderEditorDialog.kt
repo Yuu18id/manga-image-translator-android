@@ -892,12 +892,14 @@ fun RenderEditorDialog(
                     },
                     isAddBoxMode = isAddBoxMode,
                     onAddNewBox = { rect ->
-                        val sampledBg = EditableRenderBlock.samplePerimeterBackgroundColor(workingInpaintedBitmap, rect)
-                        val contrastingText = if (EditableRenderBlock.isDarkColor(sampledBg)) android.graphics.Color.WHITE else null
+                        val sampledUnderlyingBg = EditableRenderBlock.samplePerimeterBackgroundColor(workingInpaintedBitmap, rect)
+                        val contrastingText = if (EditableRenderBlock.isDarkColor(sampledUnderlyingBg)) android.graphics.Color.WHITE else null
+                        val allocatedId = EditableRenderBlock.allocateNextBlockId(blocks, nextBlockId)
+                        nextBlockId = allocatedId + 1
                         val newBlock = EditableRenderBlock.createManualBlock(
-                            id = nextBlockId++,
+                            id = allocatedId,
                             bounds = rect,
-                            customBgColor = sampledBg,
+                            customBgColor = null,
                             customTextColor = contrastingText,
                             isOutlineEnabled = !defaultRenderConfig.disableFontBorder,
                             customFontFamily = defaultRenderConfig.defaultFontFamily,

@@ -614,11 +614,19 @@ data class EditableRenderBlock(
             return sampleMedianRgb(pixels)
         }
 
+        fun allocateNextBlockId(
+            blocks: List<EditableRenderBlock>,
+            minNextId: Int
+        ): Int {
+            val maxExistingId = blocks.maxOfOrNull { it.id } ?: 0
+            return maxOf(minNextId, maxExistingId + 1).coerceAtLeast(1)
+        }
+
         fun createManualBlock(
             id: Int,
             bounds: RectF,
             language: Language? = null,
-            customBgColor: Int? = Color.WHITE,
+            customBgColor: Int? = null,
             customTextColor: Int? = null,
             isOutlineEnabled: Boolean = true,
             customOutlineColor: Int? = null,
