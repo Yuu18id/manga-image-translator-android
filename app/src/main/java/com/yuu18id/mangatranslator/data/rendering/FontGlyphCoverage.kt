@@ -64,9 +64,30 @@ class FontGlyphCoverage private constructor(
 
 data class TextFontFallback(
     val primaryCoverage: FontGlyphCoverage,
-    val fallbackTypeface: Typeface,
-    val fallbackCoverage: FontGlyphCoverage
-)
+    val fallbackTypeface: Typeface?,
+    val fallbackCoverage: FontGlyphCoverage,
+    val fallbackSizeScale: Float = 1.0f
+) {
+    fun resolveFallbackTextSize(baseFontSize: Float): Float =
+        resolveScaledTextSize(baseFontSize, fallbackSizeScale)
+
+    fun resolveFallbackLetterSpacing(baseLetterSpacing: Float): Float =
+        resolveCompensatedLetterSpacing(baseLetterSpacing, fallbackSizeScale)
+
+    companion object {
+        fun resolveScaledTextSize(baseFontSize: Float, scale: Float): Float {
+            if (!scale.isFinite() || scale <= 0.01f) return baseFontSize
+            return baseFontSize * scale
+        }
+
+        fun resolveCompensatedLetterSpacing(baseLetterSpacing: Float, scale: Float): Float {
+            if (baseLetterSpacing == 0f || !scale.isFinite() || scale <= 0.01f) {
+                return baseLetterSpacing
+            }
+            return baseLetterSpacing / scale
+        }
+    }
+}
 
 object OpenTypeCmapReader {
     private const val TAG_CMAP = 0x636D6170 // 'cmap'

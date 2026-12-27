@@ -49,11 +49,13 @@ internal object MangaTextFlowRenderer {
         disableFontBorder: Boolean,
         fontFallback: TextFontFallback?,
         scratch: DrawScratch,
+        baseFontSizeOverride: Float? = null,
         fallbackGlyphBoxMeasure: ((unitText: String, fontSize: Float) -> Pair<Float, Float>)? = null
     ): CascadeMetrics {
         val glyphs = scratch.glyphPlan
         glyphs.clear()
-        val fontSize = textPaint.textSize
+        val origPaintTextSize = textPaint.textSize
+        val fontSize = if (origPaintTextSize > 0f) origPaintTextSize else (baseFontSizeOverride ?: 0f)
         if (text.isBlank() || fontSize <= 0f) {
             return CascadeMetrics(0f, 0f, 0)
         }
@@ -126,23 +128,31 @@ internal object MangaTextFlowRenderer {
                     localDrawY = 0f
                 } else {
                     val wantedTf = if (useFallbackFont && fallbackTypeface != null) fallbackTypeface else baseTypeface
+                    val effectiveGlyphSize = if (useFallbackFont) {
+                        fontFallback.resolveFallbackTextSize(fontSize)
+                    } else {
+                        fontSize
+                    }
                     if (textPaint.typeface !== wantedTf) {
                         textPaint.typeface = wantedTf
+                    }
+                    if (textPaint.textSize != effectiveGlyphSize) {
+                        textPaint.textSize = effectiveGlyphSize
                     }
                     textPaint.getTextBounds(sourceStr, drawStart, drawEnd, scratch.boundsRect)
                     val measuredW = scratch.boundsRect.width().toFloat()
                     val measuredH = scratch.boundsRect.height().toFloat()
                     if (measuredW <= 0f && measuredH <= 0f) {
-                        val fallbackBox = fallbackGlyphBoxMeasure?.invoke(sourceStr.substring(drawStart, drawEnd), fontSize)
-                        val fbW = fallbackBox?.first ?: (fontSize * 0.62f)
-                        val fbH = fallbackBox?.second ?: (fontSize * 0.76f)
+                        val fallbackBox = fallbackGlyphBoxMeasure?.invoke(sourceStr.substring(drawStart, drawEnd), effectiveGlyphSize)
+                        val fbW = fallbackBox?.first ?: (effectiveGlyphSize * 0.62f)
+                        val fbH = fallbackBox?.second ?: (effectiveGlyphSize * 0.76f)
                         gW = fbW
                         gH = fbH
                         localDrawX = -fbW * 0.5f
                         localDrawY = fbH * 0.42f
                     } else {
-                        gW = max(measuredW, fontSize * 0.22f)
-                        gH = max(measuredH, fontSize * 0.30f)
+                        gW = max(measuredW, effectiveGlyphSize * 0.22f)
+                        gH = max(measuredH, effectiveGlyphSize * 0.30f)
                         localDrawX = -(scratch.boundsRect.left + scratch.boundsRect.right) * 0.5f
                         localDrawY = -(scratch.boundsRect.top + scratch.boundsRect.bottom) * 0.5f
                     }
@@ -192,6 +202,7 @@ internal object MangaTextFlowRenderer {
             }
         } finally {
             textPaint.typeface = baseTypeface
+            textPaint.textSize = origPaintTextSize
             textPaint.letterSpacing = prevLetterSpacing
         }
 
@@ -292,13 +303,19 @@ internal object MangaTextFlowRenderer {
                 var pendingGapExtra = false
 
                 if (fontFallback != null) {
-                    forEachFallbackRun(line, textPaint, null, fontFallback, scratch) { runText ->
+                    forEachFallbackRun(line, textPaint, null, fontFallback, scratch) { runText, isFallbackRun ->
                         val activeTf = textPaint.typeface
-                        val isFallbackRun = activeTf !== baseTypeface
+                        val activeTextSize = textPaint.textSize
+                        val runLetterSpacing = if (isFallbackRun) {
+                            fontFallback.resolveFallbackLetterSpacing(letterSpacing)
+                        } else {
+                            letterSpacing
+                        }
                         var prefixPrevW = 0f
                         forEachGraphemeClusterRange(runText) { start, end, cp ->
                             textPaint.typeface = activeTf
-                            textPaint.letterSpacing = letterSpacing
+                            textPaint.textSize = activeTextSize
+                            textPaint.letterSpacing = runLetterSpacing
                             val prefixNextW = textPaint.measureText(runText, 0, end)
                             val adv = (prefixNextW - prefixPrevW) * tightMul
                             prefixPrevW = prefixNextW
@@ -326,7 +343,7 @@ internal object MangaTextFlowRenderer {
                             val rawCy = if (hasInkBounds) {
                                 lineY + (scratch.boundsRect.top + scratch.boundsRect.bottom) * 0.5f
                             } else {
-                                lineY - fontSize * 0.35f
+                                lineY - activeTextSize * 0.35f
                             }
                             val localDrawX = if (hasInkBounds) {
                                 -(scratch.boundsRect.left + scratch.boundsRect.right) * 0.5f
@@ -336,7 +353,7 @@ internal object MangaTextFlowRenderer {
                             val localDrawY = if (hasInkBounds) {
                                 -(scratch.boundsRect.top + scratch.boundsRect.bottom) * 0.5f
                             } else {
-                                fontSize * 0.35f
+                                activeTextSize * 0.35f
                             }
 
                             val (flowDy, flowRot) = computeHorizontalFlowOffset(
@@ -573,11 +590,10 @@ internal object MangaTextFlowRenderer {
                 var glyphIdx = 0
 
                 if (fontFallback != null) {
-                    forEachFallbackRun(line, textPaint, null, fontFallback, scratch) { runText ->
-                        val activeTf = textPaint.typeface
-                        val isFallbackRun = activeTf !== baseTypeface
+                    forEachFallbackRun(line, textPaint, null, fontFallback, scratch) { runText, isFallbackRun ->
+                        val activeTextSize = textPaint.textSize
                         textPaint.getFontMetrics(fontMetrics)
-                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, fontSize, layoutResult.letterSpacing)
+                        val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, activeTextSize, layoutResult.letterSpacing)
                         val charStepDescent = fontMetrics.descent + extraGap
                         forEachGraphemeClusterRange(runText) { start, end, cp ->
                             val charWidth = textPaint.measureText(runText, start, end)
@@ -588,7 +604,7 @@ internal object MangaTextFlowRenderer {
                             if (!Character.isWhitespace(cp)) {
                                 val hasInkBounds = boundsRect.width() > 0 || boundsRect.height() > 0
                                 val rawCx = if (hasInkBounds) charX + (boundsRect.left + boundsRect.right) * 0.5f else currentX
-                                val rawCy = if (hasInkBounds) currentY + (boundsRect.top + boundsRect.bottom) * 0.5f else currentY - fontSize * 0.35f
+                                val rawCy = if (hasInkBounds) currentY + (boundsRect.top + boundsRect.bottom) * 0.5f else currentY - activeTextSize * 0.35f
                                 val (flowDx, flowRot) = computeVerticalFlowOffset(
                                     flowMode = flowMode,
                                     gy = rawCy,
@@ -617,7 +633,7 @@ internal object MangaTextFlowRenderer {
                                 glyphs.centerX[idx] = rawCx + flowDx + j.shiftPrimary
                                 glyphs.centerY[idx] = rawCy + j.shiftOrthogonal
                                 glyphs.localDrawX[idx] = if (hasInkBounds) -(boundsRect.left + boundsRect.right) * 0.5f else -charWidth * 0.5f
-                                glyphs.localDrawY[idx] = if (hasInkBounds) -(boundsRect.top + boundsRect.bottom) * 0.5f else fontSize * 0.35f
+                                glyphs.localDrawY[idx] = if (hasInkBounds) -(boundsRect.top + boundsRect.bottom) * 0.5f else activeTextSize * 0.35f
                                 glyphs.rotDeg[idx] = flowRot + j.rotDeg
                                 glyphs.scaleX[idx] = j.scaleX
                                 glyphs.scaleY[idx] = j.scaleY
@@ -794,12 +810,15 @@ internal object MangaTextFlowRenderer {
         baseTypeface: Typeface?,
         fallbackTypeface: Typeface?,
         fontSize: Float,
-        scratch: DrawScratch
+        scratch: DrawScratch,
+        fallbackSizeScale: Float = 1.0f
     ) {
         val glyphs = scratch.glyphPlan
         if (glyphs.count <= 0) return
         val heartW = fontSize * 0.90f
         val heartH = fontSize * 0.82f
+        val baseTextSize = paint.textSize
+        val fallbackTextSize = TextFontFallback.resolveScaledTextSize(baseTextSize, fallbackSizeScale)
         val prevLetterSpacing = paint.letterSpacing
         paint.letterSpacing = 0f
         try {
@@ -819,9 +838,14 @@ internal object MangaTextFlowRenderer {
                     createMangaHeartPath(0f, 0f, heartW * 0.90f, heartH * 0.90f, scratch.heartPath)
                     canvas.drawPath(scratch.heartPath, paint)
                 } else {
-                    val wantedTf = if (glyphs.useFallback[i] && fallbackTypeface != null) fallbackTypeface else baseTypeface
+                    val useFb = glyphs.useFallback[i] && fallbackTypeface != null
+                    val wantedTf = if (useFb) fallbackTypeface else baseTypeface
+                    val wantedSize = if (useFb) fallbackTextSize else baseTextSize
                     if (paint.typeface !== wantedTf) {
                         paint.typeface = wantedTf
+                    }
+                    if (paint.textSize != wantedSize) {
+                        paint.textSize = wantedSize
                     }
                     canvas.drawText(
                         glyphs.sourceTexts[i],
@@ -836,6 +860,7 @@ internal object MangaTextFlowRenderer {
             }
         } finally {
             paint.typeface = baseTypeface
+            paint.textSize = baseTextSize
             paint.letterSpacing = prevLetterSpacing
         }
     }

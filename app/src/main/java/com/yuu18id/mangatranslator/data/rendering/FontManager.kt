@@ -39,6 +39,7 @@ class FontManager @Inject constructor(
         private const val CUSTOM_FONTS_DIR = "custom_fonts"
         private const val MAX_FONT_FILE_BYTES = 25L * 1024L * 1024L
         internal const val MANGO_FALLBACK_ASSET_PATH = "fonts/YourHighschoolCrush-Regular.otf"
+        internal const val MANGO_FALLBACK_SIZE_SCALE = 1.45f
         private val CJK_LANGUAGES = setOf(Language.JPN, Language.CHS, Language.CHT, Language.KOR)
         private val SUPPORTED_FONT_EXTENSIONS = setOf("ttf", "otf")
         private val FILENAME_SANITIZE_REGEX = Regex("[\\\\/:*?\"<>|\\s]+")
@@ -307,7 +308,8 @@ class FontManager @Inject constructor(
         return TextFontFallback(
             primaryCoverage = getCoverageForAsset(mangoAsset),
             fallbackTypeface = styledFallback,
-            fallbackCoverage = getCoverageForAsset(MANGO_FALLBACK_ASSET_PATH)
+            fallbackCoverage = getCoverageForAsset(MANGO_FALLBACK_ASSET_PATH),
+            fallbackSizeScale = MANGO_FALLBACK_SIZE_SCALE
         )
     }
 

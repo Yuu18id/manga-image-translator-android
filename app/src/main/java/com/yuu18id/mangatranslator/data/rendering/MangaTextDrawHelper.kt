@@ -75,6 +75,42 @@ object MangaTextDrawHelper {
         val useFallbackFont: Boolean
     )
 
+    data class FallbackRunPaintSpec(
+        val text: String,
+        val useFallbackFont: Boolean,
+        val effectiveFontSize: Float,
+        val effectiveLetterSpacing: Float
+    )
+
+    fun buildFallbackRunPaintSpecs(
+        line: String,
+        baseFontSize: Float,
+        baseLetterSpacing: Float,
+        primaryCoverage: FontGlyphCoverage,
+        fallbackCoverage: FontGlyphCoverage,
+        fallbackSizeScale: Float
+    ): List<FallbackRunPaintSpec> {
+        val runs = segmentLineRuns(line, primaryCoverage, fallbackCoverage)
+        return runs.map { run ->
+            val effectiveSize = if (run.useFallbackFont) {
+                TextFontFallback.resolveScaledTextSize(baseFontSize, fallbackSizeScale)
+            } else {
+                baseFontSize
+            }
+            val effectiveSpacing = if (run.useFallbackFont) {
+                TextFontFallback.resolveCompensatedLetterSpacing(baseLetterSpacing, fallbackSizeScale)
+            } else {
+                baseLetterSpacing
+            }
+            FallbackRunPaintSpec(
+                text = run.text,
+                useFallbackFont = run.useFallbackFont,
+                effectiveFontSize = effectiveSize,
+                effectiveLetterSpacing = effectiveSpacing
+            )
+        }
+    }
+
     internal const val CODEPOINT_HEAVY_HEART = 0x2764 // ❤
     internal const val CODEPOINT_SOLID_HEART = 0x2665 // ♥
     private const val CODEPOINT_WHITE_HEART = 0x2661 // ♡
@@ -327,25 +363,45 @@ object MangaTextDrawHelper {
         strokePaint: Paint?,
         fontFallback: TextFontFallback,
         scratch: DrawScratch? = null,
-        onRun: (String) -> Unit
+        onRun: (runText: String, isFallback: Boolean) -> Unit
     ) {
         if (line.isEmpty()) return
 
         when (classifySingleFallbackState(line, fontFallback.primaryCoverage, fontFallback.fallbackCoverage)) {
             SINGLE_RUN_PRIMARY -> {
-                onRun(line)
+                onRun(line, false)
                 return
             }
             SINGLE_RUN_FALLBACK -> {
                 val origTextTypeface = textPaint.typeface
                 val origStrokeTypeface = strokePaint?.typeface
+                val origTextSize = textPaint.textSize
+                val origStrokeSize = strokePaint?.textSize
+                val origTextLetterSpacing = textPaint.letterSpacing
+                val origStrokeLetterSpacing = strokePaint?.letterSpacing
+                val scaledTextSize = fontFallback.resolveFallbackTextSize(origTextSize)
+                val scaledStrokeSize = origStrokeSize?.let(fontFallback::resolveFallbackTextSize)
+                val scaledTextSpacing = fontFallback.resolveFallbackLetterSpacing(origTextLetterSpacing)
+                val scaledStrokeSpacing = origStrokeLetterSpacing?.let(fontFallback::resolveFallbackLetterSpacing)
                 try {
                     textPaint.typeface = fontFallback.fallbackTypeface
-                    strokePaint?.typeface = fontFallback.fallbackTypeface
-                    onRun(line)
+                    textPaint.textSize = scaledTextSize
+                    textPaint.letterSpacing = scaledTextSpacing
+                    if (strokePaint != null) {
+                        strokePaint.typeface = fontFallback.fallbackTypeface
+                        if (scaledStrokeSize != null) strokePaint.textSize = scaledStrokeSize
+                        if (scaledStrokeSpacing != null) strokePaint.letterSpacing = scaledStrokeSpacing
+                    }
+                    onRun(line, true)
                 } finally {
                     textPaint.typeface = origTextTypeface
-                    strokePaint?.typeface = origStrokeTypeface
+                    textPaint.textSize = origTextSize
+                    textPaint.letterSpacing = origTextLetterSpacing
+                    if (strokePaint != null) {
+                        strokePaint.typeface = origStrokeTypeface
+                        if (origStrokeSize != null) strokePaint.textSize = origStrokeSize
+                        if (origStrokeLetterSpacing != null) strokePaint.letterSpacing = origStrokeLetterSpacing
+                    }
                 }
                 return
             }
@@ -365,15 +421,36 @@ object MangaTextDrawHelper {
         }
         val origTextTypeface = textPaint.typeface
         val origStrokeTypeface = strokePaint?.typeface
+        val origTextSize = textPaint.textSize
+        val origStrokeSize = strokePaint?.textSize
+        val origTextLetterSpacing = textPaint.letterSpacing
+        val origStrokeLetterSpacing = strokePaint?.letterSpacing
+        val scaledTextSize = fontFallback.resolveFallbackTextSize(origTextSize)
+        val scaledStrokeSize = origStrokeSize?.let(fontFallback::resolveFallbackTextSize)
+        val scaledTextSpacing = fontFallback.resolveFallbackLetterSpacing(origTextLetterSpacing)
+        val scaledStrokeSpacing = origStrokeLetterSpacing?.let(fontFallback::resolveFallbackLetterSpacing)
         try {
             for (run in runs) {
-                textPaint.typeface = if (run.useFallbackFont) fontFallback.fallbackTypeface else origTextTypeface
-                strokePaint?.typeface = if (run.useFallbackFont) fontFallback.fallbackTypeface else origStrokeTypeface
-                onRun(run.text)
+                val useFb = run.useFallbackFont
+                textPaint.typeface = if (useFb) fontFallback.fallbackTypeface else origTextTypeface
+                textPaint.textSize = if (useFb) scaledTextSize else origTextSize
+                textPaint.letterSpacing = if (useFb) scaledTextSpacing else origTextLetterSpacing
+                if (strokePaint != null) {
+                    strokePaint.typeface = if (useFb) fontFallback.fallbackTypeface else origStrokeTypeface
+                    strokePaint.textSize = if (useFb && scaledStrokeSize != null) scaledStrokeSize else (origStrokeSize ?: origTextSize)
+                    strokePaint.letterSpacing = if (useFb && scaledStrokeSpacing != null) scaledStrokeSpacing else (origStrokeLetterSpacing ?: origTextLetterSpacing)
+                }
+                onRun(run.text, useFb)
             }
         } finally {
             textPaint.typeface = origTextTypeface
-            strokePaint?.typeface = origStrokeTypeface
+            textPaint.textSize = origTextSize
+            textPaint.letterSpacing = origTextLetterSpacing
+            if (strokePaint != null) {
+                strokePaint.typeface = origStrokeTypeface
+                if (origStrokeSize != null) strokePaint.textSize = origStrokeSize
+                if (origStrokeLetterSpacing != null) strokePaint.letterSpacing = origStrokeLetterSpacing
+            }
         }
     }
 
@@ -445,6 +522,7 @@ object MangaTextDrawHelper {
         disableFontBorder: Boolean = false,
         fontFallback: TextFontFallback? = null,
         scratch: DrawScratch = DrawScratch(),
+        baseFontSizeOverride: Float? = null,
         fallbackGlyphBoxMeasure: ((unitText: String, fontSize: Float) -> Pair<Float, Float>)? = null
     ): CascadeMetrics {
         return MangaTextFlowRenderer.prepareCascadeGlyphs(
@@ -462,6 +540,7 @@ object MangaTextDrawHelper {
             disableFontBorder = disableFontBorder,
             fontFallback = fontFallback,
             scratch = scratch,
+            baseFontSizeOverride = baseFontSizeOverride,
             fallbackGlyphBoxMeasure = fallbackGlyphBoxMeasure
         )
     }
@@ -477,7 +556,7 @@ object MangaTextDrawHelper {
     ): Float {
         if (fontFallback != null) {
             var totalWidth = 0f
-            forEachFallbackRun(line, textPaint, null, fontFallback) { runText ->
+            forEachFallbackRun(line, textPaint, null, fontFallback) { runText, _ ->
                 totalWidth += textPaint.measureText(runText)
             }
             return totalWidth
@@ -518,7 +597,7 @@ object MangaTextDrawHelper {
     ): Float {
         var maxCharWidth = 0f
         if (fontFallback != null) {
-            forEachFallbackRun(line, textPaint, null, fontFallback) { runText ->
+            forEachFallbackRun(line, textPaint, null, fontFallback) { runText, _ ->
                 forEachCodePointRange(runText) { start, end ->
                     maxCharWidth = max(maxCharWidth, textPaint.measureText(runText, start, end))
                 }
@@ -630,16 +709,32 @@ object MangaTextDrawHelper {
                 SINGLE_RUN_FALLBACK -> {
                     val origTextTypeface = textPaint.typeface
                     val origStrokeTypeface = strokePaint?.typeface
+                    val origTextSize = textPaint.textSize
+                    val origStrokeSize = strokePaint?.textSize
+                    val origTextLetterSpacing = textPaint.letterSpacing
+                    val origStrokeLetterSpacing = strokePaint?.letterSpacing
                     try {
                         textPaint.typeface = fontFallback.fallbackTypeface
-                        strokePaint?.typeface = fontFallback.fallbackTypeface
+                        textPaint.textSize = fontFallback.resolveFallbackTextSize(origTextSize)
+                        textPaint.letterSpacing = fontFallback.resolveFallbackLetterSpacing(origTextLetterSpacing)
+                        if (strokePaint != null) {
+                            strokePaint.typeface = fontFallback.fallbackTypeface
+                            if (origStrokeSize != null) strokePaint.textSize = fontFallback.resolveFallbackTextSize(origStrokeSize)
+                            if (origStrokeLetterSpacing != null) strokePaint.letterSpacing = fontFallback.resolveFallbackLetterSpacing(origStrokeLetterSpacing)
+                        }
                         if (!disableFontBorder && strokePaint != null) {
                             canvas.drawText(segment, startX, lineY, strokePaint)
                         }
                         canvas.drawText(segment, startX, lineY, textPaint)
                     } finally {
                         textPaint.typeface = origTextTypeface
-                        strokePaint?.typeface = origStrokeTypeface
+                        textPaint.textSize = origTextSize
+                        textPaint.letterSpacing = origTextLetterSpacing
+                        if (strokePaint != null) {
+                            strokePaint.typeface = origStrokeTypeface
+                            if (origStrokeSize != null) strokePaint.textSize = origStrokeSize
+                            if (origStrokeLetterSpacing != null) strokePaint.letterSpacing = origStrokeLetterSpacing
+                        }
                     }
                 }
                 else -> {
@@ -654,18 +749,36 @@ object MangaTextDrawHelper {
                     scratch.ensureRunWidthCapacity(runs.size)
                     val origTextTypeface = textPaint.typeface
                     val origStrokeTypeface = strokePaint?.typeface
+                    val origTextSize = textPaint.textSize
+                    val origStrokeSize = strokePaint?.textSize
+                    val origTextLetterSpacing = textPaint.letterSpacing
+                    val origStrokeLetterSpacing = strokePaint?.letterSpacing
+                    val scaledTextSize = fontFallback.resolveFallbackTextSize(origTextSize)
+                    val scaledStrokeSize = origStrokeSize?.let(fontFallback::resolveFallbackTextSize)
+                    val scaledTextSpacing = fontFallback.resolveFallbackLetterSpacing(origTextLetterSpacing)
+                    val scaledStrokeSpacing = origStrokeLetterSpacing?.let(fontFallback::resolveFallbackLetterSpacing)
                     try {
                         for (ri in 0 until runs.size) {
                             val run = runs[ri]
-                            textPaint.typeface = if (run.useFallbackFont) fontFallback.fallbackTypeface else origTextTypeface
+                            val useFb = run.useFallbackFont
+                            textPaint.typeface = if (useFb) fontFallback.fallbackTypeface else origTextTypeface
+                            textPaint.textSize = if (useFb) scaledTextSize else origTextSize
+                            textPaint.letterSpacing = if (useFb) scaledTextSpacing else origTextLetterSpacing
                             scratch.runWidths[ri] = textPaint.measureText(run.text)
                         }
                         var curX = startX
                         for (ri in 0 until runs.size) {
                             val run = runs[ri]
-                            val tf = if (run.useFallbackFont) fontFallback.fallbackTypeface else origTextTypeface
+                            val useFb = run.useFallbackFont
+                            val tf = if (useFb) fontFallback.fallbackTypeface else origTextTypeface
                             textPaint.typeface = tf
-                            strokePaint?.typeface = tf
+                            textPaint.textSize = if (useFb) scaledTextSize else origTextSize
+                            textPaint.letterSpacing = if (useFb) scaledTextSpacing else origTextLetterSpacing
+                            if (strokePaint != null) {
+                                strokePaint.typeface = if (useFb) fontFallback.fallbackTypeface else origStrokeTypeface
+                                strokePaint.textSize = if (useFb && scaledStrokeSize != null) scaledStrokeSize else (origStrokeSize ?: origTextSize)
+                                strokePaint.letterSpacing = if (useFb && scaledStrokeSpacing != null) scaledStrokeSpacing else (origStrokeLetterSpacing ?: origTextLetterSpacing)
+                            }
                             if (!disableFontBorder && strokePaint != null) {
                                 canvas.drawText(run.text, curX, lineY, strokePaint)
                             }
@@ -674,7 +787,13 @@ object MangaTextDrawHelper {
                         }
                     } finally {
                         textPaint.typeface = origTextTypeface
-                        strokePaint?.typeface = origStrokeTypeface
+                        textPaint.textSize = origTextSize
+                        textPaint.letterSpacing = origTextLetterSpacing
+                        if (strokePaint != null) {
+                            strokePaint.typeface = origStrokeTypeface
+                            if (origStrokeSize != null) strokePaint.textSize = origStrokeSize
+                            if (origStrokeLetterSpacing != null) strokePaint.letterSpacing = origStrokeLetterSpacing
+                        }
                     }
                 }
             }
@@ -775,7 +894,8 @@ object MangaTextDrawHelper {
                         baseTypeface = baseStrokeTf,
                         fallbackTypeface = fontFallback?.fallbackTypeface,
                         fontSize = layoutResult.fontSize,
-                        scratch = s
+                        scratch = s,
+                        fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                     )
                 }
                 MangaTextFlowRenderer.renderPreparedGlyphPass(
@@ -784,7 +904,8 @@ object MangaTextDrawHelper {
                     baseTypeface = baseTextTf,
                     fallbackTypeface = fontFallback?.fallbackTypeface,
                     fontSize = layoutResult.fontSize,
-                    scratch = s
+                    scratch = s,
+                    fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                 )
             } finally {
                 textPaint.typeface = baseTextTf
@@ -821,7 +942,8 @@ object MangaTextDrawHelper {
                         baseTypeface = baseStrokeTf,
                         fallbackTypeface = fontFallback?.fallbackTypeface,
                         fontSize = layoutResult.fontSize,
-                        scratch = s
+                        scratch = s,
+                        fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                     )
                 }
                 MangaTextFlowRenderer.renderPreparedGlyphPass(
@@ -830,7 +952,8 @@ object MangaTextDrawHelper {
                     baseTypeface = baseTextTf,
                     fallbackTypeface = fontFallback?.fallbackTypeface,
                     fontSize = layoutResult.fontSize,
-                    scratch = s
+                    scratch = s,
+                    fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                 )
             } finally {
                 textPaint.typeface = baseTextTf
@@ -1002,7 +1125,8 @@ object MangaTextDrawHelper {
                         baseTypeface = baseStrokeTf,
                         fallbackTypeface = fontFallback?.fallbackTypeface,
                         fontSize = layoutResult.fontSize,
-                        scratch = s
+                        scratch = s,
+                        fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                     )
                 }
                 MangaTextFlowRenderer.renderPreparedGlyphPass(
@@ -1011,7 +1135,8 @@ object MangaTextDrawHelper {
                     baseTypeface = baseTextTf,
                     fallbackTypeface = fontFallback?.fallbackTypeface,
                     fontSize = layoutResult.fontSize,
-                    scratch = s
+                    scratch = s,
+                    fallbackSizeScale = fontFallback?.fallbackSizeScale ?: 1.0f
                 )
             } finally {
                 textPaint.typeface = baseTextTf
@@ -1052,7 +1177,7 @@ object MangaTextDrawHelper {
                 )) / 2f
 
                 if (fontFallback != null) {
-                    forEachFallbackRun(line, textPaint, strokePaint, fontFallback, s) { runText ->
+                    forEachFallbackRun(line, textPaint, strokePaint, fontFallback, s) { runText, _ ->
                         textPaint.getFontMetrics(fontMetrics)
                         val extraGap = computeVerticalExtraCharGap(fontMetrics.descent, textPaint.textSize, layoutResult.letterSpacing)
                         val charStepDescent = fontMetrics.descent + extraGap
@@ -1131,7 +1256,7 @@ object MangaTextDrawHelper {
     ): Float {
         var height = 0f
         if (fontFallback != null) {
-            forEachFallbackRun(line, paint, null, fontFallback, scratch) { runText ->
+            forEachFallbackRun(line, paint, null, fontFallback, scratch) { runText, _ ->
                 paint.getFontMetrics(fontMetrics)
                 val charStepDescent = fontMetrics.descent + computeVerticalExtraCharGap(
                     fontMetrics.descent,

@@ -163,4 +163,95 @@ class FontFallbackTest {
         assertEquals(CustomFontFamily.SYSTEM_DEFAULT, CustomFontFamily.fromStoredName("SYSTEM_DEFAULT"))
         assertEquals(CustomFontFamily.MANGO, CustomFontFamily.fromStoredName("MANGO"))
     }
+
+    @Test
+    fun mangoFallbackSizeScale_matchesOpticalCapHeightRatioAndCompensatesLetterSpacing() {
+        assertEquals(1.45f, FontManager.MANGO_FALLBACK_SIZE_SCALE, 0.001f)
+
+        val mangoCoverage = resolveFontFile(requireNotNull(FontManager.assetPathFor(CustomFontFamily.MANGO)))
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+        val crushCoverage = resolveFontFile(FontManager.MANGO_FALLBACK_ASSET_PATH)
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+
+        val specs = MangaTextDrawHelper.buildFallbackRunPaintSpecs(
+            line = "BOOM123!? ♡",
+            baseFontSize = 40f,
+            baseLetterSpacing = 0.145f,
+            primaryCoverage = mangoCoverage,
+            fallbackCoverage = crushCoverage,
+            fallbackSizeScale = FontManager.MANGO_FALLBACK_SIZE_SCALE
+        )
+
+        assertEquals(4, specs.size)
+        // "BOOM123" -> primary 1.0x
+        assertFalse(specs[0].useFallbackFont)
+        assertEquals(40f, specs[0].effectiveFontSize, 0.001f)
+        assertEquals(0.145f, specs[0].effectiveLetterSpacing, 0.0001f)
+        // "!?" -> fallback 1.45x, letterSpacing divided by 1.45 so pixel tracking stays identical
+        assertTrue(specs[1].useFallbackFont)
+        assertEquals(58f, specs[1].effectiveFontSize, 0.001f)
+        assertEquals(0.10f, specs[1].effectiveLetterSpacing, 0.0005f)
+        // " " -> primary 1.0x
+        assertFalse(specs[2].useFallbackFont)
+        assertEquals(40f, specs[2].effectiveFontSize, 0.001f)
+        // "♡" -> fallback 1.45x
+        assertTrue(specs[3].useFallbackFont)
+        assertEquals(58f, specs[3].effectiveFontSize, 0.001f)
+    }
+
+    @Test
+    fun textFontFallback_helpersGuardInvalidScaleAndKeepZeroSpacingZero() {
+        assertEquals(29f, TextFontFallback.resolveScaledTextSize(20f, 1.45f), 0.001f)
+        assertEquals(20f, TextFontFallback.resolveScaledTextSize(20f, 1.0f), 0.001f)
+        assertEquals(20f, TextFontFallback.resolveScaledTextSize(20f, 0f), 0.001f)
+        assertEquals(20f, TextFontFallback.resolveScaledTextSize(20f, -1f), 0.001f)
+
+        assertEquals(0f, TextFontFallback.resolveCompensatedLetterSpacing(0f, 1.45f), 0.0001f)
+        assertEquals(-0.10f, TextFontFallback.resolveCompensatedLetterSpacing(-0.145f, 1.45f), 0.0005f)
+        assertEquals(0.05f, TextFontFallback.resolveCompensatedLetterSpacing(0.05f, 0f), 0.0001f)
+    }
+
+    @Test
+    fun computeCascadeMetrics_scalesFallbackGlyphMeasurementWhileKeepingPrimaryUnscaled() {
+        val mangoCoverage = resolveFontFile(requireNotNull(FontManager.assetPathFor(CustomFontFamily.MANGO)))
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+        val crushCoverage = resolveFontFile(FontManager.MANGO_FALLBACK_ASSET_PATH)
+            .inputStream()
+            .use { OpenTypeCmapReader.readCoverage(it) }
+        val fallback = TextFontFallback(
+            primaryCoverage = mangoCoverage,
+            fallbackTypeface = android.graphics.Typeface.DEFAULT,
+            fallbackCoverage = crushCoverage,
+            fallbackSizeScale = FontManager.MANGO_FALLBACK_SIZE_SCALE
+        )
+
+        val recordedSizes = mutableListOf<Pair<String, Float>>()
+        val paint = android.graphics.Paint()
+        MangaTextDrawHelper.computeCascadeMetrics(
+            text = "A!♡",
+            textPaint = paint,
+            maxSpanWidth = 200f,
+            lineSpacingMultiplier = 1.18f,
+            letterSpacing = 0f,
+            jitterAmount = 0f,
+            jitterSeed = 0,
+            fontFallback = fallback,
+            baseFontSizeOverride = 30f,
+            fallbackGlyphBoxMeasure = { unit, size ->
+                recordedSizes.add(unit to size)
+                (size * 0.6f) to (size * 0.8f)
+            }
+        )
+
+        assertEquals(3, recordedSizes.size)
+        assertEquals("A", recordedSizes[0].first)
+        assertEquals(30f, recordedSizes[0].second, 0.01f)
+        assertEquals("!", recordedSizes[1].first)
+        assertEquals(43.5f, recordedSizes[1].second, 0.01f)
+        assertEquals("♡", recordedSizes[2].first)
+        assertEquals(43.5f, recordedSizes[2].second, 0.01f)
+    }
 }
