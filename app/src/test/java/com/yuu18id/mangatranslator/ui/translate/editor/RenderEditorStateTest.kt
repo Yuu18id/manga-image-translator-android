@@ -1090,4 +1090,180 @@ class RenderEditorStateTest {
         assertEquals(10, EditableRenderBlock.allocateNextBlockId(existing, minNextId = 10))
         assertEquals(1, EditableRenderBlock.allocateNextBlockId(emptyList(), minNextId = 1))
     }
+
+    @Test
+    fun duplicateForPaste_clonesAllStyleTextAndAngleWithFreshIdAndClearedLines() {
+        val sourceQuad = Quadrilateral.fromBlockBounds(100f, 120f, 260f, 200f)
+            .copy(bubbleBounds = RectF(80f, 100f, 280f, 220f))
+        val source = EditableRenderBlock(
+            id = 3,
+            originalText = "ドン！",
+            translatedText = "KABOOM!",
+            bounds = RectF(100f, 120f, 260f, 200f),
+            customFontSize = 34f,
+            customAlignment = TextAlignment.RIGHT,
+            customFontStyle = CustomFontStyle.BOLD_ITALIC,
+            customFontFamily = CustomFontFamily.MANGO,
+            customImportedFontId = null,
+            customTextColor = Color.YELLOW,
+            customBgColor = Color.RED,
+            isOutlineEnabled = true,
+            customOutlineColor = Color.BLACK,
+            customOutlineWidthRatio = 0.42f,
+            customLineSpacingMultiplier = 1.35f,
+            customLetterSpacing = 0.08f,
+            customHyphenWrap = true,
+            customJitterAmount = 0.50f,
+            customJitterSeed = 777,
+            customFlowMode = TextFlowMode.ARCH,
+            isVertical = false,
+            language = Language.ENG,
+            fgColor = intArrayOf(10, 20, 30),
+            bgColor = intArrayOf(240, 240, 240),
+            lines = listOf(sourceQuad),
+            angle = 22f
+        )
+
+        val pasted = source.duplicateForPaste(newId = 9, boundW = 1000f, boundH = 1400f, pasteStepIndex = 1)
+
+        assertEquals(9, pasted.id)
+        assertEquals("", pasted.originalText)
+        assertEquals("KABOOM!", pasted.translatedText)
+        assertTrue("Pasted block must drop source OCR lines so toTextBlock generates fresh quad", pasted.lines.isEmpty())
+        assertEquals(160f, pasted.bounds.width(), 0.01f)
+        assertEquals(80f, pasted.bounds.height(), 0.01f)
+        assertTrue(pasted.bounds.left > source.bounds.left)
+        assertTrue(pasted.bounds.top > source.bounds.top)
+        assertEquals(34f, pasted.customFontSize)
+        assertEquals(TextAlignment.RIGHT, pasted.customAlignment)
+        assertEquals(CustomFontStyle.BOLD_ITALIC, pasted.customFontStyle)
+        assertEquals(CustomFontFamily.MANGO, pasted.customFontFamily)
+        assertEquals(Color.YELLOW, pasted.customTextColor)
+        assertEquals(Color.RED, pasted.customBgColor)
+        assertEquals(Color.BLACK, pasted.customOutlineColor)
+        assertEquals(0.42f, pasted.customOutlineWidthRatio!!, 0.001f)
+        assertEquals(1.35f, pasted.customLineSpacingMultiplier!!, 0.001f)
+        assertEquals(0.08f, pasted.customLetterSpacing!!, 0.001f)
+        assertEquals(true, pasted.customHyphenWrap)
+        assertEquals(0.50f, pasted.customJitterAmount!!, 0.001f)
+        assertEquals(777, pasted.customJitterSeed)
+        assertEquals(TextFlowMode.ARCH, pasted.customFlowMode)
+        assertEquals(22f, pasted.angle, 0.01f)
+
+        // Deep-copy guard: mutating source arrays must not mutate pasted arrays
+        source.fgColor[0] = 255
+        assertEquals(10, pasted.fgColor[0])
+
+        val domain = pasted.toTextBlock()
+        assertNull(domain.bubbleBounds)
+        assertEquals(22f, domain.angle, 0.01f)
+    }
+
+    @Test
+    fun duplicateForPaste_cascadesOffsetFlipsAtBottomRightEdgeAndClampsToSmallerCrossPageImage() {
+        val cornerBlock = EditableRenderBlock(
+            id = 1,
+            originalText = "",
+            translatedText = "EDGE",
+            bounds = RectF(650f, 880f, 800f, 1000f)
+        )
+        val flipped = cornerBlock.duplicateForPaste(newId = 2, boundW = 800f, boundH = 1000f, pasteStepIndex = 1)
+        assertTrue("Must shift left when pinned to right edge", flipped.bounds.left < cornerBlock.bounds.left)
+        assertTrue("Must shift up when pinned to bottom edge", flipped.bounds.top < cornerBlock.bounds.top)
+        assertTrue(flipped.bounds.left >= 0f && flipped.bounds.right <= 800f)
+        assertTrue(flipped.bounds.top >= 0f && flipped.bounds.bottom <= 1000f)
+
+        // Cross-page paste onto smaller 300x200 image with oversized source box 500x300
+        val hugeSource = EditableRenderBlock(
+            id = 3,
+            originalText = "",
+            translatedText = "HUGE",
+            bounds = RectF(400f, 400f, 900f, 700f)
+        )
+        val clamped = hugeSource.duplicateForPaste(newId = 4, boundW = 300f, boundH = 200f, pasteStepIndex = 1)
+        assertEquals(0f, clamped.bounds.left, 0.01f)
+        assertEquals(0f, clamped.bounds.top, 0.01f)
+        assertEquals(300f, clamped.bounds.right, 0.01f)
+        assertEquals(200f, clamped.bounds.bottom, 0.01f)
+    }
+
+    @Test
+    fun duplicateForPaste_placesAtVisibleViewportCenterWhenSourceIsOffScreenOrForced() {
+        val topSource = EditableRenderBlock(
+            id = 1,
+            originalText = "",
+            translatedText = "SFX",
+            bounds = RectF(100f, 80f, 260f, 160f)
+        )
+        val zoomedLowerViewport = RectF(200f, 2000f, 700f, 2800f)
+        val pasted = topSource.duplicateForPaste(
+            newId = 2,
+            boundW = 800f,
+            boundH = 4000f,
+            pasteStepIndex = 1,
+            visibleViewportRect = zoomedLowerViewport
+        )
+        assertEquals(450f, pasted.center().x, 0.5f)
+        assertEquals(2400f, pasted.center().y, 0.5f)
+        assertEquals(160f, pasted.bounds.width(), 0.01f)
+        assertEquals(80f, pasted.bounds.height(), 0.01f)
+
+        // Same-session visible source uses cascade offset rather than recentering
+        val samePageVisible = RectF(0f, 0f, 800f, 1200f)
+        val cascaded = topSource.duplicateForPaste(
+            newId = 3,
+            boundW = 800f,
+            boundH = 1200f,
+            pasteStepIndex = 1,
+            visibleViewportRect = samePageVisible,
+            forceCenterInViewport = false
+        )
+        assertTrue(cascaded.bounds.left > topSource.bounds.left)
+        assertTrue(cascaded.bounds.top > topSource.bounds.top)
+
+        // Cross-page paste forces centering in target viewport even if source coords overlap it
+        val forcedCenter = topSource.duplicateForPaste(
+            newId = 4,
+            boundW = 800f,
+            boundH = 1200f,
+            pasteStepIndex = 1,
+            visibleViewportRect = samePageVisible,
+            forceCenterInViewport = true
+        )
+        assertEquals(400f, forcedCenter.center().x, 0.5f)
+        assertEquals(600f, forcedCenter.center().y, 0.5f)
+    }
+
+    @Test
+    fun renderEditorClipboard_persistsAcrossSessionsAndTracksCascadeIndex() {
+        RenderEditorClipboard.clear()
+        try {
+            assertNull(RenderEditorClipboard.copiedBlock.value)
+            assertNull(RenderEditorClipboard.takeNextPasteSpec("page1"))
+
+            val src = EditableRenderBlock(
+                id = 1,
+                originalText = "元",
+                translatedText = "HI",
+                bounds = RectF(10f, 20f, 110f, 70f),
+                fgColor = intArrayOf(5, 6, 7)
+            )
+            RenderEditorClipboard.copy(src, sourceSessionKey = "page1")
+            src.fgColor[0] = 99
+            assertEquals("HI", RenderEditorClipboard.copiedBlock.value?.translatedText)
+            assertEquals(5, RenderEditorClipboard.copiedBlock.value?.fgColor?.get(0))
+
+            val p1 = RenderEditorClipboard.takeNextPasteSpec("page1")!!
+            val p2 = RenderEditorClipboard.takeNextPasteSpec("page1")!!
+            assertTrue(p1.isSameSession)
+            assertEquals(1, p1.pasteStepIndex)
+            assertEquals(2, p2.pasteStepIndex)
+
+            val crossPage = RenderEditorClipboard.takeNextPasteSpec("page2")!!
+            assertFalse(crossPage.isSameSession)
+            assertEquals(1, crossPage.pasteStepIndex)
+        } finally {
+            RenderEditorClipboard.clear()
+        }
+    }
 }

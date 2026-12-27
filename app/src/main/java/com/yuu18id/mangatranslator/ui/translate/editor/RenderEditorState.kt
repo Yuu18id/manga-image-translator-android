@@ -390,6 +390,73 @@ data class EditableRenderBlock(
         return copy(translatedText = translatedText.lowercase(locale))
     }
 
+    /**
+     * Deep-clones this text box with a fresh [newId] for copy-paste, dropping source OCR text and
+     * line quads so the copy is fully independent. Places the copy at the visible viewport center
+     * when [forceCenterInViewport] is true or when the source lies outside [visibleViewportRect];
+     * otherwise cascades with an edge-flip so pastes near the bottom-right never stack invisibly.
+     */
+    fun duplicateForPaste(
+        newId: Int,
+        boundW: Float,
+        boundH: Float,
+        pasteStepIndex: Int = 1,
+        visibleViewportRect: RectF? = null,
+        forceCenterInViewport: Boolean = false
+    ): EditableRenderBlock {
+        val safeBoundW = boundW.coerceAtLeast(0f)
+        val safeBoundH = boundH.coerceAtLeast(0f)
+        val w = bounds.width().coerceAtLeast(20f).coerceAtMost(safeBoundW)
+        val h = bounds.height().coerceAtLeast(20f).coerceAtMost(safeBoundH)
+        val maxLeft = (safeBoundW - w).coerceAtLeast(0f)
+        val maxTop = (safeBoundH - h).coerceAtLeast(0f)
+
+        val step = (kotlin.math.min(safeBoundW, safeBoundH) * 0.03f).coerceIn(24f, 48f)
+        val cycleIndex = ((pasteStepIndex.coerceAtLeast(1) - 1) % 6) + 1
+
+        val hasValidViewport = visibleViewportRect != null &&
+            visibleViewportRect.width() > 0f &&
+            visibleViewportRect.height() > 0f
+        val sourceInViewport = hasValidViewport &&
+            bounds.centerX() in visibleViewportRect!!.left..visibleViewportRect.right &&
+            bounds.centerY() in visibleViewportRect.top..visibleViewportRect.bottom
+
+        val finalLeft: Float
+        val finalTop: Float
+        if (hasValidViewport && (forceCenterInViewport || !sourceInViewport)) {
+            val offsetFromCenter = step * (cycleIndex - 1)
+            val anchorCx = visibleViewportRect!!.centerX() + offsetFromCenter
+            val anchorCy = visibleViewportRect.centerY() + offsetFromCenter
+            finalLeft = (anchorCx - w * 0.5f).coerceIn(0f, maxLeft)
+            finalTop = (anchorCy - h * 0.5f).coerceIn(0f, maxTop)
+        } else {
+            val delta = step * cycleIndex
+            val forwardLeft = bounds.left + delta
+            val rawLeft = if (forwardLeft > maxLeft || abs(forwardLeft.coerceIn(0f, maxLeft) - bounds.left) < 4f) {
+                bounds.left - delta
+            } else {
+                forwardLeft
+            }
+            val forwardTop = bounds.top + delta
+            val rawTop = if (forwardTop > maxTop || abs(forwardTop.coerceIn(0f, maxTop) - bounds.top) < 4f) {
+                bounds.top - delta
+            } else {
+                forwardTop
+            }
+            finalLeft = rawLeft.coerceIn(0f, maxLeft)
+            finalTop = rawTop.coerceIn(0f, maxTop)
+        }
+
+        return copy(
+            id = newId,
+            originalText = "",
+            bounds = RectF(finalLeft, finalTop, finalLeft + w, finalTop + h),
+            fgColor = fgColor.copyOf(),
+            bgColor = bgColor.copyOf(),
+            lines = emptyList()
+        )
+    }
+
     fun toTextBlock(): TextBlock {
         val baseCorners = listOf(
             PointF(bounds.left, bounds.top),
