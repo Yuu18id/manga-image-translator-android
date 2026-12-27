@@ -124,6 +124,9 @@ fun RenderEditorDialog(
     var showResetBlocksDialog by remember { mutableStateOf(false) }
     var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     var nextBlockId by remember(initialBlocks) { mutableIntStateOf(initialBlocks.size + 1) }
+    val editorSessionKey = remember(initialBlocks, inpaintedBitmap) { Any() }
+    val visibleImageViewport = remember { android.graphics.RectF() }
+    val copiedClipboardBlock by RenderEditorClipboard.copiedBlock.collectAsState()
     var selectedBlockId by remember { mutableStateOf<Int?>(null) }
     var isAddBoxMode by remember { mutableStateOf(false) }
     var pendingNewBlockId by remember { mutableStateOf<Int?>(null) }
@@ -766,6 +769,7 @@ fun RenderEditorDialog(
                     isAddBoxMode = isAddBoxMode,
                     canEnterInpaintMode = canEnterInpaintMode,
                     hasSelection = selectedBlock != null,
+                    hasCopiedBlock = copiedClipboardBlock != null,
                     onBackClick = { handleBackNavigation() },
                     onToggleShowOriginal = { showOriginalImage = !showOriginalImage },
                     onUndoBlocks = {
@@ -811,6 +815,44 @@ fun RenderEditorDialog(
                         }
                     },
                     onOpenPresets = { showPresetsSheet = true },
+                    onCopySelected = {
+                        val source = selectedBlock ?: return@RenderEditorTopBar
+                        RenderEditorClipboard.copy(source, sourceSessionKey = editorSessionKey)
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val copiedMsg = context.getString(R.string.typeset_block_copied_snackbar)
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(copiedMsg, duration = SnackbarDuration.Short)
+                        }
+                    },
+                    onPasteCopied = {
+                        val spec = RenderEditorClipboard.takeNextPasteSpec(targetSessionKey = editorSessionKey)
+                            ?: return@RenderEditorTopBar
+                        val allocatedId = EditableRenderBlock.allocateNextBlockId(blocks, nextBlockId)
+                        nextBlockId = allocatedId + 1
+                        val boundW = inpaintedBitmap.width.toFloat()
+                        val boundH = inpaintedBitmap.height.toFloat()
+                        val viewportForPlacement = visibleImageViewport.takeIf {
+                            it.width() > 0f && it.height() > 0f
+                        } ?: if (!spec.isSameSession) {
+                            android.graphics.RectF(0f, 0f, boundW, boundH)
+                        } else {
+                            null
+                        }
+                        val pasted = spec.source.duplicateForPaste(
+                            newId = allocatedId,
+                            boundW = boundW,
+                            boundH = boundH,
+                            pasteStepIndex = spec.pasteStepIndex,
+                            visibleViewportRect = viewportForPlacement,
+                            forceCenterInViewport = !spec.isSameSession
+                        )
+                        commitBlockChange(blocks + pasted)
+                        selectedBlockId = pasted.id
+                        pendingNewBlockId = null
+                        isAddBoxMode = false
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
                     onDeleteSelected = {
                         val deletedId = selectedBlockId
                         commitBlockChange(blocks.filter { it.id != deletedId })
@@ -932,6 +974,7 @@ fun RenderEditorDialog(
                     },
                     inpaintTextOverlayMode = inpaintTextOverlayMode,
                     activeLiveEditBlockId = activeTypoAdjustBlockId,
+                    visibleImageViewportOut = visibleImageViewport,
                     modifier = Modifier.fillMaxSize()
                 )
 

@@ -363,6 +363,9 @@
 
     <!-- Typeset Style Actions & Presets -->
     <string name="typeset_tool_presets_short">プリセット</string>
+    <string name="typeset_action_copy">テキストボックスをコピー</string>
+    <string name="typeset_action_paste">テキストボックスを貼り付け</string>
+    <string name="typeset_block_copied_snackbar">テキストボックスをコピーしました</string>
     <string name="typeset_style_actions_desc">スタイル操作</string>
     <string name="typeset_style_action_paint">スタイルをコピー</string>
     <string name="typeset_style_action_apply_page">ページ全体に適用…</string>

@@ -43,6 +43,7 @@ internal fun RenderEditorTopBar(
     isAddBoxMode: Boolean,
     canEnterInpaintMode: Boolean,
     hasSelection: Boolean,
+    hasCopiedBlock: Boolean,
     onBackClick: () -> Unit,
     onToggleShowOriginal: () -> Unit,
     onUndoBlocks: () -> Unit,
@@ -51,6 +52,8 @@ internal fun RenderEditorTopBar(
     onToggleAddBox: () -> Unit,
     onEnterInpaint: () -> Unit,
     onOpenPresets: () -> Unit,
+    onCopySelected: () -> Unit,
+    onPasteCopied: () -> Unit,
     onDeleteSelected: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -140,10 +143,13 @@ internal fun RenderEditorTopBar(
                 isAddBoxMode = isAddBoxMode,
                 canEnterInpaintMode = canEnterInpaintMode,
                 hasSelection = hasSelection,
+                hasCopiedBlock = hasCopiedBlock,
                 enabled = !isApplyingInpaint,
                 onToggleAddBox = onToggleAddBox,
                 onEnterInpaint = onEnterInpaint,
                 onOpenPresets = onOpenPresets,
+                onCopySelected = onCopySelected,
+                onPasteCopied = onPasteCopied,
                 onDeleteSelected = onDeleteSelected
             )
         }

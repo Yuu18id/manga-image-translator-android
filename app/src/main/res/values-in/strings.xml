@@ -368,6 +368,9 @@
 
     <!-- Typeset Style Actions & Presets -->
     <string name="typeset_tool_presets_short">Preset</string>
+    <string name="typeset_action_copy">Salin kotak teks</string>
+    <string name="typeset_action_paste">Tempel kotak teks</string>
+    <string name="typeset_block_copied_snackbar">Kotak teks disalin</string>
     <string name="typeset_style_actions_desc">Aksi gaya</string>
     <string name="typeset_style_action_paint">Salin gaya (kuas)</string>
     <string name="typeset_style_action_apply_page">Terapkan ke halaman…</string>

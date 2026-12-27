@@ -362,6 +362,9 @@
 
     <!-- Typeset Style Paint, Apply & Presets -->
     <string name="typeset_tool_presets_short">預設集</string>
+    <string name="typeset_action_copy">複製文字框</string>
+    <string name="typeset_action_paste">貼上文字框</string>
+    <string name="typeset_block_copied_snackbar">已複製文字框</string>
     <string name="typeset_style_actions_desc">樣式操作</string>
     <string name="typeset_style_action_paint">樣式複製筆</string>
     <string name="typeset_style_action_apply_page">套用至整頁…</string>

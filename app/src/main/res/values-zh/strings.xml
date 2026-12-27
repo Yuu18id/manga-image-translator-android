@@ -363,6 +363,9 @@
 
     <!-- Typeset Style Actions & Presets -->
     <string name="typeset_tool_presets_short">预设</string>
+    <string name="typeset_action_copy">复制文本框</string>
+    <string name="typeset_action_paste">粘贴文本框</string>
+    <string name="typeset_block_copied_snackbar">已复制文本框</string>
     <string name="typeset_style_actions_desc">样式操作</string>
     <string name="typeset_style_action_paint">格式刷</string>
     <string name="typeset_style_action_apply_page">应用到本页…</string>

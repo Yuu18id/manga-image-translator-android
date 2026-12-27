@@ -69,7 +69,8 @@ fun RenderEditorCanvas(
     isPaintStyleMode: Boolean = false,
     paintSourceBlockId: Int? = null,
     lastPaintedBlockId: Int? = null,
-    lastPaintedEventToken: Int = 0
+    lastPaintedEventToken: Int = 0,
+    visibleImageViewportOut: RectF? = null
 ) {
     val context = LocalContext.current
     val viewConfiguration = LocalViewConfiguration.current
@@ -179,6 +180,24 @@ fun RenderEditorCanvas(
                 baseScale * scale >= 4.0f
             }
         }
+    }
+
+    fun updateVisibleImageViewport(s: Float, off: Offset, canvasW: Float, canvasH: Float) {
+        val out = visibleImageViewportOut ?: return
+        if (canvasW <= 0f || canvasH <= 0f || imageWidth <= 0f || imageHeight <= 0f) return
+        val baseScale = min(canvasW / imageWidth, canvasH / imageHeight)
+        val fitWidth = imageWidth * baseScale
+        val fitHeight = imageHeight * baseScale
+        val displayScale = baseScale * s
+        if (displayScale <= 0f) return
+        val centerX = canvasW / 2f + off.x
+        val centerY = canvasH / 2f + off.y
+        val imgLeft = centerX - (fitWidth * s) / 2f
+        val imgTop = centerY - (fitHeight * s) / 2f
+        out.left = ((0f - imgLeft) / displayScale).coerceIn(0f, imageWidth)
+        out.top = ((0f - imgTop) / displayScale).coerceIn(0f, imageHeight)
+        out.right = ((canvasW - imgLeft) / displayScale).coerceIn(out.left, imageWidth)
+        out.bottom = ((canvasH - imgTop) / displayScale).coerceIn(out.top, imageHeight)
     }
 
     fun refreshSettledHighZoom(
@@ -769,6 +788,7 @@ fun RenderEditorCanvas(
                     scaleY = scale
                     translationX = offset.x
                     translationY = offset.y
+                    updateVisibleImageViewport(scale, offset, size.width, size.height)
                 }
         ) {
             val canvasW = size.width

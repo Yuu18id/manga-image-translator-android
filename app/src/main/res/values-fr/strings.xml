@@ -390,6 +390,9 @@
 
     <!-- Typeset Style Paint, Apply & Presets -->
     <string name="typeset_tool_presets_short">Prérégl.</string>
+    <string name="typeset_action_copy">Copier la zone de texte</string>
+    <string name="typeset_action_paste">Coller la zone de texte</string>
+    <string name="typeset_block_copied_snackbar">Zone de texte copiée</string>
     <string name="typeset_style_actions_desc">Actions de style</string>
     <string name="typeset_style_action_paint">Copier le style</string>
     <string name="typeset_style_action_apply_page">Appliquer à la page…</string>

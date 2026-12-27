@@ -390,6 +390,9 @@
 
     <!-- Typeset Style Paint, Apply & Presets -->
     <string name="typeset_tool_presets_short">Estilos</string>
+    <string name="typeset_action_copy">Copiar cuadro de texto</string>
+    <string name="typeset_action_paste">Pegar cuadro de texto</string>
+    <string name="typeset_block_copied_snackbar">Cuadro de texto copiado</string>
     <string name="typeset_style_actions_desc">Acciones de estilo</string>
     <string name="typeset_style_action_paint">Copiar estilo</string>
     <string name="typeset_style_action_apply_page">Aplicar a la página…</string>

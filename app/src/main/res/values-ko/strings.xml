@@ -362,6 +362,9 @@
 
     <!-- Typeset Style Paint, Apply & Presets -->
     <string name="typeset_tool_presets_short">프리셋</string>
+    <string name="typeset_action_copy">텍스트 상자 복사</string>
+    <string name="typeset_action_paste">텍스트 상자 붙여넣기</string>
+    <string name="typeset_block_copied_snackbar">텍스트 상자를 복사했습니다</string>
     <string name="typeset_style_actions_desc">스타일 작업</string>
     <string name="typeset_style_action_paint">스타일 칠하기</string>
     <string name="typeset_style_action_apply_page">페이지에 적용…</string>
