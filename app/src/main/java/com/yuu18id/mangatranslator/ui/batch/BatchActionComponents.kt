@@ -1,28 +1,45 @@
 package com.yuu18id.mangatranslator.ui.batch
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
 import com.yuu18id.mangatranslator.ui.theme.resolveCenteredHorizontalPaddingDp
 import kotlin.math.roundToInt
 
@@ -88,53 +105,228 @@ internal fun BatchAlbumNameCard(
 }
 
 @Composable
-fun BatchProgressBanner(
+internal fun BatchPinnedProgressHeader(
     isProcessing: Boolean,
+    isAllCompleted: Boolean,
     total: Int,
     completed: Int,
     failed: Int,
-    progress: Float
+    activePageNumber: Int?,
+    progress: Float,
+    filterCounts: BatchFilterCounts,
+    selectedFilter: BatchPageFilter,
+    horizontalPadding: Dp,
+    onSelectFilter: (BatchPageFilter) -> Unit,
+    onJumpToActive: (() -> Unit)?
 ) {
-    Card(
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clampedProgress,
+        label = "batch_overall_progress"
+    )
+
+    val containerColor = when {
+        isProcessing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        failed > 0 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        isAllCompleted -> StatusSuccessGreen.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    }
+
+    val indicatorColor = when {
+        isProcessing -> MaterialTheme.colorScheme.primary
+        failed > 0 -> MaterialTheme.colorScheme.error
+        isAllCompleted -> StatusSuccessGreen
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val statusTitle = when {
+        isProcessing && activePageNumber != null ->
+            stringResource(R.string.batch_progress_active_page, activePageNumber)
+        isProcessing -> stringResource(R.string.batch_status_in_progress)
+        failed > 0 -> stringResource(R.string.batch_status_error)
+        isAllCompleted -> stringResource(R.string.batch_status_all_done)
+        else -> stringResource(R.string.batch_progress_partial)
+    }
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isProcessing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-        )
+        color = containerColor,
+        tonalElevation = 2.dp
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                when {
+                    isProcessing -> CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    failed > 0 -> Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    isAllCompleted -> Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = StatusSuccessGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 Text(
-                    text = when {
-                        isProcessing -> stringResource(R.string.batch_status_in_progress)
-                        failed > 0 -> stringResource(R.string.batch_status_error)
-                        completed >= total && total > 0 -> stringResource(R.string.batch_status_all_done)
-                        else -> stringResource(R.string.batch_status_queued)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = statusTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
+                    modifier = Modifier.weight(1f)
                 )
+
                 Text(
-                    text = "$completed / $total",
+                    text = "$completed/$total",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+
+                if (onJumpToActive != null) {
+                    Surface(
+                        onClick = onJumpToActive,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MyLocation,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.batch_jump_to_active),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            AnimatedVisibility(
+                visible = filterCounts.showFilterBar,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalPadding)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BatchStatusFilterPill(
+                        label = stringResource(R.string.batch_filter_all, filterCounts.all),
+                        selected = selectedFilter == BatchPageFilter.ALL,
+                        onClick = { onSelectFilter(BatchPageFilter.ALL) }
+                    )
+                    if (filterCounts.done > 0) {
+                        BatchStatusFilterPill(
+                            label = stringResource(R.string.batch_filter_done, filterCounts.done),
+                            selected = selectedFilter == BatchPageFilter.DONE,
+                            accentColor = StatusSuccessGreen,
+                            onClick = { onSelectFilter(BatchPageFilter.DONE) }
+                        )
+                    }
+                    if (filterCounts.failed > 0) {
+                        BatchStatusFilterPill(
+                            label = stringResource(R.string.batch_filter_failed, filterCounts.failed),
+                            selected = selectedFilter == BatchPageFilter.FAILED,
+                            accentColor = MaterialTheme.colorScheme.error,
+                            onClick = { onSelectFilter(BatchPageFilter.FAILED) }
+                        )
+                    }
+                    if (filterCounts.queued > 0) {
+                        BatchStatusFilterPill(
+                            label = stringResource(R.string.batch_filter_queued, filterCounts.queued),
+                            selected = selectedFilter == BatchPageFilter.QUEUED,
+                            onClick = { onSelectFilter(BatchPageFilter.QUEUED) }
+                        )
+                    }
+                }
+            }
+
             LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth()
+                progress = { animatedProgress },
+                color = indicatorColor,
+                trackColor = indicatorColor.copy(alpha = 0.18f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun BatchStatusFilterPill(
+    label: String,
+    selected: Boolean,
+    accentColor: Color? = null,
+    onClick: () -> Unit
+) {
+    val activeBg = accentColor ?: MaterialTheme.colorScheme.primary
+    val activeContent = if (accentColor != null) Color.White else MaterialTheme.colorScheme.onPrimary
+    val containerColor = if (selected) {
+        activeBg
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    }
+    val contentColor = when {
+        selected -> activeContent
+        accentColor != null -> accentColor
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderColor = when {
+        selected -> activeBg
+        accentColor != null -> accentColor.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
     }
 }
 

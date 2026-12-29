@@ -350,6 +350,17 @@
     <string name="batch_status_in_progress">Menerjemahkan Chapter…</string>
     <string name="batch_status_error">Selesai dengan Beberapa Error</string>
     <string name="batch_status_all_done">Terjemahan Chapter Selesai!</string>
+    <plurals name="batch_page_count">
+        <item quantity="other">%1$d halaman</item>
+    </plurals>
+    <string name="batch_progress_active_page">Menerjemahkan #%1$d</string>
+    <string name="batch_progress_partial">Sebagian selesai</string>
+    <string name="batch_jump_to_active">Ke aktif</string>
+    <string name="batch_filter_all">Semua (%1$d)</string>
+    <string name="batch_filter_done">Selesai (%1$d)</string>
+    <string name="batch_filter_failed">Gagal (%1$d)</string>
+    <string name="batch_filter_queued">Antre (%1$d)</string>
+    <string name="batch_review_on_short">Review</string>
     <string name="album_name_label">Nama Chapter</string>
     <string name="album_rename_edit">Ubah Nama Chapter</string>
     <string name="album_rename_hint">Masukkan nama chapter (contoh: Chapter 1)</string>

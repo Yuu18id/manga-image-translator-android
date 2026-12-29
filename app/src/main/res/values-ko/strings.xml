@@ -344,6 +344,17 @@
     <string name="batch_status_in_progress">챕터 번역 중…</string>
     <string name="batch_status_error">일부 오류와 함께 완료됨</string>
     <string name="batch_status_all_done">챕터 번역이 완료되었습니다!</string>
+    <plurals name="batch_page_count">
+        <item quantity="other">%1$d페이지</item>
+    </plurals>
+    <string name="batch_progress_active_page">#%1$d 번역 중</string>
+    <string name="batch_progress_partial">일부 완료됨</string>
+    <string name="batch_jump_to_active">이동</string>
+    <string name="batch_filter_all">전체 (%1$d)</string>
+    <string name="batch_filter_done">완료 (%1$d)</string>
+    <string name="batch_filter_failed">실패 (%1$d)</string>
+    <string name="batch_filter_queued">대기 (%1$d)</string>
+    <string name="batch_review_on_short">검토</string>
     <string name="album_name_label">챕터 이름</string>
     <string name="album_rename_edit">챕터 이름 수정</string>
     <string name="album_rename_hint">챕터 이름 입력 (예: 1화)</string>

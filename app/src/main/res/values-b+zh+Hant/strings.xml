@@ -344,6 +344,17 @@
     <string name="batch_status_in_progress">正在翻譯章節…</string>
     <string name="batch_status_error">批次完成，但發生部分錯誤</string>
     <string name="batch_status_all_done">章節翻譯完成！</string>
+    <plurals name="batch_page_count">
+        <item quantity="other">%1$d 頁</item>
+    </plurals>
+    <string name="batch_progress_active_page">正在翻譯 #%1$d</string>
+    <string name="batch_progress_partial">部分完成</string>
+    <string name="batch_jump_to_active">定位</string>
+    <string name="batch_filter_all">全部 (%1$d)</string>
+    <string name="batch_filter_done">已完成 (%1$d)</string>
+    <string name="batch_filter_failed">失敗 (%1$d)</string>
+    <string name="batch_filter_queued">佇列 (%1$d)</string>
+    <string name="batch_review_on_short">審閱</string>
     <string name="album_name_label">章節名稱</string>
     <string name="album_rename_edit">編輯章節名稱</string>
     <string name="album_rename_hint">輸入章節名稱 (例如：第 1 話)</string>

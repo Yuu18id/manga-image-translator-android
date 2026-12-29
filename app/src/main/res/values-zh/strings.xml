@@ -345,6 +345,17 @@
     <string name="batch_status_in_progress">正在翻译章节…</string>
     <string name="batch_status_error">批量翻译完成（存在错误）</string>
     <string name="batch_status_all_done">章节翻译完成！</string>
+    <plurals name="batch_page_count">
+        <item quantity="other">%1$d 页</item>
+    </plurals>
+    <string name="batch_progress_active_page">正在翻译 #%1$d</string>
+    <string name="batch_progress_partial">部分完成</string>
+    <string name="batch_jump_to_active">定位</string>
+    <string name="batch_filter_all">全部 (%1$d)</string>
+    <string name="batch_filter_done">已完成 (%1$d)</string>
+    <string name="batch_filter_failed">失败 (%1$d)</string>
+    <string name="batch_filter_queued">队列 (%1$d)</string>
+    <string name="batch_review_on_short">审阅</string>
     <string name="album_name_label">相册名称</string>
     <string name="album_rename_edit">修改相册名称</string>
     <string name="album_rename_hint">输入章节或相册名称（例如：第1话）</string>

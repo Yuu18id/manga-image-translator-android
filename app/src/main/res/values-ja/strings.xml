@@ -345,6 +345,17 @@
     <string name="batch_status_in_progress">チャプターを翻訳中…</string>
     <string name="batch_status_error">エラーで完了しました</string>
     <string name="batch_status_all_done">チャプター翻訳完了!</string>
+    <plurals name="batch_page_count">
+        <item quantity="other">%1$d ページ</item>
+    </plurals>
+    <string name="batch_progress_active_page">#%1$d を翻訳中</string>
+    <string name="batch_progress_partial">一部完了</string>
+    <string name="batch_jump_to_active">移動</string>
+    <string name="batch_filter_all">すべて (%1$d)</string>
+    <string name="batch_filter_done">完了 (%1$d)</string>
+    <string name="batch_filter_failed">失敗 (%1$d)</string>
+    <string name="batch_filter_queued">待機 (%1$d)</string>
+    <string name="batch_review_on_short">確認</string>
     <string name="album_name_label">アルバム名</string>
     <string name="album_rename_edit">アルバム名を変更</string>
     <string name="album_rename_hint">チャプターまたはアルバム名を入力（例：第1話）</string>

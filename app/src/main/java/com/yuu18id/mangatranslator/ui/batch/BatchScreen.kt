@@ -11,7 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -112,7 +113,47 @@ fun BatchScreen(
     var showRenameAlbumDialog by remember { mutableStateOf(false) }
     var albumNameInput by remember { mutableStateOf("") }
     var showSourcePickerSheet by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf(BatchPageFilter.ALL) }
+    var pendingJumpPageId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val filterCounts = remember(uiState.pages) { computeBatchFilterCounts(uiState.pages) }
+    val effectiveFilter = resolveEffectiveBatchFilter(selectedFilter, filterCounts)
+    LaunchedEffect(effectiveFilter) {
+        if (selectedFilter != effectiveFilter) {
+            selectedFilter = effectiveFilter
+        }
+    }
+    val filteredPages = remember(uiState.pages, effectiveFilter) {
+        filterBatchPages(uiState.pages, effectiveFilter)
+    }
+
+    val showPinnedProgress = uiState.isProcessing || uiState.completedCount > 0 || uiState.failedCount > 0
+    val showLanguageBar = !uiState.isProcessing && !uiState.isAllCompleted
+    val showAlbumCard = !uiState.isProcessing
+    val headerItemCount = (if (showLanguageBar) 1 else 0) + (if (showAlbumCard) 1 else 0)
+    val activePageIndex = uiState.currentProcessingIndex.takeIf {
+        uiState.isProcessing && it in uiState.pages.indices
+    }
+    val activePageId = activePageIndex?.let { uiState.pages[it].id }
+
+    LaunchedEffect(pendingJumpPageId, filteredPages, headerItemCount, uiState.pages) {
+        val targetId = pendingJumpPageId ?: return@LaunchedEffect
+        if (uiState.pages.none { it.id == targetId }) {
+            pendingJumpPageId = null
+            return@LaunchedEffect
+        }
+        val targetListIndex = resolveBatchLazyListTargetIndex(
+            filteredPages = filteredPages,
+            targetPageId = targetId,
+            headerItemCount = headerItemCount
+        )
+        if (targetListIndex != null) {
+            listState.animateScrollToItem(targetListIndex)
+            pendingJumpPageId = null
+        }
+    }
 
     LaunchedEffect(uiState.folderNotice) {
         val notice = uiState.folderNotice ?: return@LaunchedEffect
@@ -204,11 +245,46 @@ fun BatchScreen(
             topBar = {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = stringResource(R.string.batch_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.batch_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (uiState.pages.isNotEmpty()) {
+                                val topBarSubtitle = if (uiState.isProcessing) {
+                                    buildString {
+                                        append(uiState.targetLang.displayName)
+                                        append(" • ")
+                                        append(uiState.translatorType.displayName)
+                                        if (uiState.isReviewModeEnabled) {
+                                            append(" • ")
+                                            append(stringResource(R.string.batch_review_on_short))
+                                        }
+                                    }
+                                } else {
+                                    val countLabel = pluralStringResource(
+                                        R.plurals.batch_page_count,
+                                        uiState.pages.size,
+                                        uiState.pages.size
+                                    )
+                                    if (uiState.currentBatchName.isNotBlank()) {
+                                        "$countLabel • ${uiState.currentBatchName}"
+                                    } else {
+                                        countLabel
+                                    }
+                                }
+                                Text(
+                                    text = topBarSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = handleNavigateBack) {
@@ -217,6 +293,22 @@ fun BatchScreen(
                     },
                     actions = {
                         if (uiState.pages.isNotEmpty() && !uiState.isProcessing && !uiState.isAllCompleted) {
+                            IconButton(
+                                onClick = openUploadSourceChooser,
+                                enabled = !uiState.isScanningFolder
+                            ) {
+                                if (uiState.isScanningFolder) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.AddPhotoAlternate,
+                                        contentDescription = stringResource(R.string.batch_add_pages)
+                                    )
+                                }
+                            }
                             IconButton(onClick = viewModel::sortByFileName) {
                                 Icon(Icons.Default.SortByAlpha, contentDescription = stringResource(R.string.batch_sort_filename))
                             }
@@ -241,24 +333,6 @@ fun BatchScreen(
                         onReadChapter = { openReader(0) },
                         onNewBatch = viewModel::clearAll
                     )
-                }
-            },
-            floatingActionButton = {
-                if (!uiState.isProcessing && uiState.pages.isNotEmpty() && !uiState.isAllCompleted) {
-                    FloatingActionButton(
-                        onClick = openUploadSourceChooser,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-                        )
-                    ) {
-                        if (uiState.isScanningFolder) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                        } else {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.batch_add_pages))
-                        }
-                    }
                 }
             }
         ) { paddingValues ->
@@ -336,8 +410,9 @@ fun BatchScreen(
                     }
                 }
 
-                // Keep setup/progress header scrollable inside LazyColumn so short landscape or
-                // split-screen windows never starve the page list.
+                // Pin compact progress + status filters above LazyColumn so progress stays visible
+                // while scrolling long batches, while keeping taller setup controls scrollable and
+                // collapsing them automatically during active processing.
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
@@ -349,93 +424,110 @@ fun BatchScreen(
                         minEdgePaddingDp = 16
                     ).dp
 
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(
-                            start = horizontalPad,
-                            end = horizontalPad,
-                            top = 4.dp,
-                            bottom = if (uiState.isAllCompleted) 16.dp else 80.dp
-                        ),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                    if (!uiState.isAllCompleted) {
-                        item(key = "batch_language_engine_bar") {
-                            Column {
-                                LanguageEngineSelectorBar(
-                                    targetLang = uiState.targetLang,
-                                    translatorType = uiState.translatorType,
-                                    isTranslating = uiState.isProcessing,
-                                    isReviewModeEnabled = uiState.isReviewModeEnabled,
-                                    showReviewToggle = true,
-                                    onTargetLangChanged = viewModel::setTargetLang,
-                                    onTranslatorTypeChanged = viewModel::setTranslatorType,
-                                    onToggleReviewMode = viewModel::toggleReviewMode
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                            }
-                        }
-                    }
-
-                    if (uiState.isScanningFolder) {
-                        item(key = "batch_folder_scanning") {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (uiState.isScanningFolder) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
-                    }
 
-                    item(key = "batch_album_name_card") {
-                        BatchAlbumNameCard(
-                            albumName = uiState.currentBatchName,
-                            canEdit = !uiState.isProcessing,
-                            onEditAlbumName = {
-                                albumNameInput = uiState.currentBatchName
-                                showRenameAlbumDialog = true
+                        if (showPinnedProgress) {
+                            BatchPinnedProgressHeader(
+                                isProcessing = uiState.isProcessing,
+                                isAllCompleted = uiState.isAllCompleted,
+                                total = uiState.pages.size,
+                                completed = uiState.completedCount,
+                                failed = uiState.failedCount,
+                                activePageNumber = activePageIndex?.plus(1),
+                                progress = uiState.overallProgress,
+                                filterCounts = filterCounts,
+                                selectedFilter = effectiveFilter,
+                                horizontalPadding = horizontalPad,
+                                onSelectFilter = { selectedFilter = it },
+                                onJumpToActive = activePageId?.let { targetId ->
+                                    {
+                                        if (filteredPages.none { it.item.id == targetId }) {
+                                            selectedFilter = BatchPageFilter.ALL
+                                        }
+                                        pendingJumpPageId = targetId
+                                    }
+                                }
+                            )
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(
+                                start = horizontalPad,
+                                end = horizontalPad,
+                                top = if (showPinnedProgress) 8.dp else 4.dp,
+                                bottom = 16.dp
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            if (showLanguageBar) {
+                                item(key = "batch_language_engine_bar") {
+                                    Column {
+                                        LanguageEngineSelectorBar(
+                                            targetLang = uiState.targetLang,
+                                            translatorType = uiState.translatorType,
+                                            isTranslating = uiState.isProcessing,
+                                            isReviewModeEnabled = uiState.isReviewModeEnabled,
+                                            showReviewToggle = true,
+                                            onTargetLangChanged = viewModel::setTargetLang,
+                                            onTranslatorTypeChanged = viewModel::setTranslatorType,
+                                            onToggleReviewMode = viewModel::toggleReviewMode
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+                                }
                             }
-                        )
-                    }
 
-                    if (uiState.isProcessing || uiState.completedCount > 0 || uiState.failedCount > 0) {
-                        item(key = "batch_progress_banner") {
-                            Column {
-                                BatchProgressBanner(
-                                    isProcessing = uiState.isProcessing,
-                                    total = uiState.pages.size,
-                                    completed = uiState.completedCount,
-                                    failed = uiState.failedCount,
-                                    progress = uiState.overallProgress
+                            if (showAlbumCard) {
+                                item(key = "batch_album_name_card") {
+                                    BatchAlbumNameCard(
+                                        albumName = uiState.currentBatchName,
+                                        canEdit = !uiState.isProcessing,
+                                        onEditAlbumName = {
+                                            albumNameInput = uiState.currentBatchName
+                                            showRenameAlbumDialog = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            items(
+                                items = filteredPages,
+                                key = { entry -> entry.item.id },
+                                contentType = { "batch_page_card" }
+                            ) { entry ->
+                                val index = entry.originalIndex
+                                val item = entry.item
+                                val completedIdx = if (item.status == BatchPageStatus.COMPLETED && item.historyId != null) {
+                                    completedHistoryIndexById[item.historyId] ?: -1
+                                } else {
+                                    -1
+                                }
+                                BatchPageCard(
+                                    item = item,
+                                    index = index,
+                                    totalCount = uiState.pages.size,
+                                    isProcessingActive = uiState.isProcessing,
+                                    showRemoveButton = !uiState.isAllCompleted,
+                                    allowReorder = effectiveFilter == BatchPageFilter.ALL,
+                                    onOpenPage = if (completedIdx >= 0 && !uiState.isProcessing) {
+                                        { openReader(completedIdx) }
+                                    } else null,
+                                    onMoveUp = { viewModel.movePageUp(index) },
+                                    onMoveDown = { viewModel.movePageDown(index) },
+                                    onDelete = { viewModel.removePage(item.id) },
+                                    onEditTypeset = { viewModel.openRenderEditor(index) },
+                                    onRetry = { viewModel.startBatchTranslation(index) }
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                             }
                         }
                     }
-
-                    itemsIndexed(
-                        items = uiState.pages,
-                        key = { _, item -> item.id },
-                        contentType = { _, _ -> "batch_page_card" }
-                    ) { index, item ->
-                        val completedIdx = if (item.status == BatchPageStatus.COMPLETED && item.historyId != null) {
-                            completedHistoryIndexById[item.historyId] ?: -1
-                        } else {
-                            -1
-                        }
-                        BatchPageCard(
-                            item = item,
-                            index = index,
-                            totalCount = uiState.pages.size,
-                            isProcessingActive = uiState.isProcessing,
-                            showRemoveButton = !uiState.isAllCompleted,
-                            onOpenPage = if (completedIdx >= 0 && !uiState.isProcessing) {
-                                { openReader(completedIdx) }
-                            } else null,
-                            onMoveUp = { viewModel.movePageUp(index) },
-                            onMoveDown = { viewModel.movePageDown(index) },
-                            onDelete = { viewModel.removePage(item.id) },
-                            onEditTypeset = { viewModel.openRenderEditor(index) },
-                            onRetry = { viewModel.startBatchTranslation(index) }
-                        )
-                    }
-                }
                 }
             }
         }

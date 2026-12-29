@@ -370,6 +370,19 @@
     <string name="batch_status_in_progress">Traduciendo capítulo…</string>
     <string name="batch_status_error">Lote completado con errores</string>
     <string name="batch_status_all_done">¡Traducción del capítulo completada!</string>
+    <plurals name="batch_page_count">
+        <item quantity="one">%1$d página</item>
+        <item quantity="many">%1$d de páginas</item>
+        <item quantity="other">%1$d páginas</item>
+    </plurals>
+    <string name="batch_progress_active_page">Traduciendo #%1$d</string>
+    <string name="batch_progress_partial">Traducido parcialmente</string>
+    <string name="batch_jump_to_active">Ir</string>
+    <string name="batch_filter_all">Todas (%1$d)</string>
+    <string name="batch_filter_done">Listas (%1$d)</string>
+    <string name="batch_filter_failed">Error (%1$d)</string>
+    <string name="batch_filter_queued">En cola (%1$d)</string>
+    <string name="batch_review_on_short">Revisión</string>
     <string name="album_name_label">Nombre del capítulo</string>
     <string name="album_rename_edit">Editar nombre del capítulo</string>
     <string name="album_rename_hint">Ingresa el nombre (p. ej., Capítulo 1)</string>

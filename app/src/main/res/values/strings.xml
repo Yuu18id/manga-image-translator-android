@@ -363,6 +363,18 @@
     <string name="batch_status_in_progress">Translating Chapter…</string>
     <string name="batch_status_error">Batch Completed with Errors</string>
     <string name="batch_status_all_done">Chapter Translation Completed!</string>
+    <plurals name="batch_page_count">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="batch_progress_active_page">Translating #%1$d</string>
+    <string name="batch_progress_partial">Partially translated</string>
+    <string name="batch_jump_to_active">Jump</string>
+    <string name="batch_filter_all">All (%1$d)</string>
+    <string name="batch_filter_done">Done (%1$d)</string>
+    <string name="batch_filter_failed">Failed (%1$d)</string>
+    <string name="batch_filter_queued">Queued (%1$d)</string>
+    <string name="batch_review_on_short">Review</string>
     <string name="album_name_label">Chapter Name</string>
     <string name="album_rename_edit">Edit Chapter Name</string>
     <string name="album_rename_hint">Enter chapter name (e.g. Chapter 1)</string>
