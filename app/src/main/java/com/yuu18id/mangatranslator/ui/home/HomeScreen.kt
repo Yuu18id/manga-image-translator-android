@@ -29,8 +29,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Language
-import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
-import com.yuu18id.mangatranslator.domain.model.ProviderReadinessState
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.ui.gallery.HistoryCardShape
@@ -39,10 +37,6 @@ import com.yuu18id.mangatranslator.ui.gallery.HistoryCoverArtwork
 import com.yuu18id.mangatranslator.ui.gallery.historyCardBorderStroke
 import com.yuu18id.mangatranslator.ui.gallery.historyCardColors
 import com.yuu18id.mangatranslator.ui.gallery.rememberHistoryCardDisplayText
-import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
-import com.yuu18id.mangatranslator.ui.theme.StatusWarningAmber
-import com.yuu18id.mangatranslator.ui.theme.statusWarningContainerColor
-import com.yuu18id.mangatranslator.ui.translate.EngineSelectionSheet
 import com.yuu18id.mangatranslator.ui.translate.LanguageSelectionSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,8 +51,6 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
-    var showTargetLangSheet by remember { mutableStateOf(false) }
-    var showEngineSheet by remember { mutableStateOf(false) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -76,36 +68,6 @@ fun HomeScreen(
                 }
             },
             onSkip = viewModel::dismissOnboarding
-        )
-    }
-
-    if (showTargetLangSheet) {
-        LanguageSelectionSheet(
-            title = stringResource(R.string.translate_select_target),
-            languages = Language.entries,
-            selectedLanguage = uiState.targetLang,
-            onSelect = {
-                viewModel.updateTargetLanguage(it)
-                showTargetLangSheet = false
-            },
-            onDismiss = { showTargetLangSheet = false }
-        )
-    }
-
-    if (showEngineSheet) {
-        EngineSelectionSheet(
-            selectedEngine = uiState.translatorType,
-            engines = TranslatorType.supportedEntries,
-            providerStatuses = uiState.providerStatuses,
-            onSelect = {
-                viewModel.updateTranslator(it)
-                showEngineSheet = false
-            },
-            onConfigureApiKey = { provider ->
-                showEngineSheet = false
-                onNavigateToSettings(provider)
-            },
-            onDismiss = { showEngineSheet = false }
         )
     }
 
@@ -148,23 +110,7 @@ fun HomeScreen(
                     .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // 1. Active Engine & Target Language Quick Strip
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    HomeActiveSetupStrip(
-                        targetLang = uiState.targetLang,
-                        translatorType = uiState.translatorType,
-                        statusInfo = uiState.providerStatuses[uiState.translatorType],
-                        onSelectLanguage = { showTargetLangSheet = true },
-                        onSelectEngine = { showEngineSheet = true },
-                        onConfigureKey = { onNavigateToSettings(uiState.translatorType) }
-                    )
-                }
-
-                // 2. Hero Action Cards (Single Page & Batch Chapter)
+                // 1. Hero Action Cards (Single Page & Batch Chapter)
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -488,210 +434,6 @@ fun HomeScreen(
                                 )
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeActiveSetupStrip(
-    targetLang: Language,
-    translatorType: TranslatorType,
-    statusInfo: ProviderReadinessInfo?,
-    onSelectLanguage: () -> Unit,
-    onSelectEngine: () -> Unit,
-    onConfigureKey: () -> Unit
-) {
-    val state = statusInfo?.state ?: when {
-        translatorType == TranslatorType.NONE -> ProviderReadinessState.CLEAN_ONLY
-        !translatorType.requiresApiKey -> ProviderReadinessState.FREE
-        else -> ProviderReadinessState.NEEDS_KEY
-    }
-    val dotColor = when (state) {
-        ProviderReadinessState.FREE,
-        ProviderReadinessState.VERIFIED -> StatusSuccessGreen
-        ProviderReadinessState.SAVED_UNVERIFIED,
-        ProviderReadinessState.NEEDS_KEY -> StatusWarningAmber
-        ProviderReadinessState.INVALID -> MaterialTheme.colorScheme.error
-        ProviderReadinessState.CLEAN_ONLY -> MaterialTheme.colorScheme.tertiary
-    }
-    val needsSetup = state == ProviderReadinessState.NEEDS_KEY || state == ProviderReadinessState.INVALID
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val stackPills = maxWidth < 280.dp
-
-                val langPill: @Composable (Modifier) -> Unit = { pillModifier ->
-                    Surface(
-                        onClick = onSelectLanguage,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                        modifier = pillModifier
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.translate_target_lang),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = targetLang.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                val enginePill: @Composable (Modifier) -> Unit = { pillModifier ->
-                    Surface(
-                        onClick = onSelectEngine,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            1.dp,
-                            if (needsSetup) StatusWarningAmber.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                        ),
-                        modifier = pillModifier
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.translate_engine),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = dotColor,
-                                        modifier = Modifier.size(7.dp)
-                                    ) {}
-                                }
-                                Text(
-                                    text = if (translatorType == TranslatorType.NONE) {
-                                        stringResource(R.string.translate_engine_clean_only_short)
-                                    } else {
-                                        translatorType.displayName
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                if (stackPills) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        langPill(Modifier.fillMaxWidth())
-                        enginePill(Modifier.fillMaxWidth())
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        langPill(Modifier.weight(1f))
-                        enginePill(Modifier.weight(1f))
-                    }
-                }
-            }
-
-            if (needsSetup) {
-                Surface(
-                    onClick = onConfigureKey,
-                    shape = RoundedCornerShape(10.dp),
-                    color = statusWarningContainerColor(),
-                    border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Key,
-                                contentDescription = null,
-                                tint = StatusWarningAmber,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.translate_provider_needs_key_banner, translatorType.displayName),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.translate_configure_key_cta),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
                 }
             }

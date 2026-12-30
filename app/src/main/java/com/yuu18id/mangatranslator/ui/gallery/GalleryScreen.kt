@@ -521,9 +521,11 @@ fun GalleryScreen(
                     minEdgePaddingDp = 12
                 ).dp
 
-                val filterChipsRow: @Composable (Modifier) -> Unit = { rowMod ->
+                val filterChipsRow: @Composable (Modifier, PaddingValues) -> Unit = { rowMod, contentPadding ->
                     Row(
-                        modifier = rowMod.horizontalScroll(rememberScrollState()),
+                        modifier = rowMod
+                            .horizontalScroll(rememberScrollState())
+                            .padding(contentPadding),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -590,7 +592,7 @@ fun GalleryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = horizontalPad, vertical = 4.dp),
+                                    .padding(start = horizontalPad, top = 4.dp, bottom = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -610,7 +612,10 @@ fun GalleryScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(0.45f)
                                 )
-                                filterChipsRow(Modifier.weight(0.55f))
+                                filterChipsRow(
+                                    Modifier.weight(0.55f),
+                                    PaddingValues(end = horizontalPad)
+                                )
                             }
                         } else {
                             AnimatedVisibility(visible = showSearchBar) {
@@ -634,9 +639,8 @@ fun GalleryScreen(
                                 )
                             }
                             filterChipsRow(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = horizontalPad, vertical = 4.dp)
+                                Modifier.fillMaxWidth(),
+                                PaddingValues(horizontal = horizontalPad, vertical = 4.dp)
                             )
                         }
                     }
