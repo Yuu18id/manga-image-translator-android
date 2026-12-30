@@ -94,6 +94,14 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
+    fun renameSingleItem(id: Long, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            historyRepository.updateBatchNameByIds(listOf(id), trimmed)
+        }
+    }
+
     fun deleteSelectedItems(ids: Collection<Long>) {
         viewModelScope.launch {
             historyRepository.deleteTranslations(ids)

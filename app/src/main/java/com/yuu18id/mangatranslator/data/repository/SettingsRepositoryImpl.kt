@@ -8,11 +8,18 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yuu18id.mangatranslator.data.local.SettingsDataStore
+import com.yuu18id.mangatranslator.data.security.SecurityCrypto
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
+import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationHelper
+import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
+import com.yuu18id.mangatranslator.domain.model.AppThemeMode
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.DetectorConfig
 import com.yuu18id.mangatranslator.domain.model.InpaintConfig
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessState
+import com.yuu18id.mangatranslator.domain.model.ReaderMode
 import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
@@ -81,6 +88,9 @@ class SettingsRepositoryImpl internal constructor(
         private val PREF_DEFAULT_LETTER_SPACING = floatPreferencesKey("default_letter_spacing")
         private val PREF_DEFAULT_HYPHEN_WRAP = booleanPreferencesKey("default_hyphen_wrap")
         private val PREF_TYPESET_STYLE_PRESETS = stringPreferencesKey(TypesetStylePreset.PREF_KEY_PRESETS_JSON)
+        private val PREF_APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        private val PREF_READER_MODE = stringPreferencesKey("reader_mode")
+        private val PREF_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed_v1")
         internal const val SOURCE_LANG_AUTO = "AUTO"
 
         internal fun parseStoredSourceLang(rawValue: String?): Language? {
@@ -92,9 +102,10 @@ class SettingsRepositoryImpl internal constructor(
     }
 
     private fun preferencesToTranslationConfig(prefs: Preferences): TranslationConfig {
-        val translatorTypeName = prefs[PREF_TRANSLATOR_TYPE] ?: TranslatorType.NONE.name
+        val translatorTypeName = prefs[PREF_TRANSLATOR_TYPE] ?: TranslatorType.GOOGLE.name
         val sourceLangName = prefs[PREF_SOURCE_LANG]
-        val targetLangName = prefs[PREF_TARGET_LANG] ?: Language.ENG.name
+        val defaultLocaleLang = Language.fromLocale()
+        val targetLangName = prefs[PREF_TARGET_LANG] ?: defaultLocaleLang.name
         val inpaintingSize = prefs[PREF_INPAINTING_SIZE] ?: 512
         val fontSizeOffset = prefs[PREF_FONT_SIZE_OFFSET] ?: 0
         val systemPrompt = prefs[PREF_CUSTOM_SYSTEM_PROMPT] ?: ""
@@ -109,9 +120,9 @@ class SettingsRepositoryImpl internal constructor(
         val defaultLetterSpacing = prefs[PREF_DEFAULT_LETTER_SPACING]
         val defaultHyphenWrap = prefs[PREF_DEFAULT_HYPHEN_WRAP]
 
-        val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.NONE)
+        val translatorType = runCatching { TranslatorType.valueOf(translatorTypeName) }.getOrDefault(TranslatorType.GOOGLE)
         val sourceLang = parseStoredSourceLang(sourceLangName)
-        val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(Language.ENG)
+        val targetLang = runCatching { Language.valueOf(targetLangName) }.getOrDefault(defaultLocaleLang)
 
         return TranslationConfig(
             detector = DetectorConfig(),
@@ -400,5 +411,127 @@ class SettingsRepositoryImpl internal constructor(
         settingsDataStore.editPreferences { prefs ->
             prefs[PREF_TYPESET_STYLE_PRESETS] = encoded
         }
+    }
+
+    override fun getAppThemeMode(): Flow<AppThemeMode> {
+        return settingsDataStore.preferencesFlow
+            .map { prefs -> AppThemeMode.fromStoredName(prefs[PREF_APP_THEME_MODE]) }
+            .distinctUntilChanged()
+    }
+
+    override suspend fun saveAppThemeMode(mode: AppThemeMode) {
+        settingsDataStore.editPreferences { prefs ->
+            prefs[PREF_APP_THEME_MODE] = mode.name
+        }
+    }
+
+    override fun getReaderMode(): Flow<ReaderMode> {
+        return settingsDataStore.preferencesFlow
+            .map { prefs -> ReaderMode.fromStoredName(prefs[PREF_READER_MODE]) }
+            .distinctUntilChanged()
+    }
+
+    override suspend fun saveReaderMode(mode: ReaderMode) {
+        settingsDataStore.editPreferences { prefs ->
+            prefs[PREF_READER_MODE] = mode.name
+        }
+    }
+
+    override fun hasCompletedOnboarding(): Flow<Boolean> {
+        return settingsDataStore.preferencesFlow
+            .map { prefs ->
+                val explicit = prefs[PREF_ONBOARDING_COMPLETED]
+                if (explicit != null) {
+                    explicit
+                } else {
+                    // Existing installations that already saved a translator or any API key skip onboarding
+                    val hasLegacyConfig = !prefs[PREF_TRANSLATOR_TYPE].isNullOrBlank() ||
+                        TranslatorType.entries.any { type ->
+                            type.requiresApiKey && !prefs[stringPreferencesKey("api_key_${type.name}")].isNullOrBlank()
+                        }
+                    hasLegacyConfig
+                }
+            }
+            .distinctUntilChanged()
+    }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        settingsDataStore.editPreferences { prefs ->
+            prefs[PREF_ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    override fun observeProviderReadiness(): Flow<Map<TranslatorType, ProviderReadinessInfo>> {
+        return settingsDataStore.preferencesFlow
+            .map { prefs ->
+                val customBaseUrl = prefs[stringPreferencesKey(KEY_CUSTOM_BASE_URL)]
+                    ?.trim()
+                    .orEmpty()
+                    .ifBlank { "http://localhost:11434/v1" }
+                TranslatorType.supportedEntries.associateWith { type ->
+                    when {
+                        type == TranslatorType.NONE -> ProviderReadinessInfo(
+                            type = type,
+                            state = ProviderReadinessState.CLEAN_ONLY
+                        )
+                        !type.requiresApiKey -> ProviderReadinessInfo(
+                            type = type,
+                            state = ProviderReadinessState.FREE
+                        )
+                        else -> {
+                            val rawKey = prefs[stringPreferencesKey("api_key_${type.name}")].orEmpty()
+                            val decryptedKey = if (rawKey.isNotBlank()) SecurityCrypto.decrypt(rawKey).trim() else ""
+                            val activeModel = if (type.isLlm) {
+                                prefs[stringPreferencesKey("model_${type.name}")]
+                                    ?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: type.defaultModel
+                            } else null
+                            val rawVerify = prefs[stringPreferencesKey("api_key_verify_${type.name}")]
+                            val storedVerify = rawVerify?.takeIf { it.isNotBlank() }?.let {
+                                runCatching { json.decodeFromString<StoredApiKeyVerification>(it) }.getOrNull()
+                            }
+                            val hasCredentials = decryptedKey.isNotBlank() ||
+                                (type == TranslatorType.CUSTOM && customBaseUrl.isNotBlank())
+                            val state = when {
+                                !hasCredentials -> ProviderReadinessState.NEEDS_KEY
+                                type == TranslatorType.PAPAGO -> {
+                                    val parts = decryptedKey.split(":", limit = 2)
+                                    if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                                        ProviderReadinessState.VERIFIED
+                                    } else {
+                                        ProviderReadinessState.INVALID
+                                    }
+                                }
+                                storedVerify != null -> {
+                                    val fp = ApiKeyVerificationHelper.computeFingerprint(
+                                        provider = type,
+                                        apiKey = decryptedKey,
+                                        customBaseUrl = if (type == TranslatorType.CUSTOM) customBaseUrl else ""
+                                    )
+                                    if (storedVerify.fingerprint == fp) {
+                                        when (storedVerify.state) {
+                                            ApiKeyVerificationState.VERIFIED -> ProviderReadinessState.VERIFIED
+                                            ApiKeyVerificationState.INVALID -> ProviderReadinessState.INVALID
+                                            else -> ProviderReadinessState.SAVED_UNVERIFIED
+                                        }
+                                    } else {
+                                        ProviderReadinessState.SAVED_UNVERIFIED
+                                    }
+                                }
+                                type == TranslatorType.CUSTOM && decryptedKey.isBlank() ->
+                                    ProviderReadinessState.NEEDS_KEY
+                                else -> ProviderReadinessState.SAVED_UNVERIFIED
+                            }
+                            ProviderReadinessInfo(
+                                type = type,
+                                state = state,
+                                activeModel = activeModel
+                            )
+                        }
+                    }
+                }
+            }
+            .distinctUntilChanged()
     }
 }

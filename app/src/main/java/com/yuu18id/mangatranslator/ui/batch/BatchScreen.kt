@@ -32,6 +32,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.BatchFolderNoticeType
 import com.yuu18id.mangatranslator.domain.model.BatchPageStatus
+import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.ui.theme.resolveCenteredHorizontalPaddingDp
 import com.yuu18id.mangatranslator.ui.translate.LanguageEngineSelectorBar
 import com.yuu18id.mangatranslator.ui.translate.editor.DetectionEditorDialog
@@ -43,9 +44,11 @@ import kotlin.math.roundToInt
 fun BatchScreen(
     viewModel: BatchViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit,
+    onNavigateToSettings: (TranslatorType?) -> Unit = {},
     onOpenChapterReader: (historyIds: List<Long>, initialPageIndex: Int, replaceWithGallery: Boolean) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val providerStatuses by viewModel.providerStatuses.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val handleNavigateBack: () -> Unit = {
@@ -241,6 +244,7 @@ fun BatchScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
@@ -475,8 +479,10 @@ fun BatchScreen(
                                             isTranslating = uiState.isProcessing,
                                             isReviewModeEnabled = uiState.isReviewModeEnabled,
                                             showReviewToggle = true,
+                                            providerStatuses = providerStatuses,
                                             onTargetLangChanged = viewModel::setTargetLang,
                                             onTranslatorTypeChanged = viewModel::setTranslatorType,
+                                            onConfigureApiKey = onNavigateToSettings,
                                             onToggleReviewMode = viewModel::toggleReviewMode
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))

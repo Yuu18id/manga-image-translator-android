@@ -6,15 +6,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RenderEditorTopBar(
+    isCompactWidth: Boolean = false,
     isInpaintMode: Boolean,
     isEyedropperActive: Boolean,
     isPaintStyleMode: Boolean,
@@ -49,6 +60,7 @@ internal fun RenderEditorTopBar(
     onUndoBlocks: () -> Unit,
     onRedoBlocks: () -> Unit,
     onRequestResetBlocks: () -> Unit,
+    onSaveClick: () -> Unit,
     onToggleAddBox: () -> Unit,
     onEnterInpaint: () -> Unit,
     onOpenPresets: () -> Unit,
@@ -56,6 +68,8 @@ internal fun RenderEditorTopBar(
     onPasteCopied: () -> Unit,
     onDeleteSelected: () -> Unit
 ) {
+    val isNormalEditing = !isInpaintMode && !isEyedropperActive && !isPaintStyleMode
+
     Column(modifier = Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
@@ -118,14 +132,51 @@ internal fun RenderEditorTopBar(
                         )
                     }
 
-                    IconButton(
-                        enabled = hasBlockChanges,
-                        onClick = onRequestResetBlocks
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_reset)
-                        )
+                    if (hasBlockChanges && !isNormalEditing) {
+                        IconButton(
+                            enabled = hasBlockChanges,
+                            onClick = onRequestResetBlocks
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.action_reset)
+                            )
+                        }
+                    }
+
+                    if (isNormalEditing) {
+                        if (isCompactWidth) {
+                            FilledIconButton(
+                                onClick = onSaveClick,
+                                enabled = !isApplyingInpaint,
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = stringResource(R.string.action_save)
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = onSaveClick,
+                                enabled = !isApplyingInpaint,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.action_save),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             },
@@ -135,7 +186,7 @@ internal fun RenderEditorTopBar(
         )
 
         AnimatedVisibility(
-            visible = !isInpaintMode && !isEyedropperActive && !isPaintStyleMode,
+            visible = isNormalEditing,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
@@ -144,10 +195,12 @@ internal fun RenderEditorTopBar(
                 canEnterInpaintMode = canEnterInpaintMode,
                 hasSelection = hasSelection,
                 hasCopiedBlock = hasCopiedBlock,
+                hasBlockChanges = hasBlockChanges,
                 enabled = !isApplyingInpaint,
                 onToggleAddBox = onToggleAddBox,
                 onEnterInpaint = onEnterInpaint,
                 onOpenPresets = onOpenPresets,
+                onRequestResetBlocks = onRequestResetBlocks,
                 onCopySelected = onCopySelected,
                 onPasteCopied = onPasteCopied,
                 onDeleteSelected = onDeleteSelected

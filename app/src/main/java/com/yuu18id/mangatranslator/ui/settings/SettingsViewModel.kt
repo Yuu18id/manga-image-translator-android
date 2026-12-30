@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.settings
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -12,9 +13,12 @@ import com.yuu18id.mangatranslator.data.translation.prompt.LlmPromptConfig
 import com.yuu18id.mangatranslator.domain.model.ApiKeyStatus
 import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationHelper
 import com.yuu18id.mangatranslator.domain.model.ApiKeyVerificationState
+import com.yuu18id.mangatranslator.domain.model.AppThemeMode
 import com.yuu18id.mangatranslator.domain.model.CustomFontFamily
 import com.yuu18id.mangatranslator.domain.model.ImportedFontInfo
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
+import com.yuu18id.mangatranslator.domain.model.ReaderMode
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
@@ -22,6 +26,8 @@ import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
 import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,11 +37,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 import javax.inject.Inject
 
 @Immutable
 data class SettingsUiState(
     val config: TranslationConfig = TranslationConfig(),
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val readerMode: ReaderMode = ReaderMode.AUTO,
+    val providerStatuses: Map<TranslatorType, ProviderReadinessInfo> = emptyMap(),
     val apiKeys: Map<TranslatorType, String> = emptyMap(),
     val selectedModels: Map<TranslatorType, String> = emptyMap(),
     val cachedModels: Map<TranslatorType, List<AiModelInfo>> = emptyMap(),
@@ -44,7 +55,9 @@ data class SettingsUiState(
     val fetchError: Map<TranslatorType, String?> = emptyMap(),
     val customBaseUrl: String = "http://localhost:11434/v1",
     val importedFonts: List<ImportedFontInfo> = emptyList(),
-    val hasUnencryptedKeyWarning: Boolean = false
+    val hasUnencryptedKeyWarning: Boolean = false,
+    val storageBytesUsed: Long = 0L,
+    val storagePageCount: Int = 0
 ) {
     fun getKeyStatus(provider: TranslatorType): ApiKeyStatus {
         return SettingsViewModel.resolveKeyStatus(
@@ -63,7 +76,8 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val historyRepository: HistoryRepository,
     private val modelFetcherService: ModelFetcherService,
-    private val fontManager: FontManager
+    private val fontManager: FontManager,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -77,6 +91,21 @@ class SettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            settingsRepository.getAppThemeMode().collect { mode ->
+                _uiState.update { it.copy(themeMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.getReaderMode().collect { mode ->
+                _uiState.update { it.copy(readerMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeProviderReadiness().collect { statuses ->
+                _uiState.update { it.copy(providerStatuses = statuses) }
+            }
+        }
+        viewModelScope.launch {
             settingsRepository.getApiKeyVerifications().collect { verifications ->
                 _uiState.update { it.copy(savedVerifications = verifications) }
             }
@@ -86,11 +115,44 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(hasUnencryptedKeyWarning = hasPlaintext) }
             }
         }
+        viewModelScope.launch {
+            historyRepository.getAllTranslations().collect { items ->
+                val totalBytes = calculateAppHistoryStorageBytes()
+                _uiState.update {
+                    it.copy(
+                        storageBytesUsed = totalBytes,
+                        storagePageCount = items.size
+                    )
+                }
+            }
+        }
         loadSettings()
         viewModelScope.launch {
             fontManager.importedFonts.collect { fonts ->
                 _uiState.update { it.copy(importedFonts = fonts) }
             }
+        }
+    }
+
+    private suspend fun calculateAppHistoryStorageBytes(): Long = withContext(Dispatchers.IO) {
+        fun dirSize(dir: File): Long {
+            if (!dir.exists()) return 0L
+            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        dirSize(File(context.filesDir, "history")) +
+            dirSize(File(context.cacheDir, "batch_checkpoints")) +
+            dirSize(File(context.cacheDir, "share"))
+    }
+
+    fun updateThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.saveAppThemeMode(mode)
+        }
+    }
+
+    fun updateReaderMode(mode: ReaderMode) {
+        viewModelScope.launch {
+            settingsRepository.saveReaderMode(mode)
         }
     }
 
@@ -418,10 +480,25 @@ class SettingsViewModel @Inject constructor(
     fun clearHistory() {
         viewModelScope.launch {
             historyRepository.clearHistory()
+            withContext(Dispatchers.IO) {
+                runCatching { File(context.cacheDir, "batch_checkpoints").deleteRecursively() }
+                runCatching { File(context.cacheDir, "share").deleteRecursively() }
+            }
+            val bytes = calculateAppHistoryStorageBytes()
+            _uiState.update { it.copy(storageBytesUsed = bytes, storagePageCount = 0) }
         }
     }
 
     companion object {
+        internal fun formatStorageSize(bytes: Long): String {
+            if (bytes <= 0L) return "0 MB"
+            val kb = bytes / 1024.0
+            if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+            val mb = kb / 1024.0
+            if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+            val gb = mb / 1024.0
+            return String.format(Locale.US, "%.2f GB", gb)
+        }
         internal fun resolveAutoSelectedModel(
             provider: TranslatorType,
             currentSelected: String?,

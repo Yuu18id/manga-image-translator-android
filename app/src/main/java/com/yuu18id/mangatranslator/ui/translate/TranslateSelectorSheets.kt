@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.HighlightAlt
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +28,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessState
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
+import com.yuu18id.mangatranslator.ui.theme.StatusWarningAmber
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,12 +43,15 @@ fun LanguageEngineSelectorBar(
     isTranslating: Boolean,
     isReviewModeEnabled: Boolean = false,
     showReviewToggle: Boolean = true,
+    providerStatuses: Map<TranslatorType, ProviderReadinessInfo> = emptyMap(),
     onTargetLangChanged: (Language) -> Unit,
     onTranslatorTypeChanged: (TranslatorType) -> Unit,
+    onConfigureApiKey: ((TranslatorType) -> Unit)? = null,
     onToggleReviewMode: () -> Unit = {}
 ) {
     var showTargetLangSheet by remember { mutableStateOf(false) }
     var showEngineSheet by remember { mutableStateOf(false) }
+    val selectedStatus = providerStatuses[translatorType]
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -72,7 +81,9 @@ fun LanguageEngineSelectorBar(
                         modifier = pillModifier
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -103,29 +114,65 @@ fun LanguageEngineSelectorBar(
                 }
 
                 val enginePill: @Composable (Modifier) -> Unit = { pillModifier ->
+                    val statusDotColor = when (selectedStatus?.state) {
+                        ProviderReadinessState.FREE,
+                        ProviderReadinessState.VERIFIED -> StatusSuccessGreen
+                        ProviderReadinessState.SAVED_UNVERIFIED,
+                        ProviderReadinessState.NEEDS_KEY -> StatusWarningAmber
+                        ProviderReadinessState.INVALID -> MaterialTheme.colorScheme.error
+                        ProviderReadinessState.CLEAN_ONLY -> MaterialTheme.colorScheme.tertiary
+                        null -> null
+                    }
                     Surface(
                         onClick = { if (!isTranslating) showEngineSheet = true },
                         enabled = !isTranslating,
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selectedStatus?.state == ProviderReadinessState.NEEDS_KEY ||
+                                selectedStatus?.state == ProviderReadinessState.INVALID
+                            ) {
+                                StatusWarningAmber.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            }
+                        ),
                         modifier = pillModifier
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.translate_engine),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (statusDotColor != null) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = statusDotColor,
+                                            modifier = Modifier.size(7.dp)
+                                        ) {}
+                                    }
+                                }
                                 Text(
-                                    text = stringResource(R.string.translate_engine),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = translatorType.displayName,
+                                    text = if (translatorType == TranslatorType.NONE) {
+                                        stringResource(R.string.translate_engine_clean_only_short)
+                                    } else {
+                                        translatorType.displayName
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -163,6 +210,55 @@ fun LanguageEngineSelectorBar(
             }
         }
 
+        // Inline quick setup nudge if selected provider needs an API key
+        if (onConfigureApiKey != null &&
+            (selectedStatus?.state == ProviderReadinessState.NEEDS_KEY ||
+                selectedStatus?.state == ProviderReadinessState.INVALID)
+        ) {
+            Surface(
+                onClick = { onConfigureApiKey(translatorType) },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            tint = StatusWarningAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.translate_provider_needs_key_banner, translatorType.displayName),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.translate_configure_key_cta),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         // 2. Review Detection Toggle (shown when translating a new image)
         if (showReviewToggle) {
             Surface(
@@ -196,14 +292,27 @@ fun LanguageEngineSelectorBar(
                             tint = if (isReviewModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = stringResource(R.string.translate_review_mode),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isReviewModeEnabled) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isReviewModeEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = stringResource(R.string.translate_review_mode),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isReviewModeEnabled) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isReviewModeEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.translate_review_mode_subtitle),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isReviewModeEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Switch(
                         checked = isReviewModeEnabled,
@@ -234,10 +343,17 @@ fun LanguageEngineSelectorBar(
     if (showEngineSheet) {
         EngineSelectionSheet(
             selectedEngine = translatorType,
-            engines = TranslatorType.entries,
+            engines = TranslatorType.supportedEntries,
+            providerStatuses = providerStatuses,
             onSelect = {
                 onTranslatorTypeChanged(it)
                 showEngineSheet = false
+            },
+            onConfigureApiKey = onConfigureApiKey?.let { configure ->
+                { provider ->
+                    showEngineSheet = false
+                    configure(provider)
+                }
             },
             onDismiss = { showEngineSheet = false }
         )
@@ -348,10 +464,36 @@ fun LanguageSelectionSheet(
 fun EngineSelectionSheet(
     selectedEngine: TranslatorType,
     engines: List<TranslatorType>,
+    providerStatuses: Map<TranslatorType, ProviderReadinessInfo> = emptyMap(),
+    includeCleanOnly: Boolean = true,
     onSelect: (TranslatorType) -> Unit,
+    onConfigureApiKey: ((TranslatorType) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val supported = remember(engines, includeCleanOnly) {
+        engines.filter { it.isSupported && (includeCleanOnly || it != TranslatorType.NONE) }
+    }
+    val readyEngines = remember(supported, providerStatuses) {
+        supported.filter { type ->
+            if (type == TranslatorType.NONE) false
+            else {
+                val info = providerStatuses[type]
+                !type.requiresApiKey || (info != null && info.isReadyToTranslate)
+            }
+        }
+    }
+    val unconfiguredEngines = remember(supported, providerStatuses) {
+        supported.filter { type ->
+            type != TranslatorType.NONE &&
+                type.requiresApiKey &&
+                (providerStatuses[type]?.isReadyToTranslate != true)
+        }
+    }
+    val cleanOnlyEngine = remember(supported) {
+        supported.firstOrNull { it == TranslatorType.NONE }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -364,7 +506,7 @@ fun EngineSelectionSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = stringResource(R.string.translate_select_engine),
@@ -372,52 +514,174 @@ fun EngineSelectionSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            val displayEngines = remember(engines) { engines.filter { it != TranslatorType.NONE && it.isSupported } }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.55f, minDp = 140, maxDp = 420))
+                    .heightIn(max = adaptiveSheetListMaxHeight(fraction = 0.62f, minDp = 160, maxDp = 460))
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                displayEngines.forEach { engine ->
-                    val isSelected = engine == selectedEngine
-                    Surface(
-                        onClick = { onSelect(engine) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = engine.displayName,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (engine.requiresApiKey) stringResource(R.string.translate_engine_requires_key) else stringResource(R.string.translate_engine_free),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
+                if (readyEngines.isNotEmpty()) {
+                    EngineSectionHeader(stringResource(R.string.engine_group_ready))
+                    readyEngines.forEach { engine ->
+                        EngineOptionRow(
+                            engine = engine,
+                            isSelected = engine == selectedEngine,
+                            statusInfo = providerStatuses[engine],
+                            onSelect = { onSelect(engine) },
+                            onConfigureApiKey = onConfigureApiKey
+                        )
                     }
+                }
+
+                if (unconfiguredEngines.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EngineSectionHeader(stringResource(R.string.engine_group_api_providers))
+                    unconfiguredEngines.forEach { engine ->
+                        EngineOptionRow(
+                            engine = engine,
+                            isSelected = engine == selectedEngine,
+                            statusInfo = providerStatuses[engine],
+                            onSelect = { onSelect(engine) },
+                            onConfigureApiKey = onConfigureApiKey
+                        )
+                    }
+                }
+
+                if (cleanOnlyEngine != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EngineSectionHeader(stringResource(R.string.engine_group_scanlation))
+                    EngineOptionRow(
+                        engine = cleanOnlyEngine,
+                        isSelected = cleanOnlyEngine == selectedEngine,
+                        statusInfo = providerStatuses[cleanOnlyEngine]
+                            ?: ProviderReadinessInfo(cleanOnlyEngine, ProviderReadinessState.CLEAN_ONLY),
+                        onSelect = { onSelect(cleanOnlyEngine) },
+                        onConfigureApiKey = null
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun EngineOptionRow(
+    engine: TranslatorType,
+    isSelected: Boolean,
+    statusInfo: ProviderReadinessInfo?,
+    onSelect: () -> Unit,
+    onConfigureApiKey: ((TranslatorType) -> Unit)?
+) {
+    val state = statusInfo?.state ?: when {
+        engine == TranslatorType.NONE -> ProviderReadinessState.CLEAN_ONLY
+        !engine.requiresApiKey -> ProviderReadinessState.FREE
+        else -> ProviderReadinessState.NEEDS_KEY
+    }
+    val titleText = if (engine == TranslatorType.NONE) {
+        stringResource(R.string.translate_engine_clean_only_title)
+    } else {
+        engine.displayName
+    }
+    val subtitleText = when (state) {
+        ProviderReadinessState.FREE -> stringResource(R.string.translate_engine_free)
+        ProviderReadinessState.CLEAN_ONLY -> stringResource(R.string.translate_engine_clean_only_desc)
+        ProviderReadinessState.VERIFIED -> {
+            val ready = stringResource(R.string.translate_engine_ready)
+            statusInfo?.activeModel?.takeIf { it.isNotBlank() }?.let { "$ready • $it" } ?: ready
+        }
+        ProviderReadinessState.SAVED_UNVERIFIED -> {
+            val saved = stringResource(R.string.settings_key_unverified)
+            statusInfo?.activeModel?.takeIf { it.isNotBlank() }?.let { "$saved • $it" } ?: saved
+        }
+        ProviderReadinessState.INVALID -> stringResource(R.string.translate_engine_invalid_key)
+        ProviderReadinessState.NEEDS_KEY -> stringResource(R.string.translate_engine_requires_key)
+    }
+    val subtitleColor = when {
+        isSelected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+        state == ProviderReadinessState.FREE || state == ProviderReadinessState.VERIFIED -> StatusSuccessGreen
+        state == ProviderReadinessState.INVALID -> MaterialTheme.colorScheme.error
+        state == ProviderReadinessState.SAVED_UNVERIFIED -> StatusWarningAmber
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (onConfigureApiKey != null &&
+                    engine.requiresApiKey &&
+                    (state == ProviderReadinessState.NEEDS_KEY || state == ProviderReadinessState.INVALID)
+                ) {
+                    TextButton(
+                        onClick = { onConfigureApiKey(engine) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.translate_setup_key_short),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }

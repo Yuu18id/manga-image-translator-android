@@ -32,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.ui.batch.BatchScreen
 import com.yuu18id.mangatranslator.ui.gallery.GalleryScreen
 import com.yuu18id.mangatranslator.ui.home.HomeScreen
@@ -99,7 +100,11 @@ sealed class Screen(val route: String) {
         }
     }
     object Gallery : Screen("gallery")
-    object Settings : Screen("settings")
+    object Settings : Screen("settings?provider={provider}") {
+        fun createRoute(provider: TranslatorType? = null): String {
+            return if (provider == null) "settings" else "settings?provider=${provider.name}"
+        }
+    }
 }
 
 private fun navigateToChapterReaderReturningToGallery(
@@ -126,6 +131,7 @@ private fun navigateToChapterReaderReturningToGallery(
 fun AppNavigation(
     initialImageUri: android.net.Uri? = null,
     initialShareToken: Long = 0L,
+    initialBatchShareToken: Long = 0L,
     initialReaderIds: List<Long> = emptyList(),
     initialReaderToken: Long = 0L
 ) {
@@ -143,6 +149,14 @@ fun AppNavigation(
     androidx.compose.runtime.LaunchedEffect(initialImageUri, initialShareToken) {
         if (initialImageUri != null && initialShareToken > 0L) {
             navController.navigate(Screen.Translate.createRoute(initialImageUri.toString())) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(initialBatchShareToken) {
+        if (initialBatchShareToken > 0L) {
+            navController.navigate(Screen.Batch.route) {
                 launchSingleTop = true
             }
         }
@@ -180,6 +194,12 @@ fun AppNavigation(
                 }
                 launchSingleTop = true
             }
+        }
+    }
+
+    val navigateToSettings: (TranslatorType?) -> Unit = { provider ->
+        navController.navigate(Screen.Settings.createRoute(provider)) {
+            launchSingleTop = true
         }
     }
 
@@ -280,79 +300,97 @@ fun AppNavigation(
                             }
                         )
                 ) {
-            composable(Screen.Home.route) {
-                HomeScreen(
-                    onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
-                    onNavigateToBatch = { navController.navigate(Screen.Batch.route) },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                    onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) }
-                )
-            }
-            composable(
-                route = Screen.Translate.route,
-                arguments = listOf(navArgument("imageUri") { type = NavType.StringType; nullable = true; defaultValue = null })
-            ) { backStackEntry ->
-                // AndroidX Navigation already percent-decodes NavType.StringType arguments once.
-                val imageUri = backStackEntry.arguments?.getString("imageUri")?.takeIf { it.isNotBlank() }
-                TranslateScreen(
-                    imageUri = imageUri,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-            composable(Screen.Batch.route) {
-                BatchScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenChapterReader = { ids, initialPageIndex, replaceWithGallery ->
-                        if (replaceWithGallery) {
-                            navigateToChapterReaderReturningToGallery(navController, ids, initialPageIndex)
-                        } else {
-                            navController.navigate(
-                                Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)
-                            )
-                        }
+                    composable(Screen.Home.route) {
+                        HomeScreen(
+                            onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
+                            onNavigateToBatch = { navController.navigate(Screen.Batch.route) },
+                            onNavigateToGallery = navigateToGallery,
+                            onNavigateToSettings = navigateToSettings,
+                            onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) }
+                        )
                     }
-                )
-            }
-            composable(
-                route = Screen.Reader.route,
-                arguments = listOf(
-                    navArgument("translationId") { type = NavType.StringType },
-                    navArgument("initialPage") { type = NavType.IntType; defaultValue = 0 },
-                    navArgument("returnToGallery") { type = NavType.BoolType; defaultValue = false }
-                )
-            ) { backStackEntry ->
-                val returnToGallery = backStackEntry.arguments?.getBoolean("returnToGallery") ?: false
-                ReaderScreen(
-                    returnToGallery = returnToGallery,
-                    onNavigateBack = {
-                        if (returnToGallery) {
-                            navController.navigate(Screen.Gallery.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = false
+                    composable(
+                        route = Screen.Translate.route,
+                        arguments = listOf(navArgument("imageUri") { type = NavType.StringType; nullable = true; defaultValue = null })
+                    ) { backStackEntry ->
+                        // AndroidX Navigation already percent-decodes NavType.StringType arguments once.
+                        val imageUri = backStackEntry.arguments?.getString("imageUri")?.takeIf { it.isNotBlank() }
+                        TranslateScreen(
+                            imageUri = imageUri,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToSettings = navigateToSettings
+                        )
+                    }
+                    composable(Screen.Batch.route) {
+                        BatchScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToSettings = navigateToSettings,
+                            onOpenChapterReader = { ids, initialPageIndex, replaceWithGallery ->
+                                if (replaceWithGallery) {
+                                    navigateToChapterReaderReturningToGallery(navController, ids, initialPageIndex)
+                                } else {
+                                    navController.navigate(
+                                        Screen.Reader.createRoute(ids.joinToString(","), initialPageIndex)
+                                    )
                                 }
-                                launchSingleTop = true
                             }
-                        } else {
-                            navController.popBackStack()
+                        )
+                    }
+                    composable(
+                        route = Screen.Reader.route,
+                        arguments = listOf(
+                            navArgument("translationId") { type = NavType.StringType },
+                            navArgument("initialPage") { type = NavType.IntType; defaultValue = 0 },
+                            navArgument("returnToGallery") { type = NavType.BoolType; defaultValue = false }
+                        )
+                    ) { backStackEntry ->
+                        val returnToGallery = backStackEntry.arguments?.getBoolean("returnToGallery") ?: false
+                        ReaderScreen(
+                            returnToGallery = returnToGallery,
+                            onNavigateBack = {
+                                if (returnToGallery) {
+                                    navController.navigate(Screen.Gallery.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = false
+                                        }
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    navController.popBackStack()
+                                }
+                            },
+                            onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) }
+                        )
+                    }
+                    composable(Screen.Gallery.route) {
+                        GalleryScreen(
+                            onNavigateBack = null,
+                            onNavigateToHome = navigateToHome,
+                            onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) },
+                            onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
+                            onNavigateToSettings = { navigateToSettings(null) }
+                        )
+                    }
+                    composable(
+                        route = Screen.Settings.route,
+                        arguments = listOf(
+                            navArgument("provider") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val providerArg = backStackEntry.arguments?.getString("provider")
+                        val initialProvider = providerArg?.let {
+                            runCatching { TranslatorType.valueOf(it) }.getOrNull()
                         }
-                    },
-                    onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) }
-                )
-            }
-            composable(Screen.Gallery.route) {
-                GalleryScreen(
-                    onNavigateBack = null,
-                    onNavigateToReader = { id -> navController.navigate(Screen.Reader.createRoute(id)) },
-                    onNavigateToTranslate = { uri -> navController.navigate(Screen.Translate.createRoute(uri)) },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
-                )
-            }
-            composable(Screen.Settings.route) {
-                SettingsScreen(
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-        }
+                        SettingsScreen(
+                            initialFocusedProvider = initialProvider,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+                }
             }
         }
     }

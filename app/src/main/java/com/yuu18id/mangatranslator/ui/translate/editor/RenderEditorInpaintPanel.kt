@@ -462,10 +462,12 @@ internal fun EditorToolStrip(
     canEnterInpaintMode: Boolean,
     hasSelection: Boolean,
     hasCopiedBlock: Boolean,
+    hasBlockChanges: Boolean = false,
     enabled: Boolean,
     onToggleAddBox: () -> Unit,
     onEnterInpaint: () -> Unit,
     onOpenPresets: () -> Unit,
+    onRequestResetBlocks: () -> Unit = {},
     onCopySelected: () -> Unit,
     onPasteCopied: () -> Unit,
     onDeleteSelected: () -> Unit
@@ -518,6 +520,16 @@ internal fun EditorToolStrip(
                         enabled = enabled,
                         onClick = onOpenPresets
                     )
+
+                    if (hasBlockChanges) {
+                        EditorToolPill(
+                            icon = Icons.Default.Refresh,
+                            label = stringResource(R.string.action_reset),
+                            selected = false,
+                            enabled = enabled,
+                            onClick = onRequestResetBlocks
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -537,7 +549,7 @@ internal fun EditorToolStrip(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -561,7 +573,7 @@ internal fun EditorToolStrip(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -585,7 +597,7 @@ internal fun EditorToolStrip(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(

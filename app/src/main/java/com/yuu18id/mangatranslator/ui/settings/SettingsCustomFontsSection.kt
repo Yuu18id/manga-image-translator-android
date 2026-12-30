@@ -336,7 +336,7 @@ fun CustomFontsSettingsSection(
                 stringResource(R.string.settings_default_typography_no_outline)
             } else {
                 val oScale = TextBlock.outlineScaleFromWidthRatio(renderCfg.defaultOutlineWidthRatio)
-                "O ${String.format(Locale.US, "%.2fx", oScale)}"
+                stringResource(R.string.settings_typography_outline_summary, String.format(Locale.US, "%.2fx", oScale))
             }
             val lineMultSummary = renderCfg.defaultLineSpacingMultiplier
                 ?.let(TextBlock::clampLineSpacingMultiplier)
@@ -344,16 +344,22 @@ fun CustomFontsSettingsSection(
             val letterEmSummary = renderCfg.defaultLetterSpacing
                 ?.let(TextBlock::clampLetterSpacing)
                 ?: TextBlock.DEFAULT_LETTER_SPACING_EM
+            val lineSummary = stringResource(
+                R.string.settings_typography_line_summary,
+                String.format(Locale.US, "%.2fx", lineMultSummary)
+            )
+            val hyphenLabel = stringResource(R.string.typeset_hyphen_wrap_short)
             val typographySummary = buildString {
                 append(outlineSummary)
-                append(" • L ")
-                append(String.format(Locale.US, "%.2fx", lineMultSummary))
+                append(" • ")
+                append(lineSummary)
                 if (abs(letterEmSummary) >= 0.005f) {
                     append(" • ")
                     append(String.format(Locale.US, "%+.2f em", letterEmSummary))
                 }
                 if (renderCfg.defaultHyphenWrap == true) {
-                    append(" • Split -")
+                    append(" • ")
+                    append(hyphenLabel)
                 }
             }
 

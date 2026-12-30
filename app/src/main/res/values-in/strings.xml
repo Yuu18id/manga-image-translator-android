@@ -78,7 +78,7 @@
     <!-- Dialog Review Deteksi -->
     <string name="editor_review_title">Periksa Area Balon Teks</string>
     <string name="editor_selected_bubble">Balon Terpilih</string>
-    <string name="editor_delete_sfx">Hapus / Abaikan SFX</string>
+    <string name="editor_delete_sfx">Hapus Kotak</string>
     <plurals name="editor_continue_translate">
         <item quantity="other">Lanjutkan Terjemahan (%1$d Balon)</item>
     </plurals>
@@ -125,7 +125,7 @@
     <string name="typeset_color_purple">Ungu</string>
     <string name="typeset_color_cyan">Sian / Biru Muda</string>
     <string name="typeset_color_magenta">Magenta / Pink</string>
-    <string name="typeset_hint_idle">Ketuk balon teks untuk menggeser, ubah ukuran, putar gagang atas, atau edit teks.</string>
+    <string name="typeset_hint_idle">Ketuk balon untuk atur gaya, atau ketuk 2x untuk edit teks.</string>
     <plurals name="typeset_save_apply">
         <item quantity="other">Simpan Perubahan (%1$d Balon)</item>
     </plurals>
@@ -133,7 +133,7 @@
     <string name="typeset_ocr_label">Teks Asli (OCR):</string>
     <string name="typeset_translated_label">Teks Terjemahan</string>
     <string name="typeset_tool_add_box_short">Tambah Box</string>
-    <string name="typeset_tool_inpaint_short">Inpaint</string>
+    <string name="typeset_tool_inpaint_short">Bersihkan</string>
     <string name="typeset_hint_add">Seret atau ketuk pada gambar untuk menambah textbox baru.</string>
     <string name="typeset_color_text_short">Teks</string>
     <string name="typeset_bg_fill_short">Latar</string>
@@ -158,7 +158,7 @@
     <string name="typeset_jitter_label">Acak / Jitter</string>
     <string name="typeset_jitter_off">Mati</string>
     <string name="typeset_jitter_reroll">Acak ulang pola huruf</string>
-    <string name="typeset_hyphen_wrap_short">Potong -</string>
+    <string name="typeset_hyphen_wrap_short">Strip -</string>
     <string name="typeset_hyphen_wrap_desc">Potong kata panjang dengan tanda hubung</string>
     <string name="typeset_hyphen_wrap_vertical_hint">Hanya untuk balon horizontal</string>
     <string name="typeset_outline_size_label">Ukuran Outline</string>
@@ -446,4 +446,88 @@
     <string name="settings_default_hyphen_on">Selalu Aktif</string>
     <string name="settings_default_hyphen_off">Selalu Mati</string>
     <string name="settings_reset_all_defaults">Reset default</string>
+
+    <!-- UX Overhaul: Onboarding, Beranda, Terjemahan, Pembaca, Galeri & Pengaturan -->
+    <string name="home_see_all">Lihat Semua</string>
+    <string name="home_share_tip">Tips: Bagikan 1 atau banyak halaman manga langsung dari Chrome, Mihon, atau galeri.</string>
+
+    <string name="onboarding_title">Selamat Datang</string>
+    <string name="onboarding_subtitle">Deteksi balon, OCR, dan pembersihan teks berjalan offline di perangkatmu. Pilih cara menerjemahkan:</string>
+    <string name="onboarding_skip">Lewati</string>
+    <string name="onboarding_mode_label">Mode Terjemahan</string>
+    <string name="onboarding_mode_free_title">Gratis Instan (Google Translate)</string>
+    <string name="onboarding_mode_free_desc">Langsung siap dipakai tanpa pengaturan — cocok untuk baca cepat.</string>
+    <string name="onboarding_mode_ai_title">Kualitas AI LLM (API Key)</string>
+    <string name="onboarding_mode_ai_desc">Dialog komik lebih natural pakai Gemini, Groq, OpenAI, Claude, atau Ollama.</string>
+    <string name="onboarding_mode_clean_title">Bersihkan &amp; OCR Saja (Scanlation)</string>
+    <string name="onboarding_mode_clean_desc">Hapus teks asli dan simpan blok OCR untuk typesetting manual.</string>
+    <string name="onboarding_cta_start">Mulai Sekarang</string>
+    <string name="onboarding_cta_setup_key">Lanjut ke Pengaturan API</string>
+
+    <string name="engine_group_ready">Siap Digunakan</string>
+    <string name="engine_group_api_providers">Provider AI &amp; Cloud (API Key)</string>
+    <string name="engine_group_scanlation">Utilitas Scanlation</string>
+    <string name="translate_engine_ready">Siap</string>
+    <string name="translate_engine_invalid_key">API key tidak valid</string>
+    <string name="translate_engine_clean_only_short">Clean Saja</string>
+    <string name="translate_engine_clean_only_title">Bersihkan &amp; OCR Saja (Tanpa Terjemahan)</string>
+    <string name="translate_engine_clean_only_desc">Membersihkan balon &amp; menyimpan teks OCR tanpa menerjemahkan</string>
+    <string name="translate_setup_key_short">Atur</string>
+    <string name="translate_provider_needs_key_banner">%1$s membutuhkan API key untuk menerjemahkan</string>
+    <string name="translate_configure_key_cta">Atur Key</string>
+    <string name="translate_use_google_fallback">Pakai Google Gratis</string>
+    <string name="translate_review_mode_subtitle">Jeda setelah deteksi untuk tambah/hapus kotak sebelum OCR</string>
+    <string name="translate_stage_step">Tahap %1$d dari %2$d</string>
+    <string name="translate_pick_another_image">Pilih gambar lain</string>
+    <string name="translate_image_desc">Pratinjau terjemahan manga</string>
+
+    <string name="reader_page_desc">Halaman manga</string>
+    <string name="reader_peeking_original">Menampilkan Asli</string>
+    <string name="reader_edit_page_btn">Edit Halaman</string>
+    <string name="reader_mode_title">Mode Baca</string>
+    <string name="reader_mode_auto_title">Otomatis</string>
+    <string name="reader_mode_auto_desc">Memilih mode terbaik secara otomatis (saat ini %1$s)</string>
+    <string name="reader_mode_webtoon_title">Webtoon (Scroll Vertikal)</string>
+    <string name="reader_mode_webtoon_short">Webtoon</string>
+    <string name="reader_mode_webtoon_desc">Scroll vertikal mulus tanpa jeda, pas lebar layar</string>
+    <string name="reader_mode_rtl_title">Manga (Kanan ke Kiri)</string>
+    <string name="reader_mode_rtl_short">Manga RTL</string>
+    <string name="reader_mode_rtl_desc">Geser atau ketuk sisi kiri untuk lanjut — standar manga Jepang</string>
+    <string name="reader_mode_ltr_title">Komik (Kiri ke Kanan)</string>
+    <string name="reader_mode_ltr_short">Komik LTR</string>
+    <string name="reader_mode_ltr_desc">Geser atau ketuk sisi kanan untuk lanjut — standar komik barat</string>
+    <string name="reader_dual_page_title">Tampilan 2 Halaman (Spread)</string>
+    <string name="reader_dual_page_desc">Tampilkan dua halaman berdampingan di layar lebar &amp; foldable terbuka</string>
+    <string name="reader_spread_indicator">Hal %1$d–%2$d / %3$d</string>
+
+    <string name="gallery_search_desc">Cari riwayat</string>
+    <string name="gallery_search_hint">Cari chapter, halaman, atau bahasa…</string>
+    <string name="gallery_filter_all">Semua (%1$d)</string>
+    <string name="gallery_filter_chapters">Chapter (%1$d)</string>
+    <string name="gallery_filter_singles">Tunggal (%1$d)</string>
+    <string name="gallery_sort_newest">Terbaru</string>
+    <string name="gallery_sort_oldest">Terlama</string>
+    <string name="gallery_sort_name">A–Z</string>
+    <string name="gallery_empty_cta">Mulai Terjemahkan</string>
+    <string name="gallery_no_matches_title">Tidak ada terjemahan yang cocok</string>
+    <string name="gallery_clear_filters">Hapus filter</string>
+    <string name="gallery_menu_rename_single">Ubah Nama Halaman</string>
+    <string name="gallery_rename_single_title">Ubah Nama Halaman</string>
+    <string name="gallery_rename_single_label">Judul Halaman</string>
+
+    <string name="settings_appearance_reading">Tampilan &amp; Membaca</string>
+    <string name="settings_theme_label">Tema Aplikasi</string>
+    <string name="settings_theme_system">Sistem</string>
+    <string name="settings_theme_light">Terang</string>
+    <string name="settings_theme_dark">Gelap</string>
+    <string name="settings_default_reader_mode">Mode Baca Default</string>
+    <string name="settings_reader_mode_auto_desc">Deteksi otomatis strip Webtoon, manga Jepang RTL, atau komik LTR</string>
+    <string name="settings_show_other_providers">Tampilkan %1$d provider lainnya</string>
+    <string name="settings_hide_other_providers">Sembunyikan provider lainnya</string>
+    <string name="settings_api_key_optional_label">API Key (Opsional)</string>
+    <string name="settings_provider_api_key_label">API Key %1$s</string>
+    <string name="settings_typography_outline_summary">Outline %1$s</string>
+    <string name="settings_typography_line_summary">Baris %1$s</string>
+    <string name="settings_storage_empty">0 MB</string>
+    <string name="settings_github_repo">Repositori GitHub</string>
 </resources>

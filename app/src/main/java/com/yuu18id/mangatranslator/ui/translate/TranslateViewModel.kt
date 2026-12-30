@@ -34,11 +34,27 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 import com.yuu18id.mangatranslator.data.ml.Inpainter
 import com.yuu18id.mangatranslator.data.ml.TextRenderer
+import com.yuu18id.mangatranslator.data.storage.BitmapStorage
+import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
+import com.yuu18id.mangatranslator.data.storage.MediaExportCoordinator
+import com.yuu18id.mangatranslator.data.storage.MediaExportEvent
+import com.yuu18id.mangatranslator.data.storage.MediaExporter
 import com.yuu18id.mangatranslator.data.textline.TextPostProcessor
 import com.yuu18id.mangatranslator.data.translation.LlmErrorFormatter
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslationResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Immutable
 data class TranslateUiState(
@@ -54,12 +70,19 @@ data class TranslateUiState(
     val pendingDetections: List<com.yuu18id.mangatranslator.domain.model.Quadrilateral> = emptyList(),
     val sourceLang: Language? = null,
     val targetLang: Language = Language.ENG,
-    val translatorType: TranslatorType = TranslatorType.NONE,
+    val translatorType: TranslatorType = TranslatorType.GOOGLE,
+    val lastRenderedTargetLang: Language? = null,
+    val lastRenderedTranslatorType: TranslatorType? = null,
+    val providerStatuses: Map<TranslatorType, ProviderReadinessInfo> = emptyMap(),
     val error: String? = null,
     val savedHistoryId: Long? = null
 ) {
     val canFastRetranslate: Boolean get() = inpaintedImage != null && currentTextBlocks.isNotEmpty()
     val hasRetryCheckpoint: Boolean get() = translatedImage == null && canFastRetranslate
+    val hasPendingSelectionChange: Boolean
+        get() = translatedImage != null &&
+            ((lastRenderedTargetLang != null && lastRenderedTargetLang != targetLang) ||
+                (lastRenderedTranslatorType != null && lastRenderedTranslatorType != translatorType))
 }
 
 @Immutable
@@ -78,9 +101,20 @@ class TranslateViewModel @Inject constructor(
     private val textPostProcessor: TextPostProcessor,
     private val settingsRepository: SettingsRepository,
     private val historyRepository: HistoryRepository,
+    private val mediaExporter: MediaExporter,
     @ApplicationContext private val context: Context,
     private val onnxModelManager: com.yuu18id.mangatranslator.data.ml.OnnxModelManager
 ) : ViewModel() {
+
+    private val exportCoordinator = MediaExportCoordinator<String>(mediaExporter, viewModelScope)
+    val exportEvents: SharedFlow<MediaExportEvent> = exportCoordinator.exportEvents
+    val isExporting: StateFlow<Boolean> = exportCoordinator.exportingKeys
+        .map { it.isNotEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false
+        )
 
     private val _uiState = MutableStateFlow(TranslateUiState())
     val uiState: StateFlow<TranslateUiState> = _uiState.asStateFlow()
@@ -104,6 +138,11 @@ class TranslateViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.getTranslationConfig().collect { config ->
                 selectionTracker.onGlobalConfig(config.translator)?.let(::applySelectionToUiState)
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeProviderReadiness().collect { statuses ->
+                _uiState.update { it.copy(providerStatuses = statuses) }
             }
         }
     }
@@ -162,6 +201,8 @@ class TranslateViewModel @Inject constructor(
                         sourceLang = resetSelection?.sourceLang ?: it.sourceLang,
                         targetLang = resetSelection?.targetLang ?: it.targetLang,
                         translatorType = resetSelection?.translatorType ?: it.translatorType,
+                        lastRenderedTargetLang = null,
+                        lastRenderedTranslatorType = null,
                         error = null,
                         savedHistoryId = null,
                         isShowingDetectionEditor = false,
@@ -222,6 +263,8 @@ class TranslateViewModel @Inject constructor(
                             sourceLang = historySelection.sourceLang,
                             targetLang = historySelection.targetLang,
                             translatorType = historySelection.translatorType,
+                            lastRenderedTargetLang = record.item.targetLang,
+                            lastRenderedTranslatorType = record.item.translatorType,
                             savedHistoryId = record.item.id,
                             error = null,
                             isShowingDetectionEditor = false,
@@ -259,6 +302,56 @@ class TranslateViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+
+    fun switchToGoogleAndRetry() {
+        setTranslatorType(TranslatorType.GOOGLE)
+        if (_uiState.value.canFastRetranslate) {
+            retranslateTextOnly(newTranslatorType = TranslatorType.GOOGLE)
+        } else {
+            startTranslation()
+        }
+    }
+
+    fun onWriteConsentResult(granted: Boolean) {
+        exportCoordinator.onWriteConsentResult(granted)
+    }
+
+    fun saveTranslatedImage() {
+        val bmp = _translatedBitmap ?: return
+        viewModelScope.launch {
+            val file = prepareShareableTranslatedFile(bmp) ?: return@launch
+            val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            exportCoordinator.startExport(
+                keys = setOf("translate_single"),
+                requests = listOf(
+                    ExportImageRequest(
+                        sourceFilePath = file.absolutePath,
+                        fileName = "MangaTranslator_$dateStr",
+                        subFolder = null
+                    )
+                )
+            )
+        }
+    }
+
+    suspend fun prepareShareableTranslatedFile(bitmapOverride: Bitmap? = null): File? = withContext(Dispatchers.IO) {
+        val historyId = _uiState.value.savedHistoryId
+        if (historyId != null) {
+            val savedPath = historyRepository.getTranslationById(historyId)?.resultPath
+            if (!savedPath.isNullOrBlank()) {
+                val existing = File(savedPath)
+                if (existing.exists()) return@withContext existing
+            }
+        }
+        val bmp = bitmapOverride ?: _translatedBitmap ?: return@withContext null
+        if (bmp.isRecycled) return@withContext null
+        val shareDir = File(context.cacheDir, "share").apply { if (!exists()) mkdirs() }
+        val outFile = File(shareDir, "translated_share.png")
+        runCatching {
+            BitmapStorage.saveToPng(bmp, outFile)
+            outFile
+        }.getOrNull()
     }
 
     fun dismissDetectionEditor() {
@@ -611,6 +704,8 @@ class TranslateViewModel @Inject constructor(
                         translatedImage = resultBitmap.asImageBitmap(),
                         inpaintedImage = _inpaintedBitmap?.asImageBitmap(),
                         currentTextBlocks = result.textBlocks,
+                        lastRenderedTargetLang = result.config.translator.targetLang,
+                        lastRenderedTranslatorType = result.config.translator.translatorType,
                         error = null
                     )
                 }

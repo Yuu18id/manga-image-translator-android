@@ -27,7 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
+import com.yuu18id.mangatranslator.ui.theme.DevicePosture
 import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.rememberDevicePosture
+import com.yuu18id.mangatranslator.ui.theme.resolveStackedPanelMaxHeightDp
 import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -84,16 +87,26 @@ fun DetectionEditorDialog(
         )
     }
 
+    val devicePosture = rememberDevicePosture()
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val widthDp = maxWidth.value.roundToInt()
+        val heightDp = maxHeight.value.roundToInt()
         val paneMode = resolveWorkspacePaneMode(
-            widthDp = maxWidth.value.roundToInt(),
-            heightDp = maxHeight.value.roundToInt()
+            widthDp = widthDp,
+            heightDp = heightDp,
+            isTabletopPosture = devicePosture is DevicePosture.Tabletop
         )
-        val stackedBottomMaxHeight = (maxHeight * 0.46f).coerceAtLeast(140.dp)
+        val stackedBottomMaxHeight = resolveStackedPanelMaxHeightDp(
+            containerHeightDp = heightDp,
+            fraction = 0.42f,
+            minDp = 88,
+            maxDp = 240
+        ).dp
         val sidePanelWidth = (maxWidth * 0.36f).coerceIn(250.dp, 330.dp)
 
         val detectionControlsContent: @Composable () -> Unit = {
@@ -228,6 +241,7 @@ fun DetectionEditorDialog(
         }
 
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
                     title = {
@@ -333,12 +347,65 @@ fun DetectionEditorDialog(
                 }
             }
         ) { paddingValues ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .consumeWindowInsets(paddingValues)
-            ) {
+            if (paneMode == WorkspacePaneMode.TABLETOP) {
+                val hingeGap = (devicePosture as? DevicePosture.Tabletop)?.hingeHeightDp?.coerceAtLeast(16.dp) ?: 20.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .consumeWindowInsets(paddingValues)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        DetectionEditorCanvas(
+                            imageBitmap = imageBitmap,
+                            boxes = boxes,
+                            selectedBoxId = selectedBoxId,
+                            isAddBoxMode = isAddBoxMode,
+                            onSelectBox = { id ->
+                                selectedBoxId = id
+                                if (id != null) isAddBoxMode = false
+                            },
+                            onUpdateBox = { updated ->
+                                applyBoxMutation(boxes.map { if (it.id == updated.id) updated else it })
+                            },
+                            onAddNewBox = { rect ->
+                                val newBox = EditableBox.fromRect(nextBoxId++, rect)
+                                applyBoxMutation(boxes + newBox)
+                                selectedBoxId = newBox.id
+                                isAddBoxMode = false
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(hingeGap))
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        tonalElevation = 6.dp,
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            detectionControlsContent()
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .consumeWindowInsets(paddingValues)
+                ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -391,6 +458,7 @@ fun DetectionEditorDialog(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -9,14 +9,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yuu18id.mangatranslator.domain.model.AppThemeMode
+import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import com.yuu18id.mangatranslator.service.BatchTranslationManager
 import com.yuu18id.mangatranslator.service.BatchTranslationService
 import com.yuu18id.mangatranslator.ui.navigation.AppNavigation
 import com.yuu18id.mangatranslator.ui.reader.ReaderViewModel
 import com.yuu18id.mangatranslator.ui.theme.MangaTranslatorTheme
-import androidx.compose.runtime.mutableStateOf
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
@@ -28,8 +32,13 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var batchTranslationManager: Lazy<BatchTranslationManager>
 
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
     private val sharedImageRequestState = mutableStateOf<Pair<Uri, Long>?>(null)
     private var nextShareToken = 0L
+    private val batchShareTokenState = mutableStateOf(0L)
+    private var nextBatchShareToken = 0L
     private val readerDeepLinkState = mutableStateOf<Pair<List<Long>, Long>?>(null)
     private var nextReaderDeepLinkToken = 0L
 
@@ -40,7 +49,9 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            MangaTranslatorTheme {
+            val themeMode by settingsRepository.getAppThemeMode()
+                .collectAsStateWithLifecycle(initialValue = AppThemeMode.SYSTEM)
+            MangaTranslatorTheme(themeMode = themeMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -50,6 +61,7 @@ class MainActivity : ComponentActivity() {
                     AppNavigation(
                         initialImageUri = shareReq?.first,
                         initialShareToken = shareReq?.second ?: 0L,
+                        initialBatchShareToken = batchShareTokenState.value,
                         initialReaderIds = readerReq?.first ?: emptyList(),
                         initialReaderToken = readerReq?.second ?: 0L
                     )
@@ -87,6 +99,21 @@ class MainActivity : ComponentActivity() {
             val protectedDirs = listOfNotNull(filesDir, cacheDir, dataDir)
             if (isSafeExternalShareUri(uri, protectedDirs)) {
                 sharedImageRequestState.value = uri to (++nextShareToken)
+            }
+            return
+        }
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE && intent.type?.startsWith("image/") == true) {
+            val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                ?: emptyList()
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            intent.action = null
+            val protectedDirs = listOfNotNull(filesDir, cacheDir, dataDir)
+            val safeUris = uris.filter { isSafeExternalShareUri(it, protectedDirs) }
+            if (safeUris.size == 1) {
+                sharedImageRequestState.value = safeUris.first() to (++nextShareToken)
+            } else if (safeUris.size > 1) {
+                batchTranslationManager.get().addImages(safeUris)
+                batchShareTokenState.value = ++nextBatchShareToken
             }
         }
     }

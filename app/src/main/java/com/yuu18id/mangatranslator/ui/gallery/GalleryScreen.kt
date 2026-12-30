@@ -1,32 +1,37 @@
 package com.yuu18id.mangatranslator.ui.gallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,20 +42,69 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryGroup
 import com.yuu18id.mangatranslator.ui.theme.resolveCenteredHorizontalPaddingDp
+import com.yuu18id.mangatranslator.ui.theme.resolveGalleryGridMinSizeDp
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+
+internal enum class GalleryFilter {
+    ALL,
+    CHAPTERS,
+    SINGLES
+}
+
+internal enum class GallerySort {
+    NEWEST,
+    OLDEST,
+    NAME_AZ
+}
+
+internal fun filterAndSortGalleryItems(
+    items: List<TranslationHistoryGroup>,
+    filter: GalleryFilter,
+    sort: GallerySort,
+    query: String,
+    fallbackSingleTitle: String
+): List<TranslationHistoryGroup> {
+    val cleanQuery = query.trim().lowercase(Locale.ROOT)
+    val filtered = items.filter { group ->
+        val passesType = when (filter) {
+            GalleryFilter.ALL -> true
+            GalleryFilter.CHAPTERS -> group is TranslationHistoryGroup.Album
+            GalleryFilter.SINGLES -> group is TranslationHistoryGroup.Single
+        }
+        if (!passesType) return@filter false
+        if (cleanQuery.isEmpty()) return@filter true
+        val title = resolveGalleryCardTitle(group, fallbackSingleTitle).lowercase(Locale.ROOT)
+        val sourceCode = (group.sourceLang?.code ?: "auto").lowercase(Locale.ROOT)
+        val targetCode = group.targetLang.code.lowercase(Locale.ROOT)
+        val targetName = group.targetLang.displayName.lowercase(Locale.ROOT)
+        title.contains(cleanQuery) ||
+            sourceCode.contains(cleanQuery) ||
+            targetCode.contains(cleanQuery) ||
+            targetName.contains(cleanQuery)
+    }
+    return when (sort) {
+        GallerySort.NEWEST -> filtered.sortedByDescending { it.timestamp }
+        GallerySort.OLDEST -> filtered.sortedBy { it.timestamp }
+        GallerySort.NAME_AZ -> filtered.sortedBy {
+            resolveGalleryCardTitle(it, fallbackSingleTitle).lowercase(Locale.ROOT)
+        }
+    }
+}
 
 internal fun formatCompactHistoryDate(
     timestampMs: Long,
@@ -87,6 +141,7 @@ internal fun resolveGalleryCardMeta(
 fun GalleryScreen(
     viewModel: GalleryViewModel = hiltViewModel(),
     onNavigateBack: (() -> Unit)? = null,
+    onNavigateToHome: (() -> Unit)? = null,
     onNavigateToReader: (String) -> Unit,
     onNavigateToTranslate: (String) -> Unit = {},
     onNavigateToSettings: (() -> Unit)? = null
@@ -106,29 +161,68 @@ fun GalleryScreen(
         snackbarHostState = snackbarHostState
     )
 
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(GalleryFilter.ALL) }
+    var selectedSort by remember { mutableStateOf(GallerySort.NEWEST) }
+
     var showClearAllDialog by remember { mutableStateOf(false) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var albumToRename by remember { mutableStateOf<TranslationHistoryGroup.Album?>(null) }
+    var itemToRename by remember { mutableStateOf<TranslationHistoryGroup?>(null) }
     var itemToDelete by remember { mutableStateOf<TranslationHistoryGroup?>(null) }
     var renameInputText by remember { mutableStateOf("") }
 
-    // Intercept back button when in selection mode
-    BackHandler(enabled = isSelectionMode) {
-        selectedKeys = emptySet()
+    val fallbackSingleTitle = stringResource(R.string.gallery_single_page_title)
+    val displayedItems = remember(items, selectedFilter, selectedSort, searchQuery, fallbackSingleTitle) {
+        filterAndSortGalleryItems(
+            items = items,
+            filter = selectedFilter,
+            sort = selectedSort,
+            query = searchQuery,
+            fallbackSingleTitle = fallbackSingleTitle
+        )
     }
 
-    // Rename Album Dialog
-    if (albumToRename != null) {
+    val chapterCount = remember(items) { items.count { it is TranslationHistoryGroup.Album } }
+    val singleCount = remember(items) { items.count { it is TranslationHistoryGroup.Single } }
+
+    // Intercept back button when in selection or search mode
+    BackHandler(enabled = isSelectionMode || showSearchBar) {
+        if (isSelectionMode) {
+            selectedKeys = emptySet()
+        } else {
+            showSearchBar = false
+            searchQuery = ""
+        }
+    }
+
+    // Rename Album or Single Page Dialog
+    val renameTarget = itemToRename
+    if (renameTarget != null) {
         AlertDialog(
-            onDismissRequest = { albumToRename = null },
+            onDismissRequest = { itemToRename = null },
             icon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text(stringResource(R.string.album_rename_edit)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (renameTarget is TranslationHistoryGroup.Album) R.string.album_rename_edit
+                        else R.string.gallery_rename_single_title
+                    )
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = renameInputText,
                     onValueChange = { renameInputText = it },
-                    label = { Text(stringResource(R.string.album_name_label)) },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (renameTarget is TranslationHistoryGroup.Album) R.string.album_name_label
+                                else R.string.gallery_rename_single_label
+                            )
+                        )
+                    },
                     placeholder = { Text(stringResource(R.string.album_rename_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -138,17 +232,20 @@ fun GalleryScreen(
                 Button(
                     enabled = renameInputText.isNotBlank(),
                     onClick = {
-                        albumToRename?.let { album ->
-                            viewModel.renameAlbum(album.batchId, renameInputText)
+                        when (renameTarget) {
+                            is TranslationHistoryGroup.Album ->
+                                viewModel.renameAlbum(renameTarget.batchId, renameInputText)
+                            is TranslationHistoryGroup.Single ->
+                                viewModel.renameSingleItem(renameTarget.item.id, renameInputText)
                         }
-                        albumToRename = null
+                        itemToRename = null
                     }
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { albumToRename = null }) {
+                TextButton(onClick = { itemToRename = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -238,10 +335,10 @@ fun GalleryScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (isSelectionMode) {
-                // Contextual Action Bar (Google Photos Style)
                 TopAppBar(
                     title = {
                         Text(
@@ -259,10 +356,10 @@ fun GalleryScreen(
                     },
                     actions = {
                         IconButton(onClick = {
-                            selectedKeys = if (selectedKeys.size == items.size) {
+                            selectedKeys = if (selectedKeys.size == displayedItems.size) {
                                 emptySet()
                             } else {
-                                items.map { it.key }.toSet()
+                                displayedItems.map { it.key }.toSet()
                             }
                         }) {
                             Icon(Icons.Default.SelectAll, contentDescription = stringResource(R.string.action_select_all))
@@ -324,6 +421,17 @@ fun GalleryScreen(
                     },
                     actions = {
                         if (items.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    showSearchBar = !showSearchBar
+                                    if (!showSearchBar) searchQuery = ""
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                                    contentDescription = stringResource(R.string.gallery_search_desc)
+                                )
+                            }
                             Box {
                                 IconButton(onClick = { showMenu = true }) {
                                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.gallery_item_more_desc))
@@ -395,8 +503,16 @@ fun GalleryScreen(
                         text = stringResource(R.string.gallery_empty_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
+                    if (onNavigateToHome != null) {
+                        Spacer(modifier = Modifier.height(18.dp))
+                        FilledTonalButton(onClick = onNavigateToHome) {
+                            Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.gallery_empty_cta))
+                        }
+                    }
                 }
             }
         } else {
@@ -412,74 +528,197 @@ fun GalleryScreen(
                     minEdgePaddingDp = 12
                 ).dp
 
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 152.dp),
-                    contentPadding = PaddingValues(
-                        start = insetStart + horizontalPad,
-                        end = insetEnd + horizontalPad,
-                        top = innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 16.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = insetStart,
+                            end = insetEnd,
+                            top = innerPadding.calculateTopPadding()
+                        )
                 ) {
-                items(
-                    items = items,
-                    key = { it.key },
-                    contentType = { if (it is TranslationHistoryGroup.Album) "album" else "single" }
-                ) { item ->
-                    val isSelected by remember(item.key) { derivedStateOf { selectedKeys.contains(item.key) } }
-                    val isItemExporting = exportingKeys.contains(item.key)
-
-                    GalleryHistoryCard(
-                        group = item,
-                        isSelected = isSelected,
-                        isSelectionMode = isSelectionMode,
-                        isExporting = isItemExporting,
-                        onClick = {
-                            if (isSelectionMode) {
-                                selectedKeys = if (isSelected) selectedKeys - item.key else selectedKeys + item.key
-                            } else {
-                                when (item) {
-                                    is TranslationHistoryGroup.Single -> onNavigateToReader(item.item.id.toString())
-                                    is TranslationHistoryGroup.Album -> {
-                                        val idsArg = item.pageItems.map { it.id }.joinToString(",")
-                                        onNavigateToReader(idsArg)
+                    AnimatedVisibility(visible = showSearchBar && !isSelectionMode) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(stringResource(R.string.gallery_search_hint)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = if (searchQuery.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_close))
                                     }
                                 }
+                            } else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad, vertical = 6.dp)
+                        )
+                    }
+
+                    // Filter & Sort Strip
+                    if (!isSelectionMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = horizontalPad, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = selectedFilter == GalleryFilter.ALL,
+                                onClick = { selectedFilter = GalleryFilter.ALL },
+                                label = { Text(stringResource(R.string.gallery_filter_all, items.size)) }
+                            )
+                            if (chapterCount > 0) {
+                                FilterChip(
+                                    selected = selectedFilter == GalleryFilter.CHAPTERS,
+                                    onClick = { selectedFilter = GalleryFilter.CHAPTERS },
+                                    label = { Text(stringResource(R.string.gallery_filter_chapters, chapterCount)) }
+                                )
                             }
-                        },
-                        onLongClick = {
-                            if (!isSelectionMode) {
-                                selectedKeys = setOf(item.key)
+                            if (singleCount > 0) {
+                                FilterChip(
+                                    selected = selectedFilter == GalleryFilter.SINGLES,
+                                    onClick = { selectedFilter = GalleryFilter.SINGLES },
+                                    label = { Text(stringResource(R.string.gallery_filter_singles, singleCount)) }
+                                )
                             }
-                        },
-                        onSave = {
-                            exportLaunchers.runWithReadPermission {
-                                when (item) {
-                                    is TranslationHistoryGroup.Single -> viewModel.saveSingleItem(item.item)
-                                    is TranslationHistoryGroup.Album -> viewModel.saveAlbum(item)
+                            AssistChip(
+                                onClick = {
+                                    selectedSort = when (selectedSort) {
+                                        GallerySort.NEWEST -> GallerySort.OLDEST
+                                        GallerySort.OLDEST -> GallerySort.NAME_AZ
+                                        GallerySort.NAME_AZ -> GallerySort.NEWEST
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (selectedSort) {
+                                                GallerySort.NEWEST -> R.string.gallery_sort_newest
+                                                GallerySort.OLDEST -> R.string.gallery_sort_oldest
+                                                GallerySort.NAME_AZ -> R.string.gallery_sort_name
+                                            }
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    if (displayedItems.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.gallery_no_matches_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                TextButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        selectedFilter = GalleryFilter.ALL
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.gallery_clear_filters))
                                 }
                             }
-                        },
-                        onReTranslate = {
-                            if (item is TranslationHistoryGroup.Single) {
-                                onNavigateToTranslate("history:${item.item.id}")
-                            }
-                        },
-                        onRename = {
-                            if (item is TranslationHistoryGroup.Album) {
-                                albumToRename = item
-                                renameInputText = item.title
-                            }
-                        },
-                        onDelete = {
-                            itemToDelete = item
                         }
-                    )
+                    } else {
+                        val gridMinSizeDp = resolveGalleryGridMinSizeDp(availableWidthDp)
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = gridMinSizeDp.dp),
+                            contentPadding = PaddingValues(
+                                start = horizontalPad,
+                                end = horizontalPad,
+                                top = 6.dp,
+                                bottom = innerPadding.calculateBottomPadding() + 16.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            items(
+                                items = displayedItems,
+                                key = { it.key },
+                                contentType = { if (it is TranslationHistoryGroup.Album) "album" else "single" }
+                            ) { item ->
+                                val isSelected by remember(item.key) { derivedStateOf { selectedKeys.contains(item.key) } }
+                                val isItemExporting = exportingKeys.contains(item.key)
+
+                                GalleryHistoryCard(
+                                    group = item,
+                                    isSelected = isSelected,
+                                    isSelectionMode = isSelectionMode,
+                                    isExporting = isItemExporting,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedKeys = if (isSelected) selectedKeys - item.key else selectedKeys + item.key
+                                        } else {
+                                            when (item) {
+                                                is TranslationHistoryGroup.Single -> onNavigateToReader(item.item.id.toString())
+                                                is TranslationHistoryGroup.Album -> {
+                                                    val idsArg = item.pageItems.map { it.id }.joinToString(",")
+                                                    onNavigateToReader(idsArg)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!isSelectionMode) {
+                                            selectedKeys = setOf(item.key)
+                                        }
+                                    },
+                                    onSave = {
+                                        exportLaunchers.runWithReadPermission {
+                                            when (item) {
+                                                is TranslationHistoryGroup.Single -> viewModel.saveSingleItem(item.item)
+                                                is TranslationHistoryGroup.Album -> viewModel.saveAlbum(item)
+                                            }
+                                        }
+                                    },
+                                    onReTranslate = {
+                                        if (item is TranslationHistoryGroup.Single) {
+                                            onNavigateToTranslate("history:${item.item.id}")
+                                        }
+                                    },
+                                    onRename = {
+                                        itemToRename = item
+                                        renameInputText = when (item) {
+                                            is TranslationHistoryGroup.Album -> item.title
+                                            is TranslationHistoryGroup.Single -> item.item.batchName.orEmpty()
+                                        }
+                                    },
+                                    onDelete = {
+                                        itemToDelete = item
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
-            }
             }
         }
     }
@@ -764,18 +1003,27 @@ private fun GalleryHistoryCard(
                                         onSave()
                                     }
                                 )
-                                if (group is TranslationHistoryGroup.Album) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.gallery_menu_rename_album)) },
-                                        leadingIcon = {
-                                            Icon(Icons.Default.Edit, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            showCardMenu = false
-                                            onRename()
-                                        }
-                                    )
-                                } else {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (group is TranslationHistoryGroup.Album) {
+                                                    R.string.gallery_menu_rename_album
+                                                } else {
+                                                    R.string.gallery_menu_rename_single
+                                                }
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showCardMenu = false
+                                        onRename()
+                                    }
+                                )
+                                if (group is TranslationHistoryGroup.Single) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.gallery_retranslate_btn)) },
                                         leadingIcon = {
@@ -810,8 +1058,6 @@ private fun GalleryHistoryCard(
                             }
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.height(36.dp))
                 }
             }
         }
@@ -820,27 +1066,21 @@ private fun GalleryHistoryCard(
 
 @Composable
 private fun SelectionIndicator(isSelected: Boolean) {
-    if (isSelected) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp)
-        ) {
+    Surface(
+        shape = CircleShape,
+        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f),
+        border = if (!isSelected) BorderStroke(1.5.dp, Color.White) else null,
+        modifier = Modifier.size(24.dp)
+    ) {
+        if (isSelected) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = stringResource(R.string.gallery_selected_badge),
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-    } else {
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.4f),
-            border = BorderStroke(2.dp, Color.White),
-            modifier = Modifier.size(24.dp)
-        ) {}
     }
 }

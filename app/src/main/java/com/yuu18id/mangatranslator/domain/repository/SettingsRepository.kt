@@ -1,11 +1,15 @@
 package com.yuu18id.mangatranslator.domain.repository
 
 import com.yuu18id.mangatranslator.data.translation.model.AiModelInfo
+import com.yuu18id.mangatranslator.domain.model.AppThemeMode
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
+import com.yuu18id.mangatranslator.domain.model.ReaderMode
 import com.yuu18id.mangatranslator.domain.model.StoredApiKeyVerification
 import com.yuu18id.mangatranslator.domain.model.TranslationConfig
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface SettingsRepository {
     fun getTranslationConfig(): Flow<TranslationConfig>
@@ -14,7 +18,7 @@ interface SettingsRepository {
     
     fun getApiKey(translatorType: TranslatorType): Flow<String>
     suspend fun saveApiKey(translatorType: TranslatorType, key: String): Boolean
-    fun hasUnencryptedApiKeys(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+    fun hasUnencryptedApiKeys(): Flow<Boolean> = flowOf(false)
 
     fun getApiKeyVerifications(): Flow<Map<TranslatorType, StoredApiKeyVerification>>
     suspend fun saveApiKeyVerification(
@@ -45,4 +49,15 @@ interface SettingsRepository {
 
     fun getTypesetStylePresets(): Flow<List<TypesetStylePreset>>
     suspend fun saveTypesetStylePresets(presets: List<TypesetStylePreset>)
+
+    fun getAppThemeMode(): Flow<AppThemeMode> = flowOf(AppThemeMode.SYSTEM)
+    suspend fun saveAppThemeMode(mode: AppThemeMode) {}
+
+    fun getReaderMode(): Flow<ReaderMode> = flowOf(ReaderMode.AUTO)
+    suspend fun saveReaderMode(mode: ReaderMode) {}
+
+    fun hasCompletedOnboarding(): Flow<Boolean> = flowOf(true)
+    suspend fun setOnboardingCompleted(completed: Boolean) {}
+
+    fun observeProviderReadiness(): Flow<Map<TranslatorType, ProviderReadinessInfo>> = flowOf(emptyMap())
 }

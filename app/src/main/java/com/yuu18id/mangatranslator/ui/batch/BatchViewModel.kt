@@ -3,22 +3,36 @@ package com.yuu18id.mangatranslator.ui.batch
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.yuu18id.mangatranslator.domain.model.BatchUiState
 import com.yuu18id.mangatranslator.domain.model.Language
+import com.yuu18id.mangatranslator.domain.model.ProviderReadinessInfo
 import com.yuu18id.mangatranslator.domain.model.Quadrilateral
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import com.yuu18id.mangatranslator.service.BatchTranslationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 @HiltViewModel
 class BatchViewModel @Inject constructor(
-    private val batchTranslationManager: BatchTranslationManager
+    private val batchTranslationManager: BatchTranslationManager,
+    settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     val uiState: StateFlow<BatchUiState> = batchTranslationManager.uiState
+
+    val providerStatuses: StateFlow<Map<TranslatorType, ProviderReadinessInfo>> =
+        settingsRepository.observeProviderReadiness()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyMap()
+            )
 
     fun addImages(uris: List<Uri>) = batchTranslationManager.addImages(uris)
 

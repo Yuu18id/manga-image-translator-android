@@ -1,5 +1,10 @@
 package com.yuu18id.mangatranslator.ui.translate
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,19 +27,28 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuu18id.mangatranslator.R
+import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.gallery.CollectMediaExportEvents
+import com.yuu18id.mangatranslator.ui.gallery.rememberMediaExportLaunchers
+import com.yuu18id.mangatranslator.ui.theme.DevicePosture
 import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
 import com.yuu18id.mangatranslator.ui.theme.adjustViewportTransformForResize
 import com.yuu18id.mangatranslator.ui.theme.computeViewportDoubleTapTransform
 import com.yuu18id.mangatranslator.ui.theme.detectViewportPinchPanGestures
+import com.yuu18id.mangatranslator.ui.theme.rememberDevicePosture
+import com.yuu18id.mangatranslator.ui.theme.resolveStackedPanelMaxHeightDp
 import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,13 +56,37 @@ import kotlin.math.roundToInt
 fun TranslateScreen(
     imageUri: String? = null,
     viewModel: TranslateViewModel = hiltViewModel(),
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    onNavigateToSettings: (TranslatorType?) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
+    val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val exportLaunchers = rememberMediaExportLaunchers(
+        onWriteConsentResult = viewModel::onWriteConsentResult
+    )
+
+    CollectMediaExportEvents(
+        exportEvents = viewModel.exportEvents,
+        exportLaunchers = exportLaunchers,
+        snackbarHostState = snackbarHostState
+    )
+
     var lastLoadedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showFullRescanDialog by remember { mutableStateOf(false) }
+
+    val nextImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri: Uri? ->
+        if (pickedUri != null) {
+            lastLoadedImageUri = pickedUri.toString()
+            viewModel.setImageUri(pickedUri)
+        }
+    }
 
     if (showFullRescanDialog) {
         AlertDialog(
@@ -105,20 +143,60 @@ fun TranslateScreen(
             val alreadyLoaded = lastLoadedImageUri == imageUri && uiState.originalImage != null
             if (!alreadyLoaded) {
                 lastLoadedImageUri = imageUri
-                viewModel.setImageUri(android.net.Uri.parse(imageUri))
+                viewModel.setImageUri(Uri.parse(imageUri))
             }
         }
     }
 
+    val devicePosture = rememberDevicePosture()
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val widthDp = maxWidth.value.roundToInt()
+        val heightDp = maxHeight.value.roundToInt()
+        val isCompactTopBar = widthDp < 360
         val paneMode = resolveWorkspacePaneMode(
-            widthDp = maxWidth.value.roundToInt(),
-            heightDp = maxHeight.value.roundToInt()
+            widthDp = widthDp,
+            heightDp = heightDp,
+            isTabletopPosture = devicePosture is DevicePosture.Tabletop
         )
         val isShortStacked = paneMode == WorkspacePaneMode.STACKED && maxHeight < 620.dp
-        val stackedControlsMaxHeight = (maxHeight * 0.52f).coerceAtLeast(180.dp)
+        val stackedControlsMaxHeight = resolveStackedPanelMaxHeightDp(
+            containerHeightDp = heightDp,
+            fraction = 0.48f,
+            minDp = 110,
+            maxDp = 320
+        ).dp
+
+        val triggerShare: () -> Unit = {
+            coroutineScope.launch {
+                val file = viewModel.prepareShareableTranslatedFile() ?: return@launch
+                runCatching {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.provider",
+                        file
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newRawUri(null, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(intent, context.getString(R.string.action_share))
+                    )
+                }
+            }
+        }
+        val triggerPickAnother: () -> Unit = {
+            nextImagePicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
 
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = {
@@ -143,34 +221,105 @@ fun TranslateScreen(
                         }
                     },
                     actions = {
-                        if (!progressState.isTranslating &&
-                            (uiState.translatedImage != null || uiState.canFastRetranslate)
-                        ) {
+                        if (!progressState.isTranslating && uiState.translatedImage != null) {
+                            // Direct Save to Device
+                            IconButton(
+                                onClick = {
+                                    if (!isExporting) {
+                                        exportLaunchers.runWithReadPermission {
+                                            viewModel.saveTranslatedImage()
+                                        }
+                                    }
+                                },
+                                enabled = !isExporting
+                            ) {
+                                if (isExporting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = stringResource(R.string.action_save_to_gallery)
+                                    )
+                                }
+                            }
+
+                            if (!isCompactTopBar) {
+                                // Direct Share
+                                IconButton(onClick = triggerShare) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = stringResource(R.string.action_share)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!progressState.isTranslating && !isCompactTopBar) {
+                            IconButton(onClick = triggerPickAnother) {
+                                Icon(
+                                    imageVector = Icons.Default.AddPhotoAlternate,
+                                    contentDescription = stringResource(R.string.translate_pick_another_image)
+                                )
+                            }
+                        }
+
+                        val hasOverflowActions = !progressState.isTranslating &&
+                            (isCompactTopBar || uiState.translatedImage != null || uiState.canFastRetranslate)
+                        if (hasOverflowActions) {
                             Box {
                                 IconButton(onClick = { showOverflowMenu = true }) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
-                                        contentDescription = stringResource(R.string.translate_full_rescan)
+                                        contentDescription = stringResource(R.string.gallery_item_more_desc)
                                     )
                                 }
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
                                     onDismissRequest = { showOverflowMenu = false }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.translate_full_rescan_menu)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.DocumentScanner,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showFullRescanDialog = true
-                                        }
-                                    )
+                                    if (isCompactTopBar && uiState.translatedImage != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.action_share)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Share, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                triggerShare()
+                                            }
+                                        )
+                                    }
+                                    if (isCompactTopBar) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.translate_pick_another_image)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                triggerPickAnother()
+                                            }
+                                        )
+                                    }
+                                    if (uiState.translatedImage != null || uiState.canFastRetranslate) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.translate_full_rescan_menu)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.DocumentScanner,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showFullRescanDialog = true
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -188,8 +337,10 @@ fun TranslateScreen(
                     isTranslating = progressState.isTranslating,
                     isReviewModeEnabled = uiState.isReviewModeEnabled,
                     showReviewToggle = uiState.translatedImage == null && !uiState.canFastRetranslate,
+                    providerStatuses = uiState.providerStatuses,
                     onTargetLangChanged = viewModel::setTargetLang,
                     onTranslatorTypeChanged = viewModel::setTranslatorType,
+                    onConfigureApiKey = { provider -> onNavigateToSettings(provider) },
                     onToggleReviewMode = viewModel::toggleReviewMode
                 )
 
@@ -203,6 +354,11 @@ fun TranslateScreen(
                     TranslationErrorBanner(
                         errorMessage = uiState.error!!,
                         showCheckpointHint = uiState.hasRetryCheckpoint,
+                        activeProvider = uiState.translatorType,
+                        onConfigureApiKey = if (uiState.translatorType.requiresApiKey) {
+                            { onNavigateToSettings(uiState.translatorType) }
+                        } else null,
+                        onUseFreeGoogle = { viewModel.switchToGoogleAndRetry() },
                         onDismiss = viewModel::clearError
                     )
                 }
@@ -213,6 +369,7 @@ fun TranslateScreen(
                     hasOriginal = uiState.originalImage != null,
                     hasTranslated = uiState.translatedImage != null,
                     canFastRetranslate = uiState.canFastRetranslate,
+                    hasPendingSelectionChange = uiState.hasPendingSelectionChange,
                     onCancel = viewModel::cancelTranslation,
                     onTranslate = viewModel::startTranslation,
                     onFastRetranslate = { viewModel.retranslateTextOnly() },
@@ -243,6 +400,36 @@ fun TranslateScreen(
                         modifier = Modifier
                             .weight(0.85f)
                             .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        controlsContent()
+                    }
+                }
+            } else if (paneMode == WorkspacePaneMode.TABLETOP) {
+                val hingeGap = (devicePosture as? DevicePosture.Tabletop)?.hingeHeightDp?.coerceAtLeast(16.dp) ?: 20.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TranslateImageViewer(
+                        originalImage = uiState.originalImage,
+                        translatedImage = uiState.translatedImage,
+                        showOriginal = uiState.showOriginal,
+                        onToggleOriginal = viewModel::toggleShowOriginal,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(hingeGap))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -422,7 +609,7 @@ fun TranslateImageViewer(
             if (imageBitmap != null) {
                 Image(
                     bitmap = imageBitmap,
-                    contentDescription = "Translation Image",
+                    contentDescription = stringResource(R.string.translate_image_desc),
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -455,8 +642,8 @@ fun TranslateImageViewer(
             // Quick Comparison Pill (when translation result is ready)
             if (translatedImage != null && originalImage != null) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 4.dp,
                     modifier = Modifier
@@ -464,31 +651,41 @@ fun TranslateImageViewer(
                         .padding(12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilterChip(
                             selected = showOriginal,
                             onClick = { if (!showOriginal) onToggleOriginal() },
-                            label = { Text(stringResource(R.string.translate_toggle_original), style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    stringResource(R.string.translate_toggle_original),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
                             border = null,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 38.dp)
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         FilterChip(
                             selected = !showOriginal,
                             onClick = { if (showOriginal) onToggleOriginal() },
-                            label = { Text(stringResource(R.string.translate_toggle_translated), style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    stringResource(R.string.translate_toggle_translated),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
                             border = null,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 38.dp)
                         )
                     }
                 }

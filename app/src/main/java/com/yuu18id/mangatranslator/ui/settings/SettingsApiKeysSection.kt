@@ -45,14 +45,19 @@ import kotlinx.coroutines.delay
 @Composable
 fun ApiKeysSettingsSection(
     viewModel: SettingsViewModel,
-    uiState: SettingsUiState
+    uiState: SettingsUiState,
+    initialFocusedProvider: TranslatorType? = null
 ) {
     val activeProvider = uiState.config.translator.translatorType
     var expandedProvider by remember { mutableStateOf<TranslatorType?>(null) }
     var hasUserToggled by remember { mutableStateOf(false) }
+    var showAllProviders by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeProvider) {
-        if (!hasUserToggled && activeProvider.requiresApiKey) {
+    LaunchedEffect(initialFocusedProvider, activeProvider) {
+        if (initialFocusedProvider != null && initialFocusedProvider.requiresApiKey) {
+            expandedProvider = initialFocusedProvider
+            hasUserToggled = true
+        } else if (!hasUserToggled && activeProvider.requiresApiKey) {
             expandedProvider = activeProvider
         }
     }
@@ -114,7 +119,40 @@ fun ApiKeysSettingsSection(
                 )
             }
 
-            providers.forEach { (type, name, portalUrl) ->
+            val (primaryProviders, otherProviders) = remember(
+                providers,
+                activeProvider,
+                initialFocusedProvider,
+                expandedProvider,
+                uiState.apiKeys,
+                uiState.savedVerifications
+            ) {
+                val featured = providers.filter { (type, _, _) ->
+                    type == activeProvider ||
+                        type == initialFocusedProvider ||
+                        type == expandedProvider ||
+                        !uiState.apiKeys[type].isNullOrBlank() ||
+                        uiState.savedVerifications[type]?.state == ApiKeyVerificationState.VERIFIED
+                }
+                val initialFeatured = if (featured.isNotEmpty()) {
+                    featured
+                } else {
+                    // Default highlight: top 2 popular AI providers so Settings stays scannable
+                    providers.filter { (type, _, _) ->
+                        type == TranslatorType.GEMINI || type == TranslatorType.GROQ
+                    }
+                }
+                val featuredTypes = initialFeatured.map { it.first }.toSet()
+                initialFeatured to providers.filter { (type, _, _) -> type !in featuredTypes }
+            }
+
+            val visibleProviders = if (showAllProviders) {
+                primaryProviders + otherProviders
+            } else {
+                primaryProviders
+            }
+
+            visibleProviders.forEach { (type, name, portalUrl) ->
                 val currentKey = uiState.apiKeys[type] ?: ""
                 val keyStatus = uiState.getKeyStatus(type)
                 val isCurrentDefault = activeProvider == type
@@ -146,6 +184,29 @@ fun ApiKeysSettingsSection(
                     },
                     onModelSelected = { modelId -> viewModel.selectModel(type, modelId) }
                 )
+            }
+
+            if (otherProviders.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { showAllProviders = !showAllProviders },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (showAllProviders) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showAllProviders) {
+                            stringResource(R.string.settings_hide_other_providers)
+                        } else {
+                            stringResource(R.string.settings_show_other_providers, otherProviders.size)
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }
@@ -398,7 +459,11 @@ fun ProviderApiKeyCard(
                     }
 
                     ApiKeyInputField(
-                        label = if (providerType == TranslatorType.CUSTOM) "API Key (Optional)" else "$title API Key",
+                        label = if (providerType == TranslatorType.CUSTOM) {
+                            stringResource(R.string.settings_api_key_optional_label)
+                        } else {
+                            stringResource(R.string.settings_provider_api_key_label, title)
+                        },
                         placeholder = if (providerType == TranslatorType.PAPAGO) {
                             stringResource(R.string.settings_papago_hint)
                         } else {

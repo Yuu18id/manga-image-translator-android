@@ -49,6 +49,7 @@ fun RenderEditorCanvas(
     blocks: List<EditableRenderBlock>,
     selectedBlockId: Int?,
     onSelectBlock: (Int?) -> Unit,
+    onDoubleTapBlock: (Int) -> Unit = {},
     onUpdateBlock: (EditableRenderBlock) -> Unit,
     modifier: Modifier = Modifier,
     isAddBoxMode: Boolean = false,
@@ -102,6 +103,7 @@ fun RenderEditorCanvas(
     var activeResizingBlockId by remember { mutableStateOf<Int?>(null) }
     var lastTapTime by remember { mutableLongStateOf(0L) }
     var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+    var lastTappedBlockId by remember { mutableStateOf<Int?>(null) }
     var activeDragModeUi by remember { mutableStateOf(CanvasDragMode.NONE) }
     var rotatingBlockId by remember { mutableStateOf<Int?>(null) }
     var liveDrawingStartPt by remember { mutableStateOf<PointF?>(null) }
@@ -116,6 +118,7 @@ fun RenderEditorCanvas(
     val currentBlocks by rememberUpdatedState(blocks)
     val currentSelectedBlockId by rememberUpdatedState(selectedBlockId)
     val currentOnSelectBlock by rememberUpdatedState(onSelectBlock)
+    val currentOnDoubleTapBlock by rememberUpdatedState(onDoubleTapBlock)
     val currentOnUpdateBlock by rememberUpdatedState(onUpdateBlock)
     val currentIsAddBoxMode by rememberUpdatedState(isAddBoxMode)
     val currentOnAddNewBox by rememberUpdatedState(onAddNewBox)
@@ -750,8 +753,10 @@ fun RenderEditorCanvas(
                     } else if (!hasDragged && !tappedHandleWithoutDrag) {
                         val hitBlock = currentBlocks.findLast { it.containsPoint(startImgPtUnclamped.x, startImgPtUnclamped.y) }
                         val now = System.currentTimeMillis()
-                        if (hitBlock == null && (now - lastTapTime) < 300L && (firstDown.position - lastTapPos).getDistance() < 40f) {
-                            // Double tap: toggle zoom 2.5x to focal point or reset to 1.0x
+                        val isQuickSecondTap = (now - lastTapTime) < 320L &&
+                            (firstDown.position - lastTapPos).getDistance() < 48f
+                        if (hitBlock == null && isQuickSecondTap) {
+                            // Double tap empty canvas: toggle zoom 2.5x to focal point or reset to 1.0x
                             val (targetScale, targetOffset) = computeDoubleTapZoom(
                                 currentScale = scale,
                                 tapPosition = firstDown.position,
@@ -764,9 +769,20 @@ fun RenderEditorCanvas(
                             offset = targetOffset
                             didViewportTransform = true
                             lastTapTime = 0L
+                            lastTappedBlockId = null
+                        } else if (hitBlock != null &&
+                            !currentIsPaintStyleMode &&
+                            lastTappedBlockId == hitBlock.id &&
+                            isQuickSecondTap
+                        ) {
+                            // Double tap bubble: open text edit dialog directly
+                            lastTapTime = 0L
+                            lastTappedBlockId = null
+                            currentOnDoubleTapBlock(hitBlock.id)
                         } else {
                             lastTapTime = now
                             lastTapPos = firstDown.position
+                            lastTappedBlockId = hitBlock?.id
                             currentOnSelectBlock(hitBlock?.id)
                         }
                     }

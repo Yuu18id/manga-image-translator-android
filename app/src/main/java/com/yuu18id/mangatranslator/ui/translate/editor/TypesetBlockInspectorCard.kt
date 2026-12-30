@@ -217,20 +217,6 @@ internal fun TypesetBlockInspectorCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.typeset_style_action_presets)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Style,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showStyleActionsMenu = false
-                                onOpenPresetsSheet()
-                            }
-                        )
-                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.typeset_style_action_save_preset)) },
                             leadingIcon = {
                                 Icon(
@@ -290,41 +276,76 @@ internal fun TypesetBlockInspectorCard(
             when (activeInspectorTab) {
                 TypesetInspectorTab.TEXT -> {
                     // Text Row A: Font Family Dropdown, Font Style (B/I) & Text Case (AA/aa)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FontFamilyDropdown(
-                            selectedFontFamily = selectedBlock.customFontFamily,
-                            selectedImportedFontId = selectedBlock.customImportedFontId,
-                            fontManager = fontManager,
-                            onFontSelected = { family, importedId ->
-                                applySelectedEdit {
-                                    copy(
-                                        customFontFamily = family,
-                                        customImportedFontId = importedId
+                    // Wraps cleanly onto 2 rows on ultra-narrow cover screens (< 300dp)
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val wrapTextRowA = maxWidth < 300.dp
+                        val fontDropdown: @Composable (Modifier) -> Unit = { dropMod ->
+                            FontFamilyDropdown(
+                                selectedFontFamily = selectedBlock.customFontFamily,
+                                selectedImportedFontId = selectedBlock.customImportedFontId,
+                                fontManager = fontManager,
+                                onFontSelected = { family, importedId ->
+                                    applySelectedEdit {
+                                        copy(
+                                            customFontFamily = family,
+                                            customImportedFontId = importedId
+                                        )
+                                    }
+                                },
+                                onFontImportFeedback = onFontImportFeedback,
+                                modifier = dropMod
+                            )
+                        }
+                        if (wrapTextRowA) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                fontDropdown(Modifier.fillMaxWidth())
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FontStyleTogglePill(
+                                        fontStyle = selectedBlock.customFontStyle,
+                                        onStyleChanged = { newStyle ->
+                                            applySelectedEdit { copy(customFontStyle = newStyle) }
+                                        }
+                                    )
+                                    TextCaseTogglePill(
+                                        isUppercase = selectedBlock.isAllUppercase(),
+                                        isLowercase = selectedBlock.isAllLowercase(),
+                                        enabled = selectedBlock.translatedText.isNotBlank(),
+                                        onUppercase = { applySelectedEdit { withUppercase() } },
+                                        onLowercase = { applySelectedEdit { withLowercase() } }
                                     )
                                 }
-                            },
-                            onFontImportFeedback = onFontImportFeedback,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        FontStyleTogglePill(
-                            fontStyle = selectedBlock.customFontStyle,
-                            onStyleChanged = { newStyle ->
-                                applySelectedEdit { copy(customFontStyle = newStyle) }
                             }
-                        )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                fontDropdown(Modifier.weight(1f))
 
-                        TextCaseTogglePill(
-                            isUppercase = selectedBlock.isAllUppercase(),
-                            isLowercase = selectedBlock.isAllLowercase(),
-                            enabled = selectedBlock.translatedText.isNotBlank(),
-                            onUppercase = { applySelectedEdit { withUppercase() } },
-                            onLowercase = { applySelectedEdit { withLowercase() } }
-                        )
+                                FontStyleTogglePill(
+                                    fontStyle = selectedBlock.customFontStyle,
+                                    onStyleChanged = { newStyle ->
+                                        applySelectedEdit { copy(customFontStyle = newStyle) }
+                                    }
+                                )
+
+                                TextCaseTogglePill(
+                                    isUppercase = selectedBlock.isAllUppercase(),
+                                    isLowercase = selectedBlock.isAllLowercase(),
+                                    enabled = selectedBlock.translatedText.isNotBlank(),
+                                    onUppercase = { applySelectedEdit { withUppercase() } },
+                                    onLowercase = { applySelectedEdit { withLowercase() } }
+                                )
+                            }
+                        }
                     }
 
                     // Text Row B: Font Size Stepper, Text Alignment & Hyphen Word-Wrap Toggle
@@ -351,7 +372,7 @@ internal fun TypesetBlockInspectorCard(
                                             val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                             applySelectedEdit { copy(customFontSize = (cur - 2f).coerceAtLeast(8f)) }
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.typeset_decrease_font), modifier = Modifier.size(16.dp))
                                     }
@@ -368,7 +389,7 @@ internal fun TypesetBlockInspectorCard(
                                             val cur = computeEffectiveFontSize(selectedBlock, defaultRenderConfig)
                                             applySelectedEdit { copy(customFontSize = (cur + 2f).coerceAtMost(MAX_MANUAL_FONT_SIZE)) }
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.typeset_increase_font), modifier = Modifier.size(16.dp))
                                     }

@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.reader
 
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -8,10 +9,13 @@ import com.yuu18id.mangatranslator.data.storage.ExportImageRequest
 import com.yuu18id.mangatranslator.data.storage.MediaExportCoordinator
 import com.yuu18id.mangatranslator.data.storage.MediaExportEvent
 import com.yuu18id.mangatranslator.data.storage.MediaExporter
+import com.yuu18id.mangatranslator.domain.model.ReaderMode
 import com.yuu18id.mangatranslator.domain.model.TranslationHistoryItem
 import com.yuu18id.mangatranslator.domain.repository.HistoryRepository
+import com.yuu18id.mangatranslator.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,6 +26,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,6 +40,8 @@ data class ReaderUiState(
     val originalImagePath: String? = null,
     val translatedImagePath: String? = null,
     val totalPages: Int = 1,
+    val preferredReaderMode: ReaderMode = ReaderMode.AUTO,
+    val effectiveReaderMode: ReaderMode = ReaderMode.COMIC_LTR,
     val isLoading: Boolean = true,
     val error: String? = null
 )
@@ -42,6 +50,7 @@ data class ReaderUiState(
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val historyRepository: HistoryRepository,
+    private val settingsRepository: SettingsRepository,
     mediaExporter: MediaExporter
 ) : ViewModel() {
 
@@ -61,8 +70,25 @@ class ReaderViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var pendingInitialPageIndex: Int? =
         savedStateHandle.get<Int>("initialPage")?.takeIf { it > 0 }
+    private var firstPageAspectRatio: Float? = null
 
     init {
+        viewModelScope.launch {
+            settingsRepository.getReaderMode().collect { preferred ->
+                _uiState.update { current ->
+                    val effective = ReaderMode.resolveEffectiveMode(
+                        preferred = preferred,
+                        sourceLang = current.pages.firstOrNull()?.sourceLang,
+                        pageAspectHeightOverWidth = firstPageAspectRatio
+                    )
+                    current.copy(
+                        preferredReaderMode = preferred,
+                        effectiveReaderMode = effective
+                    )
+                }
+            }
+        }
+
         val rawId = savedStateHandle.get<Any>("translationId") ?: savedStateHandle.get<Any>("historyId")
         if (rawId != null) {
             val ids = parseHistoryIdsArg(rawId.toString())
@@ -73,6 +99,12 @@ class ReaderViewModel @Inject constructor(
             }
         } else {
             _uiState.update { it.copy(isLoading = false, error = "Translation ID not provided") }
+        }
+    }
+
+    fun setReaderMode(mode: ReaderMode) {
+        viewModelScope.launch {
+            settingsRepository.saveReaderMode(mode)
         }
     }
 
@@ -89,16 +121,28 @@ class ReaderViewModel @Inject constructor(
                     if (loadedItems.isNotEmpty()) {
                         val initialOverride = pendingInitialPageIndex
                         pendingInitialPageIndex = null
+                        val firstPath = loadedItems.first().let {
+                            it.resultPath.ifBlank { it.thumbnailPath }
+                        }
+                        if (firstPageAspectRatio == null && firstPath.isNotBlank()) {
+                            firstPageAspectRatio = probeAspectHeightOverWidth(firstPath)
+                        }
                         _uiState.update { current ->
                             val targetIdx = (initialOverride ?: current.currentPageIndex)
                                 .coerceIn(0, loadedItems.size - 1)
                             val currentItem = loadedItems[targetIdx]
+                            val effectiveMode = ReaderMode.resolveEffectiveMode(
+                                preferred = current.preferredReaderMode,
+                                sourceLang = loadedItems.firstOrNull()?.sourceLang,
+                                pageAspectHeightOverWidth = firstPageAspectRatio
+                            )
                             current.copy(
                                 pages = loadedItems,
                                 currentPageIndex = targetIdx,
                                 originalImagePath = currentItem.thumbnailPath,
                                 translatedImagePath = currentItem.resultPath,
                                 totalPages = loadedItems.size,
+                                effectiveReaderMode = effectiveMode,
                                 isLoading = false,
                                 error = null
                             )
@@ -112,6 +156,18 @@ class ReaderViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoading = false, error = e.message ?: "Failed to load translation") }
             }
         }
+    }
+
+    private suspend fun probeAspectHeightOverWidth(path: String): Float? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(path)
+            if (!file.exists()) return@withContext null
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, opts)
+            if (opts.outWidth > 0 && opts.outHeight > 0) {
+                opts.outHeight.toFloat() / opts.outWidth.toFloat()
+            } else null
+        }.getOrNull()
     }
 
     fun goToPage(index: Int) {
@@ -198,9 +254,11 @@ class ReaderViewModel @Inject constructor(
         internal fun parseHistoryIdsArg(raw: String?): List<Long> {
             if (raw.isNullOrBlank()) return emptyList()
             return raw.split(",")
+                .asSequence()
                 .mapNotNull { it.trim().toLongOrNull() }
                 .filter { it > 0L }
                 .take(MAX_DEEP_LINK_IDS)
+                .toList()
         }
     }
 }

@@ -7,7 +7,7 @@ data class TranslationConfig(
     val detector: DetectorConfig = DetectorConfig(),
     val ocr: OcrConfig = OcrConfig(),
     val translator: TranslatorConfig = TranslatorConfig(
-        translatorType = TranslatorType.NONE,
+        translatorType = TranslatorType.GOOGLE,
         targetLang = Language.ENG,
         sourceLang = null
     ),
@@ -28,7 +28,7 @@ data class OcrConfig(
 
 @Immutable
 data class TranslatorConfig(
-    val translatorType: TranslatorType = TranslatorType.NONE,
+    val translatorType: TranslatorType = TranslatorType.GOOGLE,
     val targetLang: Language = Language.ENG,
     val sourceLang: Language? = null,
     val useCustomSystemPrompt: Boolean = false,

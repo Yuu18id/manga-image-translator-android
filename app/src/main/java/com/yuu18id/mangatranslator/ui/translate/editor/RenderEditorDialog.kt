@@ -41,7 +41,10 @@ import com.yuu18id.mangatranslator.domain.model.RenderConfig
 import com.yuu18id.mangatranslator.domain.model.TextBlock
 import com.yuu18id.mangatranslator.domain.model.TextFlowMode
 import com.yuu18id.mangatranslator.domain.model.TypesetStylePreset
+import com.yuu18id.mangatranslator.ui.theme.DevicePosture
 import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.rememberDevicePosture
+import com.yuu18id.mangatranslator.ui.theme.resolveStackedPanelMaxHeightDp
 import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
@@ -366,16 +369,27 @@ fun RenderEditorDialog(
         isEditingTextContent = false
     }
 
+    val devicePosture = rememberDevicePosture()
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val widthDp = maxWidth.value.roundToInt()
+        val heightDp = maxHeight.value.roundToInt()
+        val isCompactTopBar = widthDp < 360
         val paneMode = resolveWorkspacePaneMode(
-            widthDp = maxWidth.value.roundToInt(),
-            heightDp = maxHeight.value.roundToInt()
+            widthDp = widthDp,
+            heightDp = heightDp,
+            isTabletopPosture = devicePosture is DevicePosture.Tabletop
         )
-        val stackedBottomMaxHeight = (maxHeight * 0.48f).coerceAtLeast(180.dp)
+        val stackedBottomMaxHeight = resolveStackedPanelMaxHeightDp(
+            containerHeightDp = heightDp,
+            fraction = 0.44f,
+            minDp = 104,
+            maxDp = 300
+        ).dp
         val sidePanelWidth = (maxWidth * 0.40f).coerceIn(270.dp, 360.dp)
 
         val editorControlPanel: @Composable () -> Unit = {
@@ -731,23 +745,26 @@ fun RenderEditorDialog(
                             }
                         }
 
-                        // Primary Confirmation Action Button
-                        Button(
-                            onClick = { saveAndClose() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = pluralStringResource(R.plurals.typeset_save_apply, blocks.size, blocks.size),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        // Primary Confirmation Action Button only in SIDE_BY_SIDE mode
+                        // (in STACKED phone mode, Save lives in TopAppBar to maximize canvas space)
+                        if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
+                            Button(
+                                onClick = { saveAndClose() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = pluralStringResource(R.plurals.typeset_save_apply, blocks.size, blocks.size),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -755,8 +772,10 @@ fun RenderEditorDialog(
         }
 
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 RenderEditorTopBar(
+                    isCompactWidth = isCompactTopBar,
                     isInpaintMode = isInpaintMode,
                     isEyedropperActive = isEyedropperActive,
                     isPaintStyleMode = paintSourceBlock != null,
@@ -789,6 +808,7 @@ fun RenderEditorDialog(
                         }
                     },
                     onRequestResetBlocks = { showResetBlocksDialog = true },
+                    onSaveClick = { saveAndClose() },
                     onToggleAddBox = {
                         val next = !isAddBoxMode
                         isAddBoxMode = next
@@ -882,18 +902,8 @@ fun RenderEditorDialog(
                 }
             }
         ) { paddingValues ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .consumeWindowInsets(paddingValues)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    RenderEditorCanvas(
+            val canvasBoxContent: @Composable BoxScope.() -> Unit = {
+                RenderEditorCanvas(
                     inpaintedBitmap = workingInpaintedUi,
                     originalBitmap = originalBitmap,
                     showOriginal = showOriginalImage,
@@ -927,6 +937,15 @@ fun RenderEditorDialog(
                         } else {
                             selectedBlockId = id
                             if (id != null) isAddBoxMode = false
+                        }
+                    },
+                    onDoubleTapBlock = { id ->
+                        val target = blocks.find { it.id == id }
+                        if (target != null) {
+                            selectedBlockId = target.id
+                            isAddBoxMode = false
+                            textEditingDraft = target.translatedText
+                            isEditingTextContent = true
                         }
                     },
                     onUpdateBlock = { updated ->
@@ -1016,19 +1035,27 @@ fun RenderEditorDialog(
                         }
                     }
                 }
-                }
+            }
 
-                if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            if (paneMode == WorkspacePaneMode.TABLETOP) {
+                val hingeGap = (devicePosture as? DevicePosture.Tabletop)?.hingeHeightDp?.coerceAtLeast(16.dp) ?: 20.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .consumeWindowInsets(paddingValues)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        content = canvasBoxContent
+                    )
+                    Spacer(modifier = Modifier.height(hingeGap))
                     Surface(
                         modifier = Modifier
-                            .width(sidePanelWidth)
-                            .fillMaxHeight()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.End
-                                )
-                            )
+                            .weight(1f)
+                            .fillMaxWidth()
                             .imePadding(),
                         tonalElevation = 4.dp,
                         color = MaterialTheme.colorScheme.surface
@@ -1039,6 +1066,45 @@ fun RenderEditorDialog(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             editorControlPanel()
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .consumeWindowInsets(paddingValues)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        content = canvasBoxContent
+                    )
+
+                    if (paneMode == WorkspacePaneMode.SIDE_BY_SIDE) {
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Surface(
+                            modifier = Modifier
+                                .width(sidePanelWidth)
+                                .fillMaxHeight()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.End
+                                    )
+                                )
+                                .imePadding(),
+                            tonalElevation = 4.dp,
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                editorControlPanel()
+                            }
                         }
                     }
                 }

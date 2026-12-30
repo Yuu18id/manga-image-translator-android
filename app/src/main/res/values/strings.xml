@@ -78,7 +78,7 @@
     <!-- Detection Review Editor Dialog -->
     <string name="editor_review_title">Review Text Bubbles</string>
     <string name="editor_selected_bubble">Selected Bubble</string>
-    <string name="editor_delete_sfx">Delete / Ignore SFX</string>
+    <string name="editor_delete_sfx">Delete Box</string>
     <plurals name="editor_continue_translate">
         <item quantity="one">Continue Translation (%1$d Bubble)</item>
         <item quantity="other">Continue Translation (%1$d Bubbles)</item>
@@ -126,7 +126,7 @@
     <string name="typeset_color_purple">Purple</string>
     <string name="typeset_color_cyan">Cyan</string>
     <string name="typeset_color_magenta">Magenta / Pink</string>
-    <string name="typeset_hint_idle">Tap a text bubble to move, resize, rotate with top handle, or edit text.</string>
+    <string name="typeset_hint_idle">Tap a bubble to style, or double-tap to edit text.</string>
     <plurals name="typeset_save_apply">
         <item quantity="one">Save Changes (%1$d Bubble)</item>
         <item quantity="other">Save Changes (%1$d Bubbles)</item>
@@ -135,7 +135,7 @@
     <string name="typeset_ocr_label">Original Text (OCR):</string>
     <string name="typeset_translated_label">Translated Text</string>
     <string name="typeset_tool_add_box_short">Add Box</string>
-    <string name="typeset_tool_inpaint_short">Inpaint</string>
+    <string name="typeset_tool_inpaint_short">Clean</string>
     <string name="typeset_hint_add">Drag or tap on the page to place a new text box.</string>
     <string name="typeset_color_text_short">Text</string>
     <string name="typeset_bg_fill_short">BG</string>
@@ -160,7 +160,7 @@
     <string name="typeset_jitter_label">Chaos / Jitter</string>
     <string name="typeset_jitter_off">Off</string>
     <string name="typeset_jitter_reroll">Shuffle jitter seed</string>
-    <string name="typeset_hyphen_wrap_short">Split -</string>
+    <string name="typeset_hyphen_wrap_short">Hyphen</string>
     <string name="typeset_hyphen_wrap_desc">Break long words with hyphen</string>
     <string name="typeset_hyphen_wrap_vertical_hint">Horizontal bubbles only</string>
     <string name="typeset_outline_size_label">Outline Size</string>
@@ -464,4 +464,88 @@
     <string name="settings_default_hyphen_on">Always On</string>
     <string name="settings_default_hyphen_off">Always Off</string>
     <string name="settings_reset_all_defaults">Reset defaults</string>
+
+    <!-- UX Overhaul: Onboarding, Home, Translate, Reader, Gallery & Settings -->
+    <string name="home_see_all">See All</string>
+    <string name="home_share_tip">Tip: Share single or multiple manga pages directly from Chrome, Mihon, or your gallery.</string>
+
+    <string name="onboarding_title">Welcome</string>
+    <string name="onboarding_subtitle">Detection, OCR, and text cleaning run privately on your device. Choose how you want to translate:</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_mode_label">Translation Mode</string>
+    <string name="onboarding_mode_free_title">Instant Free (Google Translate)</string>
+    <string name="onboarding_mode_free_desc">Works immediately with zero setup — great for quick reading.</string>
+    <string name="onboarding_mode_ai_title">AI LLM Quality (API Key)</string>
+    <string name="onboarding_mode_ai_desc">More natural comic dialogue using Gemini, Groq, OpenAI, Claude, or Ollama.</string>
+    <string name="onboarding_mode_clean_title">Clean &amp; OCR Only (Scanlation)</string>
+    <string name="onboarding_mode_clean_desc">Removes original text and keeps OCR blocks for manual typesetting.</string>
+    <string name="onboarding_cta_start">Get Started</string>
+    <string name="onboarding_cta_setup_key">Continue to API Setup</string>
+
+    <string name="engine_group_ready">Ready to Use</string>
+    <string name="engine_group_api_providers">AI &amp; Cloud Providers (API Key)</string>
+    <string name="engine_group_scanlation">Scanlation Utility</string>
+    <string name="translate_engine_ready">Ready</string>
+    <string name="translate_engine_invalid_key">Invalid API key</string>
+    <string name="translate_engine_clean_only_short">Clean Only</string>
+    <string name="translate_engine_clean_only_title">Clean &amp; OCR Only (No Translation)</string>
+    <string name="translate_engine_clean_only_desc">Cleans bubbles and keeps detected text without translating</string>
+    <string name="translate_setup_key_short">Setup</string>
+    <string name="translate_provider_needs_key_banner">%1$s needs an API key to translate</string>
+    <string name="translate_configure_key_cta">Configure Key</string>
+    <string name="translate_use_google_fallback">Use Free Google</string>
+    <string name="translate_review_mode_subtitle">Pause after detection to add or remove boxes before OCR</string>
+    <string name="translate_stage_step">Step %1$d of %2$d</string>
+    <string name="translate_pick_another_image">Pick another image</string>
+    <string name="translate_image_desc">Manga translation preview</string>
+
+    <string name="reader_page_desc">Manga page</string>
+    <string name="reader_peeking_original">Showing Original</string>
+    <string name="reader_edit_page_btn">Edit Page</string>
+    <string name="reader_mode_title">Reading Mode</string>
+    <string name="reader_mode_auto_title">Auto</string>
+    <string name="reader_mode_auto_desc">Automatically picks best mode (currently %1$s)</string>
+    <string name="reader_mode_webtoon_title">Webtoon (Vertical Scroll)</string>
+    <string name="reader_mode_webtoon_short">Webtoon</string>
+    <string name="reader_mode_webtoon_desc">Seamless continuous vertical strip, fit to screen width</string>
+    <string name="reader_mode_rtl_title">Manga (Right to Left)</string>
+    <string name="reader_mode_rtl_short">Manga RTL</string>
+    <string name="reader_mode_rtl_desc">Swipe or tap left side to advance — standard for Japanese manga</string>
+    <string name="reader_mode_ltr_title">Comic (Left to Right)</string>
+    <string name="reader_mode_ltr_short">Comic LTR</string>
+    <string name="reader_mode_ltr_desc">Swipe or tap right side to advance — standard for western comics</string>
+    <string name="reader_dual_page_title">Two-Page Spread</string>
+    <string name="reader_dual_page_desc">Show two pages side by side on wide screens &amp; unfolded foldables</string>
+    <string name="reader_spread_indicator">Pages %1$d–%2$d / %3$d</string>
+
+    <string name="gallery_search_desc">Search history</string>
+    <string name="gallery_search_hint">Search chapters, pages, or languages…</string>
+    <string name="gallery_filter_all">All (%1$d)</string>
+    <string name="gallery_filter_chapters">Chapters (%1$d)</string>
+    <string name="gallery_filter_singles">Single (%1$d)</string>
+    <string name="gallery_sort_newest">Newest</string>
+    <string name="gallery_sort_oldest">Oldest</string>
+    <string name="gallery_sort_name">A–Z</string>
+    <string name="gallery_empty_cta">Start Translating</string>
+    <string name="gallery_no_matches_title">No matching translations</string>
+    <string name="gallery_clear_filters">Clear filters</string>
+    <string name="gallery_menu_rename_single">Rename Page</string>
+    <string name="gallery_rename_single_title">Rename Page</string>
+    <string name="gallery_rename_single_label">Page Title</string>
+
+    <string name="settings_appearance_reading">Appearance &amp; Reading</string>
+    <string name="settings_theme_label">App Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_default_reader_mode">Default Reading Mode</string>
+    <string name="settings_reader_mode_auto_desc">Auto-detects Webtoon strips, Japanese RTL manga, or LTR comics</string>
+    <string name="settings_show_other_providers">Show %1$d more providers</string>
+    <string name="settings_hide_other_providers">Show fewer providers</string>
+    <string name="settings_api_key_optional_label">API Key (Optional)</string>
+    <string name="settings_provider_api_key_label">%1$s API Key</string>
+    <string name="settings_typography_outline_summary">Outline %1$s</string>
+    <string name="settings_typography_line_summary">Line %1$s</string>
+    <string name="settings_storage_empty">0 MB</string>
+    <string name="settings_github_repo">GitHub Repository</string>
 </resources>
