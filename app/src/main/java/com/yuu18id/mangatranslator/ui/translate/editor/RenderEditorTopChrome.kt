@@ -42,6 +42,7 @@ import com.yuu18id.mangatranslator.R
 @Composable
 internal fun RenderEditorTopBar(
     isCompactWidth: Boolean = false,
+    showToolStripInTopBar: Boolean = true,
     isInpaintMode: Boolean,
     isEyedropperActive: Boolean,
     isPaintStyleMode: Boolean,
@@ -186,7 +187,7 @@ internal fun RenderEditorTopBar(
         )
 
         AnimatedVisibility(
-            visible = isNormalEditing,
+            visible = isNormalEditing && showToolStripInTopBar,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {

@@ -816,28 +816,67 @@ fun ReaderScreen(
                 enter = fadeIn() + slideInVertically { it },
                 exit = fadeOut() + slideOutVertically { it }
             ) {
+                val useSingleRowBottomHud = isShortViewport && widthDp >= 540
+                val segmentedOriginalToggle: @Composable () -> Unit = {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = { showOriginal = false },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.reader_show_translated),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (!showOriginal) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (!showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = { showOriginal = true },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.reader_show_original),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (showOriginal) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Surface(
                     color = Color.Black.copy(alpha = 0.78f),
                     contentColor = Color.White,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                    if (useSingleRowBottomHud) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                    )
                                 )
-                            )
-                            .padding(horizontal = 12.dp, vertical = if (isShortViewport) 6.dp else 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (isShortViewport) 4.dp else 8.dp)
-                    ) {
-                        if (uiState.totalPages > 1) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (uiState.totalPages > 1) {
                                 IconButton(
                                     onClick = { navigateByStep(-1) },
                                     enabled = uiState.currentPageIndex > 0
@@ -880,51 +919,80 @@ fun ReaderScreen(
                                         tint = if (uiState.currentPageIndex < uiState.totalPages - 1) Color.White else Color.Gray
                                     )
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
-                        }
 
-                        // Segmented Original / Translated Pill
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
+                            segmentedOriginalToggle()
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                    )
+                                )
+                                .padding(horizontal = 12.dp, vertical = if (isShortViewport) 6.dp else 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isShortViewport) 4.dp else 8.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = Color.White.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
-                            ) {
+                            if (uiState.totalPages > 1) {
                                 Row(
-                                    modifier = Modifier.padding(3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Surface(
-                                        onClick = { showOriginal = false },
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                                    IconButton(
+                                        onClick = { navigateByStep(-1) },
+                                        enabled = uiState.currentPageIndex > 0
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.reader_show_translated),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (!showOriginal) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (!showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.reader_prev_page),
+                                            tint = if (uiState.currentPageIndex > 0) Color.White else Color.Gray
                                         )
                                     }
-                                    Surface(
-                                        onClick = { showOriginal = true },
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+
+                                    CompositionLocalProvider(
+                                        LocalLayoutDirection provides if (isRtlMode) LayoutDirection.Rtl else LayoutDirection.Ltr
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.reader_show_original),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (showOriginal) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        Slider(
+                                            value = uiState.currentPageIndex.toFloat(),
+                                            onValueChange = { raw ->
+                                                val idx = raw.roundToInt().coerceIn(0, uiState.totalPages - 1)
+                                                if (idx != uiState.currentPageIndex) {
+                                                    navigateToPageIndex(idx)
+                                                }
+                                            },
+                                            valueRange = 0f..(uiState.totalPages - 1).coerceAtLeast(1).toFloat(),
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = MaterialTheme.colorScheme.primary,
+                                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { navigateByStep(+1) },
+                                        enabled = uiState.currentPageIndex < uiState.totalPages - 1
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = stringResource(R.string.reader_next_page),
+                                            tint = if (uiState.currentPageIndex < uiState.totalPages - 1) Color.White else Color.Gray
                                         )
                                     }
                                 }
+                            }
+
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                segmentedOriginalToggle()
                             }
                         }
                     }

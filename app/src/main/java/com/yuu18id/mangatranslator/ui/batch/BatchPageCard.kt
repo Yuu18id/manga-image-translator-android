@@ -1,6 +1,7 @@
 package com.yuu18id.mangatranslator.ui.batch
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -67,19 +69,29 @@ fun BatchPageCard(
             .build()
     }
 
+    val surfaceBase = MaterialTheme.colorScheme.surface
+    val cardContainerColor = when (item.status) {
+        BatchPageStatus.PROCESSING ->
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f).compositeOver(surfaceBase)
+        BatchPageStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceContainerLow
+        BatchPageStatus.FAILED ->
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f).compositeOver(surfaceBase)
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val cardBorderColor = when (item.status) {
+        BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        BatchPageStatus.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onOpenPage != null) Modifier.clickable(onClick = onOpenPage) else Modifier),
-        colors = CardDefaults.cardColors(
-            containerColor = when (item.status) {
-                BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                BatchPageStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant
-                BatchPageStatus.FAILED -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
-                else -> MaterialTheme.colorScheme.surface
-            }
-        ),
-        elevation = CardDefaults.cardElevation(1.dp)
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+        border = BorderStroke(1.dp, cardBorderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
             modifier = Modifier

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -166,9 +167,7 @@ fun GalleryScreen(
     var selectedFilter by remember { mutableStateOf(GalleryFilter.ALL) }
     var selectedSort by remember { mutableStateOf(GallerySort.NEWEST) }
 
-    var showClearAllDialog by remember { mutableStateOf(false) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
     var itemToRename by remember { mutableStateOf<TranslationHistoryGroup?>(null) }
     var itemToDelete by remember { mutableStateOf<TranslationHistoryGroup?>(null) }
     var renameInputText by remember { mutableStateOf("") }
@@ -246,32 +245,6 @@ fun GalleryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { itemToRename = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    // Clear All Dialog
-    if (showClearAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearAllDialog = false },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.gallery_dialog_clear_title)) },
-            text = { Text(stringResource(R.string.gallery_dialog_clear_msg)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearAll()
-                        showClearAllDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.action_clear_all))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearAllDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -432,30 +405,6 @@ fun GalleryScreen(
                                     contentDescription = stringResource(R.string.gallery_search_desc)
                                 )
                             }
-                            Box {
-                                IconButton(onClick = { showMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.gallery_item_more_desc))
-                                }
-                                DropdownMenu(
-                                    expanded = showMenu,
-                                    onDismissRequest = { showMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.gallery_menu_clear_all), color = MaterialTheme.colorScheme.error) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            showClearAllDialog = true
-                                        }
-                                    )
-                                }
-                            }
                         }
 
                         if (onNavigateToSettings != null) {
@@ -475,42 +424,84 @@ fun GalleryScreen(
         }
     ) { innerPadding ->
         if (items.isEmpty()) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(72.dp)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.gallery_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.gallery_empty_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    if (onNavigateToHome != null) {
-                        Spacer(modifier = Modifier.height(18.dp))
-                        FilledTonalButton(onClick = onNavigateToHome) {
-                            Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.gallery_empty_cta))
+                val isShortLandscape = maxWidth > maxHeight && maxHeight < 460.dp
+                if (isShortLandscape) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        modifier = Modifier
+                            .widthIn(max = 580.dp)
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(64.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.gallery_empty_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.gallery_empty_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (onNavigateToHome != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FilledTonalButton(onClick = onNavigateToHome) {
+                                    Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.gallery_empty_cta))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(72.dp)
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.gallery_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.gallery_empty_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        if (onNavigateToHome != null) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                            FilledTonalButton(onClick = onNavigateToHome) {
+                                Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.gallery_empty_cta))
+                            }
                         }
                     }
                 }
@@ -522,11 +513,68 @@ fun GalleryScreen(
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val availableWidthDp = (maxWidth - insetStart - insetEnd).value.roundToInt()
+                val availableHeightDp = maxHeight.value.roundToInt()
+                val mergeSearchAndFilters = availableWidthDp >= 560 && availableHeightDp < 480
                 val horizontalPad = resolveCenteredHorizontalPaddingDp(
                     containerWidthDp = availableWidthDp,
                     maxContentWidthDp = 1200,
                     minEdgePaddingDp = 12
                 ).dp
+
+                val filterChipsRow: @Composable (Modifier) -> Unit = { rowMod ->
+                    Row(
+                        modifier = rowMod.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedFilter == GalleryFilter.ALL,
+                            onClick = { selectedFilter = GalleryFilter.ALL },
+                            label = { Text(stringResource(R.string.gallery_filter_all, items.size)) }
+                        )
+                        if (chapterCount > 0) {
+                            FilterChip(
+                                selected = selectedFilter == GalleryFilter.CHAPTERS,
+                                onClick = { selectedFilter = GalleryFilter.CHAPTERS },
+                                label = { Text(stringResource(R.string.gallery_filter_chapters, chapterCount)) }
+                            )
+                        }
+                        if (singleCount > 0) {
+                            FilterChip(
+                                selected = selectedFilter == GalleryFilter.SINGLES,
+                                onClick = { selectedFilter = GalleryFilter.SINGLES },
+                                label = { Text(stringResource(R.string.gallery_filter_singles, singleCount)) }
+                            )
+                        }
+                        AssistChip(
+                            onClick = {
+                                selectedSort = when (selectedSort) {
+                                    GallerySort.NEWEST -> GallerySort.OLDEST
+                                    GallerySort.OLDEST -> GallerySort.NAME_AZ
+                                    GallerySort.NAME_AZ -> GallerySort.NEWEST
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (selectedSort) {
+                                            GallerySort.NEWEST -> R.string.gallery_sort_newest
+                                            GallerySort.OLDEST -> R.string.gallery_sort_oldest
+                                            GallerySort.NAME_AZ -> R.string.gallery_sort_name
+                                        }
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
 
                 Column(
                     modifier = Modifier
@@ -537,82 +585,58 @@ fun GalleryScreen(
                             top = innerPadding.calculateTopPadding()
                         )
                 ) {
-                    AnimatedVisibility(visible = showSearchBar && !isSelectionMode) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(stringResource(R.string.gallery_search_hint)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_close))
-                                    }
-                                }
-                            } else null,
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = horizontalPad, vertical = 6.dp)
-                        )
-                    }
-
-                    // Filter & Sort Strip
                     if (!isSelectionMode) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = horizontalPad, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = selectedFilter == GalleryFilter.ALL,
-                                onClick = { selectedFilter = GalleryFilter.ALL },
-                                label = { Text(stringResource(R.string.gallery_filter_all, items.size)) }
-                            )
-                            if (chapterCount > 0) {
-                                FilterChip(
-                                    selected = selectedFilter == GalleryFilter.CHAPTERS,
-                                    onClick = { selectedFilter = GalleryFilter.CHAPTERS },
-                                    label = { Text(stringResource(R.string.gallery_filter_chapters, chapterCount)) }
-                                )
-                            }
-                            if (singleCount > 0) {
-                                FilterChip(
-                                    selected = selectedFilter == GalleryFilter.SINGLES,
-                                    onClick = { selectedFilter = GalleryFilter.SINGLES },
-                                    label = { Text(stringResource(R.string.gallery_filter_singles, singleCount)) }
-                                )
-                            }
-                            AssistChip(
-                                onClick = {
-                                    selectedSort = when (selectedSort) {
-                                        GallerySort.NEWEST -> GallerySort.OLDEST
-                                        GallerySort.OLDEST -> GallerySort.NAME_AZ
-                                        GallerySort.NAME_AZ -> GallerySort.NEWEST
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            when (selectedSort) {
-                                                GallerySort.NEWEST -> R.string.gallery_sort_newest
-                                                GallerySort.OLDEST -> R.string.gallery_sort_oldest
-                                                GallerySort.NAME_AZ -> R.string.gallery_sort_name
+                        if (mergeSearchAndFilters && showSearchBar) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPad, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text(stringResource(R.string.gallery_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_close))
                                             }
-                                        )
-                                    )
-                                }
+                                        }
+                                    } else null,
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(0.45f)
+                                )
+                                filterChipsRow(Modifier.weight(0.55f))
+                            }
+                        } else {
+                            AnimatedVisibility(visible = showSearchBar) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text(stringResource(R.string.gallery_search_hint)) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_close))
+                                            }
+                                        }
+                                    } else null,
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = horizontalPad, vertical = 6.dp)
+                                )
+                            }
+                            filterChipsRow(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPad, vertical = 4.dp)
                             )
                         }
                     }

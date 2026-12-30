@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -125,11 +126,12 @@ internal fun BatchPinnedProgressHeader(
         label = "batch_overall_progress"
     )
 
+    val surfaceBase = MaterialTheme.colorScheme.surface
     val containerColor = when {
-        isProcessing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        failed > 0 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-        isAllCompleted -> StatusSuccessGreen.copy(alpha = 0.14f)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        isProcessing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f).compositeOver(surfaceBase)
+        failed > 0 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f).compositeOver(surfaceBase)
+        isAllCompleted -> StatusSuccessGreen.copy(alpha = 0.14f).compositeOver(surfaceBase)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f).compositeOver(surfaceBase)
     }
 
     val indicatorColor = when {
@@ -151,7 +153,7 @@ internal fun BatchPinnedProgressHeader(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = containerColor,
-        tonalElevation = 2.dp
+        tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -331,6 +333,138 @@ private fun BatchStatusFilterPill(
 }
 
 @Composable
+internal fun BatchActionButtonsRow(
+    isProcessing: Boolean,
+    isAllCompleted: Boolean,
+    totalCount: Int,
+    completedCount: Int,
+    failedCount: Int,
+    isUltraNarrowBar: Boolean,
+    onStartBatch: () -> Unit,
+    onCancel: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onReadChapter: () -> Unit,
+    onNewBatch: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pendingCount = (totalCount - completedCount).coerceAtLeast(0)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val secondaryModifier = if (isUltraNarrowBar) Modifier.weight(0.95f) else Modifier
+        val primaryModifier = Modifier.weight(if (isUltraNarrowBar) 1.25f else 1f)
+        when {
+            isProcessing -> {
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            isAllCompleted -> {
+                OutlinedButton(
+                    onClick = onNewBatch,
+                    modifier = secondaryModifier,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
+                ) {
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.batch_new_batch),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = onReadChapter,
+                    modifier = primaryModifier,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = pluralStringResource(R.plurals.batch_read_chapter, completedCount, completedCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            failedCount > 0 -> {
+                if (completedCount > 0) {
+                    OutlinedButton(
+                        onClick = onReadChapter,
+                        modifier = secondaryModifier,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_preview_done, completedCount),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Button(
+                    onClick = onRetryFailed,
+                    modifier = primaryModifier,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.batch_retry_failed, failedCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            pendingCount > 0 -> {
+                if (completedCount > 0) {
+                    OutlinedButton(
+                        onClick = onReadChapter,
+                        modifier = secondaryModifier,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.batch_preview_done, completedCount),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Button(
+                    onClick = onStartBatch,
+                    modifier = primaryModifier,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = pluralStringResource(R.plurals.batch_start_btn, pendingCount, pendingCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun BatchBottomActionBar(
     isProcessing: Boolean,
     isAllCompleted: Boolean,
@@ -343,7 +477,6 @@ internal fun BatchBottomActionBar(
     onReadChapter: () -> Unit,
     onNewBatch: () -> Unit
 ) {
-    val pendingCount = (totalCount - completedCount).coerceAtLeast(0)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         tonalElevation = 4.dp,
@@ -367,122 +500,20 @@ internal fun BatchBottomActionBar(
                 minEdgePaddingDp = 16
             ).dp
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = barHorizontalPad, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val secondaryModifier = if (isUltraNarrowBar) Modifier.weight(0.95f) else Modifier
-                val primaryModifier = Modifier.weight(if (isUltraNarrowBar) 1.25f else 1f)
-                when {
-                    isProcessing -> {
-                        OutlinedButton(
-                            onClick = onCancel,
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = 13.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.action_cancel),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    isAllCompleted -> {
-                        OutlinedButton(
-                            onClick = onNewBatch,
-                            modifier = secondaryModifier,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
-                        ) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.batch_new_batch),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = onReadChapter,
-                            modifier = primaryModifier,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = pluralStringResource(R.plurals.batch_read_chapter, completedCount, completedCount),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    failedCount > 0 -> {
-                        if (completedCount > 0) {
-                            OutlinedButton(
-                                onClick = onReadChapter,
-                                modifier = secondaryModifier,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.batch_preview_done, completedCount),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = onRetryFailed,
-                            modifier = primaryModifier,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.batch_retry_failed, failedCount),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    pendingCount > 0 -> {
-                        if (completedCount > 0) {
-                            OutlinedButton(
-                                onClick = onReadChapter,
-                                modifier = secondaryModifier,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 13.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.batch_preview_done, completedCount),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = onStartBatch,
-                            modifier = primaryModifier,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
-                        ) {
-                            Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = pluralStringResource(R.plurals.batch_start_btn, pendingCount, pendingCount),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+            BatchActionButtonsRow(
+                isProcessing = isProcessing,
+                isAllCompleted = isAllCompleted,
+                totalCount = totalCount,
+                completedCount = completedCount,
+                failedCount = failedCount,
+                isUltraNarrowBar = isUltraNarrowBar,
+                onStartBatch = onStartBatch,
+                onCancel = onCancel,
+                onRetryFailed = onRetryFailed,
+                onReadChapter = onReadChapter,
+                onNewBatch = onNewBatch,
+                modifier = Modifier.padding(horizontal = barHorizontalPad, vertical = 12.dp)
+            )
         }
     }
 }

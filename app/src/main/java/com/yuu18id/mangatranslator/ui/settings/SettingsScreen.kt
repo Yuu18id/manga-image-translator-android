@@ -32,8 +32,11 @@ import com.yuu18id.mangatranslator.domain.model.AppThemeMode
 import com.yuu18id.mangatranslator.domain.model.Language
 import com.yuu18id.mangatranslator.domain.model.ReaderMode
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
+import com.yuu18id.mangatranslator.ui.theme.WorkspacePaneMode
+import com.yuu18id.mangatranslator.ui.theme.resolveWorkspacePaneMode
 import com.yuu18id.mangatranslator.ui.translate.EngineSelectionSheet
 import com.yuu18id.mangatranslator.ui.translate.LanguageSelectionSheet
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,210 +142,273 @@ fun SettingsScreen(
             )
         }
     ) { padding ->
-        Column(
+        val languageEngineSection: @Composable () -> Unit = {
+            SettingsSection(
+                title = stringResource(R.string.settings_language_engine),
+                icon = Icons.Default.Translate
+            ) {
+                SettingsSelectorRow(
+                    label = stringResource(R.string.settings_default_target_lang),
+                    value = "${uiState.config.translator.targetLang.displayName} (${uiState.config.translator.targetLang.nativeName})",
+                    icon = Icons.Default.Language,
+                    onClick = { showTargetLangSheet = true }
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+
+                val currentEngine = uiState.config.translator.translatorType
+                SettingsSelectorRow(
+                    label = stringResource(R.string.settings_default_translator),
+                    value = if (currentEngine == TranslatorType.NONE) {
+                        stringResource(R.string.translate_engine_clean_only_title)
+                    } else {
+                        currentEngine.displayName
+                    },
+                    icon = Icons.Default.SmartToy,
+                    onClick = { showEngineSheet = true }
+                )
+            }
+        }
+
+        val apiKeysBlock: @Composable () -> Unit = {
+            ApiKeysSettingsSection(
+                viewModel = viewModel,
+                uiState = uiState,
+                initialFocusedProvider = focusedProvider
+            )
+        }
+
+        val appearanceReadingBlock: @Composable () -> Unit = {
+            SettingsSection(
+                title = stringResource(R.string.settings_appearance_reading),
+                icon = Icons.Default.Palette
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_theme_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val themeOptions = listOf(
+                            AppThemeMode.SYSTEM to R.string.settings_theme_system,
+                            AppThemeMode.LIGHT to R.string.settings_theme_light,
+                            AppThemeMode.DARK to R.string.settings_theme_dark
+                        )
+                        themeOptions.forEach { (mode, labelRes) ->
+                            val isSelected = uiState.themeMode == mode
+                            Surface(
+                                onClick = { viewModel.updateThemeMode(mode) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+
+                SettingsSelectorRow(
+                    label = stringResource(R.string.settings_default_reader_mode),
+                    value = stringResource(
+                        when (uiState.readerMode) {
+                            ReaderMode.AUTO -> R.string.reader_mode_auto_title
+                            ReaderMode.WEBTOON -> R.string.reader_mode_webtoon_title
+                            ReaderMode.MANGA_RTL -> R.string.reader_mode_rtl_title
+                            ReaderMode.COMIC_LTR -> R.string.reader_mode_ltr_title
+                        }
+                    ),
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    onClick = { showReaderModeSheet = true }
+                )
+            }
+        }
+
+        val fontsBlock: @Composable () -> Unit = {
+            CustomFontsSettingsSection(viewModel = viewModel, uiState = uiState)
+        }
+
+        val promptBlock: @Composable () -> Unit = {
+            CustomSystemPromptSection(viewModel = viewModel, uiState = uiState)
+        }
+
+        val storageBlock: @Composable () -> Unit = {
+            SettingsSection(
+                title = stringResource(R.string.settings_storage),
+                icon = Icons.Default.Storage
+            ) {
+                val formattedSize = remember(uiState.storageBytesUsed) {
+                    SettingsViewModel.formatStorageSize(uiState.storageBytesUsed)
+                }
+                val storageDetail = if (uiState.storagePageCount > 0) {
+                    "$formattedSize • ${pluralStringResource(R.plurals.batch_page_count, uiState.storagePageCount, uiState.storagePageCount)}"
+                } else {
+                    stringResource(R.string.settings_storage_empty)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showClearHistoryDialog = true }
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.DeleteSweep,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_clear_history_btn),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = "$storageDetail • ${stringResource(R.string.settings_storage_subtitle)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
-                .verticalScroll(scrollState),
-            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 840.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                // 1. Language & Translation Defaults (Searchable Modal Sheets)
-                SettingsSection(
-                    title = stringResource(R.string.settings_language_engine),
-                    icon = Icons.Default.Translate
-                ) {
-                    SettingsSelectorRow(
-                        label = stringResource(R.string.settings_default_target_lang),
-                        value = "${uiState.config.translator.targetLang.displayName} (${uiState.config.translator.targetLang.nativeName})",
-                        icon = Icons.Default.Language,
-                        onClick = { showTargetLangSheet = true }
-                    )
+            val widthDp = maxWidth.value.roundToInt()
+            val heightDp = maxHeight.value.roundToInt()
+            val isTwoColumn = widthDp >= 640 &&
+                resolveWorkspacePaneMode(widthDp = widthDp, heightDp = heightDp) == WorkspacePaneMode.SIDE_BY_SIDE
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    val currentEngine = uiState.config.translator.translatorType
-                    SettingsSelectorRow(
-                        label = stringResource(R.string.settings_default_translator),
-                        value = if (currentEngine == TranslatorType.NONE) {
-                            stringResource(R.string.translate_engine_clean_only_title)
-                        } else {
-                            currentEngine.displayName
-                        },
-                        icon = Icons.Default.SmartToy,
-                        onClick = { showEngineSheet = true }
-                    )
-                }
-
-                // 2. AI Translation Engines & Dynamic API Models (Compact Hub)
-                ApiKeysSettingsSection(
-                    viewModel = viewModel,
-                    uiState = uiState,
-                    initialFocusedProvider = focusedProvider
-                )
-
-                // 3. Appearance & Reading Preferences
-                SettingsSection(
-                    title = stringResource(R.string.settings_appearance_reading),
-                    icon = Icons.Default.Palette
+            if (isTwoColumn) {
+                // 2-Column Landscape / Foldable / Tablet Settings:
+                // Left = General (Language, Appearance, Fonts, Storage, About)
+                // Right = AI Providers (API Keys & Custom System Prompt)
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(scrollState)
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.settings_theme_label),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val themeOptions = listOf(
-                                AppThemeMode.SYSTEM to R.string.settings_theme_system,
-                                AppThemeMode.LIGHT to R.string.settings_theme_light,
-                                AppThemeMode.DARK to R.string.settings_theme_dark
-                            )
-                            themeOptions.forEach { (mode, labelRes) ->
-                                val isSelected = uiState.themeMode == mode
-                                Surface(
-                                    onClick = { viewModel.updateThemeMode(mode) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 42.dp)
-                                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = stringResource(labelRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        languageEngineSection()
+                        appearanceReadingBlock()
+                        fontsBlock()
+                        storageBlock()
+                        AboutAppSection()
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-                    SettingsSelectorRow(
-                        label = stringResource(R.string.settings_default_reader_mode),
-                        value = stringResource(
-                            when (uiState.readerMode) {
-                                ReaderMode.AUTO -> R.string.reader_mode_auto_title
-                                ReaderMode.WEBTOON -> R.string.reader_mode_webtoon_title
-                                ReaderMode.MANGA_RTL -> R.string.reader_mode_rtl_title
-                                ReaderMode.COMIC_LTR -> R.string.reader_mode_ltr_title
-                            }
-                        ),
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        onClick = { showReaderModeSheet = true }
-                    )
-                }
-
-                // 4. Custom Fonts & Default Typography
-                CustomFontsSettingsSection(viewModel = viewModel, uiState = uiState)
-
-                // 5. LLM Custom System Prompt
-                CustomSystemPromptSection(viewModel = viewModel, uiState = uiState)
-
-                // 6. Storage Management (with live disk usage)
-                SettingsSection(
-                    title = stringResource(R.string.settings_storage),
-                    icon = Icons.Default.Storage
-                ) {
-                    val formattedSize = remember(uiState.storageBytesUsed) {
-                        SettingsViewModel.formatStorageSize(uiState.storageBytesUsed)
-                    }
-                    val storageDetail = if (uiState.storagePageCount > 0) {
-                        "$formattedSize • ${pluralStringResource(R.plurals.batch_page_count, uiState.storagePageCount, uiState.storagePageCount)}"
-                    } else {
-                        stringResource(R.string.settings_storage_empty)
-                    }
-
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showClearHistoryDialog = true }
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.DeleteSweep,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.settings_clear_history_btn),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Text(
-                                    text = "$storageDetail • ${stringResource(R.string.settings_storage_subtitle)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        apiKeysBlock()
+                        promptBlock()
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
-
-                // 7. About & App Info
-                AboutAppSection()
-
-                Spacer(modifier = Modifier.height(16.dp))
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        languageEngineSection()
+                        apiKeysBlock()
+                        appearanceReadingBlock()
+                        fontsBlock()
+                        promptBlock()
+                        storageBlock()
+                        AboutAppSection()
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
             }
         }
     }

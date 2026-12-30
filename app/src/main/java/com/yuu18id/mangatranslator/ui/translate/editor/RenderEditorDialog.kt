@@ -384,6 +384,7 @@ fun RenderEditorDialog(
             heightDp = heightDp,
             isTabletopPosture = devicePosture is DevicePosture.Tabletop
         )
+        val dockToolStripInSidePanel = paneMode == WorkspacePaneMode.SIDE_BY_SIDE && heightDp < 500
         val stackedBottomMaxHeight = resolveStackedPanelMaxHeightDp(
             containerHeightDp = heightDp,
             fraction = 0.44f,
@@ -771,11 +772,92 @@ fun RenderEditorDialog(
             }
         }
 
+        val onToggleAddBoxAction: () -> Unit = {
+            val next = !isAddBoxMode
+            isAddBoxMode = next
+            if (next) {
+                isInpaintMode = false
+                selectedBlockId = null
+                isEyedropperActive = false
+                eyedropperSampledColor = null
+                showColorPicker = false
+                paintSourceBlockId = null
+            }
+        }
+        val onEnterInpaintAction: () -> Unit = {
+            isInpaintMode = true
+            inpaintErrorMessage = null
+            selectedBlockId = null
+            isAddBoxMode = false
+            isEyedropperActive = false
+            eyedropperSampledColor = null
+            showColorPicker = false
+            paintSourceBlockId = null
+            if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
+                inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
+            }
+        }
+        val onCopySelectedAction: () -> Unit = {
+            val source = selectedBlock
+            if (source != null) {
+                RenderEditorClipboard.copy(source, sourceSessionKey = editorSessionKey)
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val copiedMsg = context.getString(R.string.typeset_block_copied_snackbar)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(copiedMsg, duration = SnackbarDuration.Short)
+                }
+            }
+        }
+        val onPasteCopiedAction: () -> Unit = {
+            val spec = RenderEditorClipboard.takeNextPasteSpec(targetSessionKey = editorSessionKey)
+            if (spec != null) {
+                val allocatedId = EditableRenderBlock.allocateNextBlockId(blocks, nextBlockId)
+                nextBlockId = allocatedId + 1
+                val boundW = inpaintedBitmap.width.toFloat()
+                val boundH = inpaintedBitmap.height.toFloat()
+                val viewportForPlacement = visibleImageViewport.takeIf {
+                    it.width() > 0f && it.height() > 0f
+                } ?: if (!spec.isSameSession) {
+                    android.graphics.RectF(0f, 0f, boundW, boundH)
+                } else {
+                    null
+                }
+                val pasted = spec.source.duplicateForPaste(
+                    newId = allocatedId,
+                    boundW = boundW,
+                    boundH = boundH,
+                    pasteStepIndex = spec.pasteStepIndex,
+                    visibleViewportRect = viewportForPlacement,
+                    forceCenterInViewport = !spec.isSameSession
+                )
+                commitBlockChange(blocks + pasted)
+                selectedBlockId = pasted.id
+                pendingNewBlockId = null
+                isAddBoxMode = false
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+        val onDeleteSelectedAction: () -> Unit = {
+            val deletedId = selectedBlockId
+            commitBlockChange(blocks.filter { it.id != deletedId })
+            if (paintSourceBlockId == deletedId) {
+                paintSourceBlockId = null
+                paintAppliedCount = 0
+                paintUndoStack.clear()
+                lastPaintedBlockId = null
+            }
+            selectedBlockId = null
+            pendingNewBlockId = null
+            isAddBoxMode = false
+        }
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 RenderEditorTopBar(
                     isCompactWidth = isCompactTopBar,
+                    showToolStripInTopBar = !dockToolStripInSidePanel,
                     isInpaintMode = isInpaintMode,
                     isEyedropperActive = isEyedropperActive,
                     isPaintStyleMode = paintSourceBlock != null,
@@ -809,83 +891,12 @@ fun RenderEditorDialog(
                     },
                     onRequestResetBlocks = { showResetBlocksDialog = true },
                     onSaveClick = { saveAndClose() },
-                    onToggleAddBox = {
-                        val next = !isAddBoxMode
-                        isAddBoxMode = next
-                        if (next) {
-                            isInpaintMode = false
-                            selectedBlockId = null
-                            isEyedropperActive = false
-                            eyedropperSampledColor = null
-                            showColorPicker = false
-                            paintSourceBlockId = null
-                        }
-                    },
-                    onEnterInpaint = {
-                        isInpaintMode = true
-                        inpaintErrorMessage = null
-                        selectedBlockId = null
-                        isAddBoxMode = false
-                        isEyedropperActive = false
-                        eyedropperSampledColor = null
-                        showColorPicker = false
-                        paintSourceBlockId = null
-                        if (inpaintOperation == InpaintOperation.AI_CLEAN && !canUseAiClean && canUseRestore) {
-                            inpaintOperation = InpaintOperation.RESTORE_ORIGINAL
-                        }
-                    },
+                    onToggleAddBox = onToggleAddBoxAction,
+                    onEnterInpaint = onEnterInpaintAction,
                     onOpenPresets = { showPresetsSheet = true },
-                    onCopySelected = {
-                        val source = selectedBlock ?: return@RenderEditorTopBar
-                        RenderEditorClipboard.copy(source, sourceSessionKey = editorSessionKey)
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val copiedMsg = context.getString(R.string.typeset_block_copied_snackbar)
-                        coroutineScope.launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            snackbarHostState.showSnackbar(copiedMsg, duration = SnackbarDuration.Short)
-                        }
-                    },
-                    onPasteCopied = {
-                        val spec = RenderEditorClipboard.takeNextPasteSpec(targetSessionKey = editorSessionKey)
-                            ?: return@RenderEditorTopBar
-                        val allocatedId = EditableRenderBlock.allocateNextBlockId(blocks, nextBlockId)
-                        nextBlockId = allocatedId + 1
-                        val boundW = inpaintedBitmap.width.toFloat()
-                        val boundH = inpaintedBitmap.height.toFloat()
-                        val viewportForPlacement = visibleImageViewport.takeIf {
-                            it.width() > 0f && it.height() > 0f
-                        } ?: if (!spec.isSameSession) {
-                            android.graphics.RectF(0f, 0f, boundW, boundH)
-                        } else {
-                            null
-                        }
-                        val pasted = spec.source.duplicateForPaste(
-                            newId = allocatedId,
-                            boundW = boundW,
-                            boundH = boundH,
-                            pasteStepIndex = spec.pasteStepIndex,
-                            visibleViewportRect = viewportForPlacement,
-                            forceCenterInViewport = !spec.isSameSession
-                        )
-                        commitBlockChange(blocks + pasted)
-                        selectedBlockId = pasted.id
-                        pendingNewBlockId = null
-                        isAddBoxMode = false
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    onDeleteSelected = {
-                        val deletedId = selectedBlockId
-                        commitBlockChange(blocks.filter { it.id != deletedId })
-                        if (paintSourceBlockId == deletedId) {
-                            paintSourceBlockId = null
-                            paintAppliedCount = 0
-                            paintUndoStack.clear()
-                            lastPaintedBlockId = null
-                        }
-                        selectedBlockId = null
-                        pendingNewBlockId = null
-                        isAddBoxMode = false
-                    }
+                    onCopySelected = onCopySelectedAction,
+                    onPasteCopied = onPasteCopiedAction,
+                    onDeleteSelected = onDeleteSelectedAction
                 )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -1098,12 +1109,32 @@ fun RenderEditorDialog(
                             tonalElevation = 4.dp,
                             color = MaterialTheme.colorScheme.surface
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                editorControlPanel()
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                if (dockToolStripInSidePanel && !isInpaintMode && !isEyedropperActive && paintSourceBlock == null) {
+                                    EditorToolStrip(
+                                        isAddBoxMode = isAddBoxMode,
+                                        canEnterInpaintMode = canEnterInpaintMode,
+                                        hasSelection = selectedBlock != null,
+                                        hasCopiedBlock = copiedClipboardBlock != null,
+                                        hasBlockChanges = hasBlockChanges,
+                                        enabled = !isApplyingInpaint,
+                                        onToggleAddBox = onToggleAddBoxAction,
+                                        onEnterInpaint = onEnterInpaintAction,
+                                        onOpenPresets = { showPresetsSheet = true },
+                                        onRequestResetBlocks = { showResetBlocksDialog = true },
+                                        onCopySelected = onCopySelectedAction,
+                                        onPasteCopied = onPasteCopiedAction,
+                                        onDeleteSelected = onDeleteSelectedAction
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    editorControlPanel()
+                                }
                             }
                         }
                     }
