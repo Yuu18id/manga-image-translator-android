@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.yuu18id.mangatranslator.R
 import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
 import com.yuu18id.mangatranslator.ui.theme.resolveCenteredHorizontalPaddingDp
+import com.yuu18id.mangatranslator.ui.theme.statusSuccessContainerColor
 import kotlin.math.roundToInt
 
 @Composable
@@ -126,12 +126,11 @@ internal fun BatchPinnedProgressHeader(
         label = "batch_overall_progress"
     )
 
-    val surfaceBase = MaterialTheme.colorScheme.surface
     val containerColor = when {
-        isProcessing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f).compositeOver(surfaceBase)
-        failed > 0 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f).compositeOver(surfaceBase)
-        isAllCompleted -> StatusSuccessGreen.copy(alpha = 0.14f).compositeOver(surfaceBase)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f).compositeOver(surfaceBase)
+        isProcessing -> MaterialTheme.colorScheme.primaryContainer
+        failed > 0 -> MaterialTheme.colorScheme.errorContainer
+        isAllCompleted -> statusSuccessContainerColor()
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
 
     val indicatorColor = when {
@@ -528,8 +527,8 @@ internal fun UploadSourceOptionCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
         Column(
@@ -548,7 +547,7 @@ internal fun UploadSourceOptionCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                 }

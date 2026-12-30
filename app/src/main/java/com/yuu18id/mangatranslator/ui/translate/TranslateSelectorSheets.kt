@@ -33,6 +33,7 @@ import com.yuu18id.mangatranslator.domain.model.ProviderReadinessState
 import com.yuu18id.mangatranslator.domain.model.TranslatorType
 import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
 import com.yuu18id.mangatranslator.ui.theme.StatusWarningAmber
+import com.yuu18id.mangatranslator.ui.theme.statusWarningContainerColor
 import com.yuu18id.mangatranslator.ui.theme.adaptiveSheetListMaxHeight
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,8 +62,8 @@ fun LanguageEngineSelectorBar(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -76,8 +77,8 @@ fun LanguageEngineSelectorBar(
                         onClick = { if (!isTranslating) showTargetLangSheet = true },
                         enabled = !isTranslating,
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                         modifier = pillModifier
                     ) {
                         Row(
@@ -99,7 +100,7 @@ fun LanguageEngineSelectorBar(
                                     text = targetLang.displayName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -127,7 +128,7 @@ fun LanguageEngineSelectorBar(
                         onClick = { if (!isTranslating) showEngineSheet = true },
                         enabled = !isTranslating,
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(
                             1.dp,
                             if (selectedStatus?.state == ProviderReadinessState.NEEDS_KEY ||
@@ -135,7 +136,7 @@ fun LanguageEngineSelectorBar(
                             ) {
                                 StatusWarningAmber.copy(alpha = 0.65f)
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                             }
                         ),
                         modifier = pillModifier
@@ -218,7 +219,7 @@ fun LanguageEngineSelectorBar(
             Surface(
                 onClick = { onConfigureApiKey(translatorType) },
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                color = statusWarningContainerColor(),
                 border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -265,10 +266,10 @@ fun LanguageEngineSelectorBar(
                 onClick = onToggleReviewMode,
                 enabled = !isTranslating,
                 shape = RoundedCornerShape(12.dp),
-                color = if (isReviewModeEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                color = if (isReviewModeEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(
                     1.dp,
-                    if (isReviewModeEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    if (isReviewModeEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {

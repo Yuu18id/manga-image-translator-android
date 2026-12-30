@@ -213,18 +213,30 @@ fun AppNavigation(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (isTopLevelDestination && navChrome == TopLevelNavChrome.BOTTOM_BAR) {
-                    NavigationBar {
+                    val navBarItemColors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp
+                    ) {
                         NavigationBarItem(
                             icon = { Icon(Icons.Default.Translate, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
                             label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
                             selected = currentRoute == Screen.Home.route,
-                            onClick = navigateToHome
+                            onClick = navigateToHome,
+                            colors = navBarItemColors
                         )
                         NavigationBarItem(
                             icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
                             label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
                             selected = currentRoute == Screen.Gallery.route,
-                            onClick = navigateToGallery
+                            onClick = navigateToGallery,
+                            colors = navBarItemColors
                         )
                     }
                 }
@@ -232,6 +244,13 @@ fun AppNavigation(
         ) { innerPadding ->
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isTopLevelDestination && navChrome == TopLevelNavChrome.NAVIGATION_RAIL) {
+                    val navRailItemColors = NavigationRailItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     NavigationRail(
                         windowInsets = WindowInsets.safeDrawing.only(
                             WindowInsetsSides.Vertical + WindowInsetsSides.Start
@@ -243,16 +262,18 @@ fun AppNavigation(
                             icon = { Icon(Icons.Default.Translate, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
                             label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_translate)) },
                             selected = currentRoute == Screen.Home.route,
-                            onClick = navigateToHome
+                            onClick = navigateToHome,
+                            colors = navRailItemColors
                         )
                         NavigationRailItem(
                             icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
                             label = { Text(stringResource(com.yuu18id.mangatranslator.R.string.nav_gallery)) },
                             selected = currentRoute == Screen.Gallery.route,
-                            onClick = navigateToGallery
+                            onClick = navigateToGallery,
+                            colors = navRailItemColors
                         )
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
 
                 NavHost(

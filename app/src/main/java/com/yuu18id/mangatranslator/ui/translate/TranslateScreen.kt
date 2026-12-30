@@ -7,9 +7,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -642,8 +646,8 @@ fun TranslateImageViewer(
             // Quick Comparison Pill (when translation result is ready)
             if (translatedImage != null && originalImage != null) {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 4.dp,
                     modifier = Modifier
@@ -651,42 +655,52 @@ fun TranslateImageViewer(
                         .padding(12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = showOriginal,
-                            onClick = { if (!showOriginal) onToggleOriginal() },
-                            label = {
-                                Text(
-                                    stringResource(R.string.translate_toggle_original),
-                                    style = MaterialTheme.typography.labelMedium
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(
+                                    if (showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
                                 )
-                            },
-                            border = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.heightIn(min = 38.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        FilterChip(
-                            selected = !showOriginal,
-                            onClick = { if (showOriginal) onToggleOriginal() },
-                            label = {
-                                Text(
-                                    stringResource(R.string.translate_toggle_translated),
-                                    style = MaterialTheme.typography.labelMedium
+                                .clickable { if (!showOriginal) onToggleOriginal() }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.translate_toggle_original),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (showOriginal) FontWeight.Bold else FontWeight.Medium,
+                                color = if (showOriginal) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(
+                                    if (!showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
                                 )
-                            },
-                            border = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.heightIn(min = 38.dp)
-                        )
+                                .clickable { if (showOriginal) onToggleOriginal() }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.translate_toggle_translated),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (!showOriginal) FontWeight.Bold else FontWeight.Medium,
+                                color = if (!showOriginal) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -69,19 +68,16 @@ fun BatchPageCard(
             .build()
     }
 
-    val surfaceBase = MaterialTheme.colorScheme.surface
     val cardContainerColor = when (item.status) {
-        BatchPageStatus.PROCESSING ->
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f).compositeOver(surfaceBase)
+        BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primaryContainer
         BatchPageStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceContainerLow
-        BatchPageStatus.FAILED ->
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f).compositeOver(surfaceBase)
-        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+        BatchPageStatus.FAILED -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
     val cardBorderColor = when (item.status) {
-        BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        BatchPageStatus.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        BatchPageStatus.PROCESSING -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        BatchPageStatus.FAILED -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
 
     Card(

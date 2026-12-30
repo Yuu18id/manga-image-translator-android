@@ -41,6 +41,7 @@ import com.yuu18id.mangatranslator.ui.gallery.historyCardColors
 import com.yuu18id.mangatranslator.ui.gallery.rememberHistoryCardDisplayText
 import com.yuu18id.mangatranslator.ui.theme.StatusSuccessGreen
 import com.yuu18id.mangatranslator.ui.theme.StatusWarningAmber
+import com.yuu18id.mangatranslator.ui.theme.statusWarningContainerColor
 import com.yuu18id.mangatranslator.ui.translate.EngineSelectionSheet
 import com.yuu18id.mangatranslator.ui.translate.LanguageSelectionSheet
 
@@ -144,21 +145,31 @@ fun HomeScreen(
                 modifier = Modifier
                     .widthIn(max = 840.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 // 1. Active Engine & Target Language Quick Strip
-                HomeActiveSetupStrip(
-                    targetLang = uiState.targetLang,
-                    translatorType = uiState.translatorType,
-                    statusInfo = uiState.providerStatuses[uiState.translatorType],
-                    onSelectLanguage = { showTargetLangSheet = true },
-                    onSelectEngine = { showEngineSheet = true },
-                    onConfigureKey = { onNavigateToSettings(uiState.translatorType) }
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    HomeActiveSetupStrip(
+                        targetLang = uiState.targetLang,
+                        translatorType = uiState.translatorType,
+                        statusInfo = uiState.providerStatuses[uiState.translatorType],
+                        onSelectLanguage = { showTargetLangSheet = true },
+                        onSelectEngine = { showEngineSheet = true },
+                        onConfigureKey = { onNavigateToSettings(uiState.translatorType) }
+                    )
+                }
 
                 // 2. Hero Action Cards (Single Page & Batch Chapter)
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
                     val isUltraNarrow = maxWidth < 310.dp
                     val cardPadding = if (maxWidth < 360.dp) 12.dp else 16.dp
 
@@ -173,7 +184,11 @@ fun HomeScreen(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
                             ),
-                            elevation = CardDefaults.cardElevation(2.dp)
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            ),
+                            elevation = CardDefaults.cardElevation(0.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -208,7 +223,7 @@ fun HomeScreen(
                                 Text(
                                     text = stringResource(R.string.home_single_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                                     minLines = if (isUltraNarrow) 1 else 2,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -222,9 +237,13 @@ fun HomeScreen(
                             modifier = cardModifier.clickable(onClick = onNavigateToBatch),
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
-                            elevation = CardDefaults.cardElevation(2.dp)
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            elevation = CardDefaults.cardElevation(0.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -255,7 +274,7 @@ fun HomeScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.secondary,
+                                            color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.weight(1f, fill = false)
                                         ) {
                                             Row(
@@ -266,7 +285,7 @@ fun HomeScreen(
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(10.dp),
                                                     strokeWidth = 1.5.dp,
-                                                    color = MaterialTheme.colorScheme.onSecondary
+                                                    color = MaterialTheme.colorScheme.onPrimary
                                                 )
                                                 Text(
                                                     text = stringResource(
@@ -276,7 +295,7 @@ fun HomeScreen(
                                                     ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSecondary,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -289,7 +308,7 @@ fun HomeScreen(
                                     text = stringResource(R.string.home_batch_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -297,7 +316,7 @@ fun HomeScreen(
                                 Text(
                                     text = stringResource(R.string.home_batch_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     minLines = if (isUltraNarrow) 1 else 2,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -333,7 +352,9 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -374,9 +395,11 @@ fun HomeScreen(
                     } else if (uiState.recentTranslations.isEmpty()) {
                         // Zero-state Guide + Share Tip
                         Surface(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(
@@ -448,7 +471,7 @@ fun HomeScreen(
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
                         ) {
                             items(
                                 items = uiState.recentTranslations,
@@ -498,8 +521,8 @@ private fun HomeActiveSetupStrip(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -515,8 +538,8 @@ private fun HomeActiveSetupStrip(
                     Surface(
                         onClick = onSelectLanguage,
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                         modifier = pillModifier
                     ) {
                         Row(
@@ -537,7 +560,7 @@ private fun HomeActiveSetupStrip(
                                     text = targetLang.displayName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -555,11 +578,11 @@ private fun HomeActiveSetupStrip(
                     Surface(
                         onClick = onSelectEngine,
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(
                             1.dp,
                             if (needsSetup) StatusWarningAmber.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                         ),
                         modifier = pillModifier
                     ) {
@@ -633,7 +656,8 @@ private fun HomeActiveSetupStrip(
                 Surface(
                     onClick = onConfigureKey,
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    color = statusWarningContainerColor(),
+                    border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -847,7 +871,7 @@ private fun OnboardingModeOption(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.surface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant

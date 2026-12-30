@@ -545,7 +545,7 @@ internal fun HyphenWrapTogglePill(
         shape = RoundedCornerShape(12.dp),
         color = when {
             !enabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-            isEnabled -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+            isEnabled -> MaterialTheme.colorScheme.primaryContainer
             else -> MaterialTheme.colorScheme.surface
         },
         border = BorderStroke(
@@ -697,7 +697,7 @@ internal fun OutlineTogglePill(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isEnabled) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surface
         },

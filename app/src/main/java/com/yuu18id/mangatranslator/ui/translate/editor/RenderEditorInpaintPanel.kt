@@ -4,6 +4,7 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -95,19 +97,25 @@ internal fun InpaintModeBottomPanel(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                .height(38.dp)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             val isClean = operation == InpaintOperation.AI_CLEAN
-                            Surface(
-                                onClick = { if (canUseAiClean && !isApplying) onSelectOperation(InpaintOperation.AI_CLEAN) },
-                                enabled = canUseAiClean && !isApplying,
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isClean) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
-                                modifier = Modifier.weight(1f)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isClean) MaterialTheme.colorScheme.errorContainer else Color.Transparent)
+                                    .clickable(enabled = canUseAiClean && !isApplying) {
+                                        onSelectOperation(InpaintOperation.AI_CLEAN)
+                                    }
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -140,15 +148,19 @@ internal fun InpaintModeBottomPanel(
 
                             if (canUseRestore) {
                                 val isRestore = operation == InpaintOperation.RESTORE_ORIGINAL
-                                Surface(
-                                    onClick = { if (!isApplying) onSelectOperation(InpaintOperation.RESTORE_ORIGINAL) },
-                                    enabled = !isApplying,
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isRestore) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                    modifier = Modifier.weight(1f)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (isRestore) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                        .clickable(enabled = !isApplying) {
+                                            onSelectOperation(InpaintOperation.RESTORE_ORIGINAL)
+                                        }
+                                        .padding(horizontal = 6.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -180,10 +192,10 @@ internal fun InpaintModeBottomPanel(
                         onClick = { if (!isApplying) onToggleEraser(!isEraser) },
                         enabled = !isApplying,
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                        color = if (isEraser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             1.dp,
-                            if (isEraser) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                            if (isEraser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = pillMod
                     ) {
@@ -197,7 +209,7 @@ internal fun InpaintModeBottomPanel(
                                 contentDescription = stringResource(
                                     if (isEraser) R.string.typeset_inpaint_tool_eraser else R.string.typeset_inpaint_tool_brush
                                 ),
-                                tint = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isEraser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -208,7 +220,7 @@ internal fun InpaintModeBottomPanel(
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (isEraser) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isEraser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -571,7 +583,7 @@ internal fun EditorToolStrip(
                             onClick = onPasteCopied,
                             enabled = enabled,
                             shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                             modifier = Modifier.size(40.dp)
                         ) {

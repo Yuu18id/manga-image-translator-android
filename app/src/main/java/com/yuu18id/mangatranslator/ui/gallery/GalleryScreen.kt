@@ -779,9 +779,9 @@ internal fun rememberHistoryCardDisplayText(
 internal fun historyCardColors(isSelected: Boolean = false): CardColors {
     return CardDefaults.cardColors(
         containerColor = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+            MaterialTheme.colorScheme.surfaceContainerLow
         }
     )
 }
@@ -793,7 +793,7 @@ internal fun historyCardBorderStroke(isSelected: Boolean = false): BorderStroke 
         color = if (isSelected) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            MaterialTheme.colorScheme.outlineVariant
         }
     )
 }

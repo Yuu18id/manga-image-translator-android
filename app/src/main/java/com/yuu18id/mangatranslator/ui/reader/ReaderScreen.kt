@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,6 +40,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -819,39 +822,55 @@ fun ReaderScreen(
                 val useSingleRowBottomHud = isShortViewport && widthDp >= 540
                 val segmentedOriginalToggle: @Composable () -> Unit = {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.White.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .height(40.dp)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                onClick = { showOriginal = false },
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (!showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (!showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                                    )
+                                    .clickable { showOriginal = false }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = stringResource(R.string.reader_show_translated),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (!showOriginal) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (!showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                    color = if (!showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
-                            Surface(
-                                onClick = { showOriginal = true },
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (showOriginal) MaterialTheme.colorScheme.primary else Color.Transparent
+                                    )
+                                    .clickable { showOriginal = true }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = stringResource(R.string.reader_show_original),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (showOriginal) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                    color = if (showOriginal) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -1120,10 +1139,10 @@ private fun ReaderModePickerSheet(
                 Surface(
                     onClick = { onToggleDualPage(!isDualPageEnabled) },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isDualPageEnabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    color = if (isDualPageEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
                         1.dp,
-                        if (isDualPageEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                        if (isDualPageEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1193,7 +1212,7 @@ private fun ReaderModePickerSheet(
                 Surface(
                     onClick = { onSelectMode(mode) },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                     border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
