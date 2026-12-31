@@ -30,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
@@ -50,10 +52,16 @@ internal fun BatchAlbumNameCard(
     canEdit: Boolean,
     onEditAlbumName: () -> Unit
 ) {
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (canEdit) 1f else 0.45f,
+        label = "batch_album_card_dim"
+    )
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(cardAlpha)
     ) {
         Row(
             modifier = Modifier
@@ -89,24 +97,23 @@ internal fun BatchAlbumNameCard(
                 }
             }
 
-            if (canEdit) {
-                FilledTonalIconButton(
-                    onClick = onEditAlbumName,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = stringResource(R.string.album_rename_edit),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            FilledTonalIconButton(
+                onClick = onEditAlbumName,
+                enabled = canEdit,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = stringResource(R.string.album_rename_edit),
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-internal fun BatchPinnedProgressHeader(
+internal fun BatchProgressCard(
     isProcessing: Boolean,
     isAllCompleted: Boolean,
     total: Int,
@@ -114,11 +121,8 @@ internal fun BatchPinnedProgressHeader(
     failed: Int,
     activePageNumber: Int?,
     progress: Float,
-    filterCounts: BatchFilterCounts,
-    selectedFilter: BatchPageFilter,
-    horizontalPadding: Dp,
-    onSelectFilter: (BatchPageFilter) -> Unit,
-    onJumpToActive: (() -> Unit)?
+    onJumpToActive: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
@@ -132,12 +136,22 @@ internal fun BatchPinnedProgressHeader(
         isAllCompleted -> statusSuccessContainerColor()
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
-
-    val indicatorColor = when {
+    val accentColor = when {
         isProcessing -> MaterialTheme.colorScheme.primary
         failed > 0 -> MaterialTheme.colorScheme.error
         isAllCompleted -> StatusSuccessGreen
         else -> MaterialTheme.colorScheme.primary
+    }
+    val borderColor = when {
+        isProcessing -> MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+        failed > 0 -> MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+        isAllCompleted -> StatusSuccessGreen.copy(alpha = 0.35f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val titleColor = when {
+        isProcessing -> MaterialTheme.colorScheme.onPrimaryContainer
+        failed > 0 -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     val statusTitle = when {
@@ -150,141 +164,168 @@ internal fun BatchPinnedProgressHeader(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
         color = containerColor,
-        tonalElevation = 0.dp
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                when {
-                    isProcessing -> CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    failed > 0 -> Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    isAllCompleted -> Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = StatusSuccessGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Text(
-                    text = statusTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Text(
-                    text = "$completed/$total",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                if (onJumpToActive != null) {
-                    Surface(
-                        onClick = onJumpToActive,
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
+                        when {
+                            failed > 0 -> Icon(
+                                imageVector = Icons.Default.ErrorOutline,
                                 contentDescription = null,
+                                tint = accentColor,
                                 modifier = Modifier.size(13.dp)
                             )
-                            Text(
-                                text = stringResource(R.string.batch_jump_to_active),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                            isAllCompleted -> Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            !isProcessing -> Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
+                        Text(
+                            text = "$completed/$total",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = filterCounts.showFilterBar,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = horizontalPadding)
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BatchStatusFilterPill(
-                        label = stringResource(R.string.batch_filter_all, filterCounts.all),
-                        selected = selectedFilter == BatchPageFilter.ALL,
-                        onClick = { onSelectFilter(BatchPageFilter.ALL) }
+                    Text(
+                        text = statusTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (filterCounts.done > 0) {
-                        BatchStatusFilterPill(
-                            label = stringResource(R.string.batch_filter_done, filterCounts.done),
-                            selected = selectedFilter == BatchPageFilter.DONE,
-                            accentColor = StatusSuccessGreen,
-                            onClick = { onSelectFilter(BatchPageFilter.DONE) }
-                        )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onJumpToActive != null) {
+                        Surface(
+                            onClick = onJumpToActive,
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Transparent,
+                            contentColor = accentColor,
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MyLocation,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.batch_jump_to_active),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
-                    if (filterCounts.failed > 0) {
-                        BatchStatusFilterPill(
-                            label = stringResource(R.string.batch_filter_failed, filterCounts.failed),
-                            selected = selectedFilter == BatchPageFilter.FAILED,
-                            accentColor = MaterialTheme.colorScheme.error,
-                            onClick = { onSelectFilter(BatchPageFilter.FAILED) }
-                        )
-                    }
-                    if (filterCounts.queued > 0) {
-                        BatchStatusFilterPill(
-                            label = stringResource(R.string.batch_filter_queued, filterCounts.queued),
-                            selected = selectedFilter == BatchPageFilter.QUEUED,
-                            onClick = { onSelectFilter(BatchPageFilter.QUEUED) }
-                        )
-                    }
+
+                    Text(
+                        text = "${(clampedProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
                 }
             }
 
             LinearProgressIndicator(
                 progress = { animatedProgress },
-                color = indicatorColor,
-                trackColor = indicatorColor.copy(alpha = 0.18f),
+                color = accentColor,
+                trackColor = accentColor.copy(alpha = 0.2f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
             )
+        }
+    }
+}
+
+@Composable
+internal fun BatchStatusFilterBar(
+    filterCounts: BatchFilterCounts,
+    selectedFilter: BatchPageFilter,
+    contentPadding: PaddingValues,
+    onSelectFilter: (BatchPageFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = filterCounts.showFilterBar,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BatchStatusFilterPill(
+                label = stringResource(R.string.batch_filter_all, filterCounts.all),
+                selected = selectedFilter == BatchPageFilter.ALL,
+                onClick = { onSelectFilter(BatchPageFilter.ALL) }
+            )
+            if (filterCounts.done > 0) {
+                BatchStatusFilterPill(
+                    label = stringResource(R.string.batch_filter_done, filterCounts.done),
+                    selected = selectedFilter == BatchPageFilter.DONE,
+                    accentColor = StatusSuccessGreen,
+                    selectedBgColor = statusSuccessContainerColor(),
+                    onClick = { onSelectFilter(BatchPageFilter.DONE) }
+                )
+            }
+            if (filterCounts.failed > 0) {
+                BatchStatusFilterPill(
+                    label = stringResource(R.string.batch_filter_failed, filterCounts.failed),
+                    selected = selectedFilter == BatchPageFilter.FAILED,
+                    accentColor = MaterialTheme.colorScheme.error,
+                    selectedBgColor = MaterialTheme.colorScheme.errorContainer,
+                    onClick = { onSelectFilter(BatchPageFilter.FAILED) }
+                )
+            }
+            if (filterCounts.queued > 0) {
+                BatchStatusFilterPill(
+                    label = stringResource(R.string.batch_filter_queued, filterCounts.queued),
+                    selected = selectedFilter == BatchPageFilter.QUEUED,
+                    onClick = { onSelectFilter(BatchPageFilter.QUEUED) }
+                )
+            }
         }
     }
 }
@@ -294,24 +335,24 @@ private fun BatchStatusFilterPill(
     label: String,
     selected: Boolean,
     accentColor: Color? = null,
+    selectedBgColor: Color? = null,
     onClick: () -> Unit
 ) {
-    val activeBg = accentColor ?: MaterialTheme.colorScheme.primary
-    val activeContent = if (accentColor != null) Color.White else MaterialTheme.colorScheme.onPrimary
+    val activeAccent = accentColor ?: MaterialTheme.colorScheme.primary
     val containerColor = if (selected) {
-        activeBg
+        selectedBgColor ?: MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val contentColor = when {
-        selected -> activeContent
-        accentColor != null -> accentColor
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val contentColor = if (selected) {
+        activeAccent
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val borderColor = when {
-        selected -> activeBg
-        accentColor != null -> accentColor.copy(alpha = 0.45f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val borderColor = if (selected) {
+        activeAccent.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
     }
 
     Surface(
@@ -326,7 +367,7 @@ private fun BatchStatusFilterPill(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }

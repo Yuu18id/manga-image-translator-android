@@ -76,6 +76,7 @@ fun TranslateScreen(
         snackbarHostState = snackbarHostState
     )
 
+    val isEditingExistingHistory = imageUri?.startsWith("history:") == true
     var lastLoadedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showFullRescanDialog by remember { mutableStateOf(false) }
@@ -208,7 +209,10 @@ fun TranslateScreen(
                         }
                     },
                     actions = {
-                        if (!progressState.isTranslating && uiState.translatedImage != null) {
+                        val showSaveAndShareActions = !isEditingExistingHistory &&
+                            !progressState.isTranslating &&
+                            uiState.translatedImage != null
+                        if (showSaveAndShareActions) {
                             // Direct Save to Device
                             IconButton(
                                 onClick = {
@@ -244,7 +248,7 @@ fun TranslateScreen(
                             }
                         }
 
-                        val hasShareInOverflow = isCompactTopBar && uiState.translatedImage != null
+                        val hasShareInOverflow = isCompactTopBar && showSaveAndShareActions
                         val hasFullRescanInOverflow = uiState.translatedImage != null || uiState.canFastRetranslate
                         val hasOverflowActions = !progressState.isTranslating &&
                             (hasShareInOverflow || hasFullRescanInOverflow)

@@ -1,5 +1,6 @@
 package com.yuu18id.mangatranslator.ui.translate
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -53,9 +55,22 @@ fun LanguageEngineSelectorBar(
     var showTargetLangSheet by remember { mutableStateOf(false) }
     var showEngineSheet by remember { mutableStateOf(false) }
     val selectedStatus = providerStatuses[translatorType]
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (isTranslating) 0.45f else 1f,
+        label = "translate_controls_dim"
+    )
+
+    LaunchedEffect(isTranslating) {
+        if (isTranslating) {
+            showTargetLangSheet = false
+            showEngineSheet = false
+        }
+    }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(controlsAlpha),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Language & Engine Selection Card
@@ -217,7 +232,8 @@ fun LanguageEngineSelectorBar(
                 selectedStatus?.state == ProviderReadinessState.INVALID)
         ) {
             Surface(
-                onClick = { onConfigureApiKey(translatorType) },
+                onClick = { if (!isTranslating) onConfigureApiKey(translatorType) },
+                enabled = !isTranslating,
                 shape = RoundedCornerShape(12.dp),
                 color = statusWarningContainerColor(),
                 border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.45f)),

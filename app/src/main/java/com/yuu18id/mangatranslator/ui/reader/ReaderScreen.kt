@@ -627,13 +627,15 @@ fun ReaderScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = modeBadgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (uiState.totalPages > 1) {
+                            Text(
+                                text = modeBadgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -642,13 +644,15 @@ fun ReaderScreen(
                     }
                 },
                 actions = {
-                    // Reading Mode Switcher
-                    IconButton(onClick = { showReaderModeSheet = true }) {
-                        Icon(
-                            imageVector = if (isWebtoonMode) Icons.Default.ViewDay else Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = stringResource(R.string.reader_mode_title),
-                            tint = Color.White
-                        )
+                    // Reading Mode Switcher (only relevant for multi-page chapters)
+                    if (uiState.totalPages > 1) {
+                        IconButton(onClick = { showReaderModeSheet = true }) {
+                            Icon(
+                                imageVector = if (isWebtoonMode) Icons.Default.ViewDay else Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = stringResource(R.string.reader_mode_title),
+                                tint = Color.White
+                            )
+                        }
                     }
                     // Save to Device
                     IconButton(
