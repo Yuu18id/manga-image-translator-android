@@ -2,9 +2,6 @@ package com.yuu18id.mangatranslator.ui.translate
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -82,15 +79,6 @@ fun TranslateScreen(
     var lastLoadedImageUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showFullRescanDialog by remember { mutableStateOf(false) }
-
-    val nextImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { pickedUri: Uri? ->
-        if (pickedUri != null) {
-            lastLoadedImageUri = pickedUri.toString()
-            viewModel.setImageUri(pickedUri)
-        }
-    }
 
     if (showFullRescanDialog) {
         AlertDialog(
@@ -192,11 +180,6 @@ fun TranslateScreen(
                 }
             }
         }
-        val triggerPickAnother: () -> Unit = {
-            nextImagePicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        }
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -261,17 +244,10 @@ fun TranslateScreen(
                             }
                         }
 
-                        if (!progressState.isTranslating && !isCompactTopBar) {
-                            IconButton(onClick = triggerPickAnother) {
-                                Icon(
-                                    imageVector = Icons.Default.AddPhotoAlternate,
-                                    contentDescription = stringResource(R.string.translate_pick_another_image)
-                                )
-                            }
-                        }
-
+                        val hasShareInOverflow = isCompactTopBar && uiState.translatedImage != null
+                        val hasFullRescanInOverflow = uiState.translatedImage != null || uiState.canFastRetranslate
                         val hasOverflowActions = !progressState.isTranslating &&
-                            (isCompactTopBar || uiState.translatedImage != null || uiState.canFastRetranslate)
+                            (hasShareInOverflow || hasFullRescanInOverflow)
                         if (hasOverflowActions) {
                             Box {
                                 IconButton(onClick = { showOverflowMenu = true }) {
@@ -284,7 +260,7 @@ fun TranslateScreen(
                                     expanded = showOverflowMenu,
                                     onDismissRequest = { showOverflowMenu = false }
                                 ) {
-                                    if (isCompactTopBar && uiState.translatedImage != null) {
+                                    if (hasShareInOverflow) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.action_share)) },
                                             leadingIcon = {
@@ -296,19 +272,7 @@ fun TranslateScreen(
                                             }
                                         )
                                     }
-                                    if (isCompactTopBar) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.translate_pick_another_image)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                triggerPickAnother()
-                                            }
-                                        )
-                                    }
-                                    if (uiState.translatedImage != null || uiState.canFastRetranslate) {
+                                    if (hasFullRescanInOverflow) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.translate_full_rescan_menu)) },
                                             leadingIcon = {
